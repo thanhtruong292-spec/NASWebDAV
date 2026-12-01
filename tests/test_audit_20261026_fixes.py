@@ -263,6 +263,7 @@ class TestAudit20261026Fixes(unittest.TestCase):
             "api_shutdown",
             "api_docker_control",
             "api_docker_power_post",
+            "api_auth_authorize",
             "api_approve_ip",
             "api_cron_trash_clean",
             "api_lan_whitelist_add",

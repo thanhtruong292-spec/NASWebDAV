@@ -11,8 +11,12 @@ pub mod fs_scanner;
 pub mod image_thumb;
 pub mod media_header_parser;
 pub mod mp4_parser;
+pub mod sys_monitor;
+pub mod thumb_checker;
+pub mod tiktok_parser;
 pub mod ts_merger;
 pub mod usb_importer;
+pub mod usb_session;
 pub use archive_worker::{
     create_zip_from_dir, extract_tar_batch_safe, extract_tar_safe, extract_zip_safe,
     TarBatchItem, TarBatchResult, ZipCreateResult, ZipExtractResult,
@@ -24,14 +28,29 @@ pub use duplicates::{
 };
 pub use exif_reader::{read_batch_exif, read_image_exif, ExifMetadata};
 pub use fs_scanner::{
-    compute_dir_usage, scan_broken_mp4_candidates, BrokenMp4ScanResult, DirUsageResult,
+    build_usb_import_plan, clean_empty_and_temp_tree, compute_dir_usage,
+    scan_broken_mp4_candidates, BrokenMp4ScanResult, CleanTreeResult, DirUsageResult, UsbPlanResult,
 };
 pub use image_thumb::{
     compute_batch_ahash, compute_frame_brightness, compute_image_ahash, generate_image_thumbnail,
     hamming_distance,
 };
-pub use media_header_parser::{parse_ebml_header, parse_flv_header, parse_media_header, MediaHeaderInfo};
+pub use media_header_parser::{
+    parse_ebml_header, parse_flv_header, parse_media_header, parse_mpegts_header, MediaHeaderInfo,
+};
 pub use mp4_parser::{parse_mp4_header, Mp4HeaderInfo};
+pub use thumb_checker::{
+    check_thumbs_exists_batch, filter_needs_thumb_flags, publish_image_thumb,
+    PublishImageThumbResult, ThumbExistsBatchResult,
+};
+pub use tiktok_parser::{
+    extract_tiktok_live_media_urls_scoped, parse_tiktok_live_room_state, tiktok_sigi_object_slice,
+    TikTokRoomState,
+};
+pub use sys_monitor::{
+    collect_sys_snapshot, parse_smartctl_output, query_hdd_idle_seconds, reclaim_resources,
+    ReclaimReport, SmartParsedInfo, SysSnapshot, TopProcessEntry,
+};
 pub use ts_merger::{merge_ts_segments, MergeResult};
 pub use usb_importer::{fast_copy_file, FastCopyResult, ProgressCallback};
 
@@ -808,6 +827,370 @@ pub unsafe extern "C" fn nas_hasher_scan_broken_mp4_json(
         };
         let res = scan_broken_mp4_candidates(Path::new(dir_str), workers.max(1) as usize);
         let json = match serde_json::to_string(&res) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Kiểm tra batch `/api/thumb/exists` song song đa luồng (Rayon + `stat` + Linux `getxattr` + SHA-256).
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_check_thumbs_exists_json(
+    base_real_ptr: *const c_char,
+    thumb_dir_ptr: *const c_char,
+    min_size: c_ulonglong,
+    items_json_ptr: *const c_char,
+    workers: c_int,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if base_real_ptr.is_null() || thumb_dir_ptr.is_null() || items_json_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let base_real = match CStr::from_ptr(base_real_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let thumb_dir = match CStr::from_ptr(thumb_dir_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let items_str = match CStr::from_ptr(items_json_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let items: Vec<(String, String)> = match serde_json::from_str(items_str) {
+            Ok(v) => v,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let res = check_thumbs_exists_batch(
+            base_real,
+            thumb_dir,
+            min_size as u64,
+            &items,
+            workers.max(1) as usize,
+        );
+        let json = match serde_json::to_string(&res) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Lọc nhanh trang 512 tệp của `_thumbnail_generator` trả về mảng cờ `[1, 0, ...]` (`1` = cần tạo thumb).
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_filter_needs_thumb_json(
+    base_real_ptr: *const c_char,
+    thumb_dir_ptr: *const c_char,
+    min_size: c_ulonglong,
+    rels_json_ptr: *const c_char,
+    workers: c_int,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if base_real_ptr.is_null() || thumb_dir_ptr.is_null() || rels_json_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let base_real = match CStr::from_ptr(base_real_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let thumb_dir = match CStr::from_ptr(thumb_dir_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let rels_str = match CStr::from_ptr(rels_json_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let rels: Vec<String> = match serde_json::from_str(rels_str) {
+            Ok(v) => v,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let flags = filter_needs_thumb_flags(
+            base_real,
+            thumb_dir,
+            min_size as u64,
+            &rels,
+            workers.max(1) as usize,
+        );
+        let json = match serde_json::to_string(&flags) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Tạo và xuất bản nguyên tử thumbnail ảnh kèm lọc HEIF magic + gắn xattr `user.nas_source_version`.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_publish_image_thumb_json(
+    src_ptr: *const c_char,
+    dst_ptr: *const c_char,
+    max_size: c_int,
+    quality: c_int,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if src_ptr.is_null() || dst_ptr.is_null() || max_size <= 0 {
+            return std::ptr::null_mut();
+        }
+        let src = match CStr::from_ptr(src_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let dst = match CStr::from_ptr(dst_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let res = publish_image_thumb(
+            Path::new(src),
+            Path::new(dst),
+            max_size as u32,
+            quality.clamp(1, 100) as u8,
+        );
+        let json = match serde_json::to_string(&res) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Bóc tách danh sách URL media TikTok Live theo đúng `room_id` không cấp phát rác Python.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_extract_tiktok_urls_json(
+    html_ptr: *const c_char,
+    room_id_ptr: *const c_char,
+    html_cap: c_ulonglong,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if html_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let html = match CStr::from_ptr(html_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let room_id = if room_id_ptr.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(room_id_ptr).to_str().unwrap_or("")
+        };
+        let urls = extract_tiktok_live_media_urls_scoped(html, room_id, html_cap as usize);
+        let json = match serde_json::to_string(&urls) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Bóc tách trạng thái phòng TikTok Live (`is_live`, `room_id`, `status`, `detail`) từ HTML.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_parse_tiktok_room_json(
+    html_ptr: *const c_char,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if html_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let html = match CStr::from_ptr(html_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let state = parse_tiktok_live_room_state(html);
+        let json = match serde_json::to_string(&state) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Tạo file kế hoạch copy USB JSONL bằng `walkdir` zero-GIL.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_build_usb_plan_json(
+    src_root_ptr: *const c_char,
+    out_plan_ptr: *const c_char,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if src_root_ptr.is_null() || out_plan_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let src_root = match CStr::from_ptr(src_root_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let out_plan = match CStr::from_ptr(out_plan_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let res = match build_usb_import_plan(Path::new(src_root), Path::new(out_plan)) {
+            Ok(r) => r,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let json = match serde_json::to_string(&res) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Dọn tệp tạm 0-byte (`__upload*`, `.restore-tmp.`), FLV hỏng cũ và thư mục tạm rỗng bằng `walkdir`.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_clean_temp_tree_json(
+    root_dir_ptr: *const c_char,
+    max_entries: c_ulonglong,
+    max_seconds: f64,
+    min_age_seconds: f64,
+    clean_broken_flv: c_int,
+    clean_temp_dirs: c_int,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if root_dir_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let root_dir = match CStr::from_ptr(root_dir_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let res = clean_empty_and_temp_tree(
+            Path::new(root_dir),
+            max_entries as u64,
+            max_seconds,
+            min_age_seconds,
+            clean_broken_flv != 0,
+            clean_temp_dirs != 0,
+        );
+        let json = match serde_json::to_string(&res) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Chụp nhanh trạng thái hệ thống Linux (`/proc`, `/sys`, PWM, băng thông, top tiến trình, `hdd_idle_seconds`) không `sleep`.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_sys_snapshot_json(
+    include_top_procs: c_int,
+    top_n: c_int,
+    target_block_dev_ptr: *const c_char,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        let dev = if target_block_dev_ptr.is_null() {
+            "/dev/sda"
+        } else {
+            CStr::from_ptr(target_block_dev_ptr).to_str().unwrap_or("/dev/sda")
+        };
+        let snap = match collect_sys_snapshot(
+            include_top_procs != 0,
+            top_n.max(1) as usize,
+            dev,
+        ) {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let json = match serde_json::to_string(&snap) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Trả về số giây ổ cứng không phát sinh sector I/O nào (đọc từ `/sys/class/block/<dev>/stat`, không đánh thức đĩa).
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_hdd_idle_seconds(
+    target_block_dev_ptr: *const c_char,
+) -> c_ulonglong {
+    ffi_guard(0, || {
+        let dev = if target_block_dev_ptr.is_null() {
+            "/dev/sda"
+        } else {
+            CStr::from_ptr(target_block_dev_ptr).to_str().unwrap_or("/dev/sda")
+        };
+        query_hdd_idle_seconds(dev) as c_ulonglong
+    })
+}
+
+/// C-ABI: Dọn tiến trình treo mồ côi & file rác `/tmp` bằng Rust thuần, không xóa VFS cache.
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_reclaim_resources_json(
+    tmp_dir_ptr: *const c_char,
+    emergency_drop_mb: c_ulonglong,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        let tmp_dir = if tmp_dir_ptr.is_null() {
+            "/tmp"
+        } else {
+            CStr::from_ptr(tmp_dir_ptr).to_str().unwrap_or("/tmp")
+        };
+        let rep = reclaim_resources(tmp_dir, emergency_drop_mb as u64);
+        let json = match serde_json::to_string(&rep) {
+            Ok(j) => j,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match CString::new(json) {
+            Ok(cs) => cs.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    })
+}
+
+/// C-ABI: Bóc tách kết quả `smartctl` (hỗ trợ STANDBY/SLEEP + đối chiếu Serial).
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_parse_smart_json(
+    raw_ptr: *const c_char,
+    serial_hints_json_ptr: *const c_char,
+) -> *mut c_char {
+    ffi_guard(std::ptr::null_mut(), || {
+        if raw_ptr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let raw = match CStr::from_ptr(raw_ptr).to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let hints: Vec<String> = if serial_hints_json_ptr.is_null() {
+            Vec::new()
+        } else {
+            CStr::from_ptr(serial_hints_json_ptr)
+                .to_str()
+                .ok()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default()
+        };
+        let parsed = parse_smartctl_output(raw, &hints);
+        let json = match serde_json::to_string(&parsed) {
             Ok(j) => j,
             Err(_) => return std::ptr::null_mut(),
         };

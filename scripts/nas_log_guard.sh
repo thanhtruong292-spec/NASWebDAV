@@ -18,6 +18,8 @@
 set -u
 
 VAR_LOG="${LOG_GUARD_VAR_LOG:-/var/log}"
+NAS_TELEMETRY_DB_PATH="${NAS_TELEMETRY_DB_PATH:-/var/lib/nas_api/nas_telemetry.db}"
+
 BACKUP_DIR="${LOG_GUARD_BACKUP_DIR:-/var/log.hdd/nas_log_bak}"
 # Tong byte toi da cua BACKUP_DIR (mac dinh 512MB). Vuot qua se xoa backup cu nhat.
 MAX_BACKUP_BYTES="${LOG_GUARD_MAX_BACKUP_BYTES:-536870912}"
@@ -28,6 +30,12 @@ MIN_FREE_BYTES="${LOG_GUARD_MIN_FREE_BYTES:-536870912}"
 ALWAYS="${LOG_GUARD_ALWAYS:-0}"
 DF="${LOG_GUARD_DF:-df}"
 SQLITE3="${LOG_GUARD_SQLITE3:-sqlite3}"
+
+log_to_telemetry() (
+  umask 077
+  [ -f "$NAS_TELEMETRY_DB_PATH" ] || exit 0
+  "$SQLITE3" "$NAS_TELEMETRY_DB_PATH" "$1"
+)
 
 # Bytes trong tren filesystem chua duong dan $1 (df -B1 cot 4).
 fs_avail_bytes() {
@@ -146,12 +154,12 @@ if [ "$ALWAYS" = "1" ] || [ "$USE_PCT" -gt 80 ]; then
   /usr/sbin/logrotate -f /etc/logrotate.d/nas-zram >/dev/null 2>&1 || true
 
   if [ "$BACKUP_OK" -eq 1 ]; then
-    "$SQLITE3" /var/lib/nas_api/nas_index.db "INSERT INTO system_logs (type, module, message) VALUES ('WARNING', 'LogGuard', '/var/log dat ${USE_PCT}% — da backup (gzip) vao ${BACKUP_DIR}/*.bak_${TS}.gz roi truncate + xoay log');" 2>/dev/null || true
+    log_to_telemetry "INSERT INTO system_logs (type, module, message) VALUES ('WARNING', 'LogGuard', '/var/log dat ${USE_PCT}% — da backup (gzip) vao ${BACKUP_DIR}/*.bak_${TS}.gz roi truncate + xoay log');" 2>/dev/null || true
   else
     if [ "$SKIP_BACKUP" -eq 1 ]; then
-      "$SQLITE3" /var/lib/nas_api/nas_index.db "INSERT INTO system_logs (type, module, message) VALUES ('ERROR', 'LogGuard', '/var/log dat ${USE_PCT}% — BO QUA backup (quota/trong toi thieu phan vung), da truncate + xoay log; backup co the mat');" 2>/dev/null || true
+      log_to_telemetry "INSERT INTO system_logs (type, module, message) VALUES ('ERROR', 'LogGuard', '/var/log dat ${USE_PCT}% — BO QUA backup (quota/trong toi thieu phan vung), da truncate + xoay log; backup co the mat');" 2>/dev/null || true
     else
-      "$SQLITE3" /var/lib/nas_api/nas_index.db "INSERT INTO system_logs (type, module, message) VALUES ('ERROR', 'LogGuard', '/var/log dat ${USE_PCT}% — backup THAT BAI, da truncate + xoay log, backup co the bi rong');" 2>/dev/null || true
+      log_to_telemetry "INSERT INTO system_logs (type, module, message) VALUES ('ERROR', 'LogGuard', '/var/log dat ${USE_PCT}% — backup THAT BAI, da truncate + xoay log, backup co the bi rong');" 2>/dev/null || true
     fi
   fi
 

@@ -67,11 +67,13 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
         // để forward NAS Basic Auth và đọc dữ liệu trái phép.
         val server = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).also { serverSocket = it }
         val port = server.localPort
+        val sessionBytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+        val sessionPath = "/" + android.util.Base64.encodeToString(
+            sessionBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
         lastActivityAtMs = System.currentTimeMillis()
 
-        // Redact any userinfo before logging the URL.
-        val safeUrl = nasUrl.replace(Regex("(?i)(://)([^/]+)@"), "$1***@")
-        Log.d(TAG, "Proxy started on port $port -> $safeUrl")
+        Log.d(TAG, "Proxy started on loopback port $port")
 
         // Thread daemon: tự kill khi app process chết
         val proxyThread = Thread(null, {
@@ -82,10 +84,10 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
                 while (!server.isClosed) {
                     try {
                         val clientSocket = server.accept()
-                        lastActivityAtMs = System.currentTimeMillis()
+                        clientSocket.soTimeout = 5000
                         // Spawn thread riêng để xử lý từng request (VLC có thể gọi HEAD + GET)
                         Thread(null, {
-                            handleRequest(clientSocket, nasUrl)
+                            handleRequest(clientSocket, nasUrl, sessionPath)
                         }, "LocalVideoProxy-handler").apply {
                             isDaemon = true
                             start()
@@ -115,7 +117,7 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
         }
 
         // Trả về URL để VLC mở — player sẽ kết nối tới proxy trên localhost
-        return "http://127.0.0.1:$port/"
+        return "http://127.0.0.1:$port$sessionPath"
     }
 
     /**
@@ -124,17 +126,21 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
      * 2. Mở kết nối tới NAS với Authorization header
      * 3. Stream response body từ NAS xuống client (hỗ trợ Range requests để seek video)
      */
-    private fun handleRequest(clientSocket: Socket, nasUrl: String) {
+    private fun handleRequest(clientSocket: Socket, nasUrl: String, sessionPath: String) {
         var nasConnection: java.net.HttpURLConnection? = null
         try {
             clientSocket.use { client ->
-                lastActivityAtMs = System.currentTimeMillis()
                 val input = client.getInputStream().bufferedReader()
                 val output = client.getOutputStream()
 
                 // Đọc request line (ví dụ: "GET / HTTP/1.1" hoặc "HEAD / HTTP/1.1")
                 val requestLine = input.readLine() ?: return
-                Log.d(TAG, "Proxy got: $requestLine")
+                val parts = requestLine.split(" ", limit = 3)
+                if (parts.size != 3 || parts[1] != sessionPath || parts[0] !in setOf("GET", "HEAD")) {
+                    sendErrorResponse(output, 404, "Not Found")
+                    return
+                }
+                lastActivityAtMs = System.currentTimeMillis()
 
                 // Đọc tất cả headers từ VLC (cần lấy Range header để hỗ trợ seek)
                 val clientHeaders = mutableMapOf<String, String>()
@@ -149,7 +155,7 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
                     line = input.readLine()
                 }
 
-                val method = requestLine.split(" ").firstOrNull() ?: "GET"
+                val method = parts[0]
 
                 // Kết nối tới NAS — dùng local non-null val để tránh NPE từ !!
                 val conn = try {

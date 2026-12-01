@@ -15,21 +15,22 @@ import java.util.concurrent.TimeUnit
 
 class SmartNetworkReachabilityTest {
     @Test
-    fun `healthy WebDAV avoids waiting for or requesting slow API probe`() {
+    fun `expected WebDAV challenge avoids requesting the slow API probe`() {
         MockWebServer().use { apiServer ->
             MockWebServer().use { webDavServer ->
                 apiServer.enqueue(MockResponse().setHeadersDelay(2, TimeUnit.SECONDS).setResponseCode(503))
-                webDavServer.enqueue(MockResponse().setResponseCode(207))
+                webDavServer.enqueue(MockResponse().setResponseCode(401)
+                    .addHeader("WWW-Authenticate", "Basic realm=\"OpenMediaVault WebDAV\""))
 
                 assertTrue(isApiOrWebDavReachable(
                     OkHttpClient(), apiServer.url("/api/ping").toString(),
-                    webDavServer.url("/webdav/").toString(), "Basic test"
+                    webDavServer.url("/webdav/").toString()
                 ))
 
                 val request = webDavServer.takeRequest()
                 assertEquals("PROPFIND", request.method)
                 assertEquals("0", request.getHeader("Depth"))
-                assertEquals("Basic test", request.getHeader("Authorization"))
+                assertNull(request.getHeader("Authorization"))
                 assertEquals(0, apiServer.requestCount)
             }
         }
@@ -39,27 +40,30 @@ class SmartNetworkReachabilityTest {
     fun `API health remains fallback when WebDAV probe fails`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(503))
-            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setResponseCode(401).addHeader("WWW-Authenticate", "Basic realm=\"NAS\""))
 
             assertTrue(isApiOrWebDavReachable(
                 OkHttpClient(), server.url("/api/ping").toString(),
-                server.url("/webdav/").toString(), "Basic test"
+                server.url("/webdav/").toString()
             ))
 
             assertEquals("PROPFIND", server.takeRequest().method)
-            assertEquals("HEAD", server.takeRequest().method)
+            val request = server.takeRequest()
+            assertEquals("HEAD", request.method)
+            assertNull(request.getHeader("Authorization"))
         }
     }
 
     @Test
     fun `WebDAV auth failure is not treated as reachable`() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setResponseCode(401)
+                .addHeader("WWW-Authenticate", "Basic realm=\"Other WebDAV\""))
             server.enqueue(MockResponse().setResponseCode(401))
 
             assertFalse(isApiOrWebDavReachable(
                 OkHttpClient(), server.url("/api/ping").toString(),
-                server.url("/webdav/").toString(), "Basic test"
+                server.url("/webdav/").toString()
             ))
             assertEquals("PROPFIND", server.takeRequest().method)
             assertEquals("HEAD", server.takeRequest().method)
@@ -75,7 +79,7 @@ class SmartNetworkReachabilityTest {
             val client = OkHttpClient.Builder().followRedirects(false).build()
             assertFalse(isApiOrWebDavReachable(
                 client, server.url("/api/ping").toString(),
-                server.url("/webdav/").toString(), "Basic test"
+                server.url("/webdav/").toString()
             ))
             assertEquals("PROPFIND", server.takeRequest().method)
             assertEquals("HEAD", server.takeRequest().method)
@@ -93,7 +97,7 @@ class SmartNetworkReachabilityTest {
             webDavServer.enqueue(MockResponse().setResponseCode(207))
 
             assertTrue(isApiOrWebDavReachable(
-                OkHttpClient(), apiUrl, webDavServer.url("/webdav/").toString(), "Basic test"
+                OkHttpClient(), apiUrl, webDavServer.url("/webdav/").toString()
             ))
         }
     }

@@ -54,7 +54,7 @@ def test_real_request_stamp_does_not_make_work_claim_look_like_user_activity(tmp
         "_livestream_lock": threading.Lock(),
         "_livestream_jobs": {},
         "_hdd_maintenance_allowed": lambda: True,
-        "_heavy_background_processes": lambda: [],
+        "_nas_has_resource_headroom": lambda: True,
         "psutil": SimpleNamespace(virtual_memory=lambda: SimpleNamespace(percent=10)),
         "_re_module": re,
         "nas_work_coordinator": nas_work_coordinator,
@@ -84,6 +84,9 @@ def test_real_request_stamp_does_not_make_work_claim_look_like_user_activity(tmp
 
     client.get("/api/user-facing")
     assert time.time() - namespace["_LAST_USER_HIT"]["time"] < 2
+    namespace["_livestream_jobs"]["live"] = {"status": "recording"}
+    assert namespace["_background_heavy_work_allowed"]() is True
+    namespace["_nas_has_resource_headroom"] = lambda: False
     assert namespace["_background_heavy_work_allowed"]() is False
 
 
@@ -116,12 +119,12 @@ def test_hdd_pause_requires_two_distinct_cool_samples_and_rejects_stale():
     nodes = _source_nodes("_HDD_TEMP_CACHE", "_HDD_TEMP_CACHE_TTL", "_HDD_TEMP_REFRESH_LOCK",
                           "_cache_hdd_temp", "get_hdd_temp", "_hdd_maintenance_allowed")
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), ns)
-    samples = iter([40, 40, 41, 42, 40, None, 39, 40])
+    samples = iter([41, 41, 42, 41, 41, 40, None, 39, 40, 41])
     def sample():
         temp = next(samples)
         return ns["_cache_hdd_temp"]("%d°C" % temp) if temp is not None else "--°C"
     ns["_get_hdd_temp_uncached"] = sample
-    for expected in [False, True, True, False, False, False, False, True]:
+    for expected in [False, True, False, False, False, False, False, False, True, True]:
         assert ns["_hdd_maintenance_allowed"]() is expected
         assert ns["_hdd_maintenance_allowed"]() is expected
         now[0] += 61

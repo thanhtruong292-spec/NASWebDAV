@@ -127,7 +127,7 @@ fun scheduleNasAlertWorker(context: Context) {
         wm.cancelUniqueWork("nas_health_alert_worker")
         return
     }
-    val req = PeriodicWorkRequestBuilder<NasAlertWorker>(15, TimeUnit.MINUTES)
+    val req = PeriodicWorkRequestBuilder<NasAlertWorker>(30, TimeUnit.MINUTES)
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .build()
     wm.enqueueUniquePeriodicWork("nas_health_alert_worker", ExistingPeriodicWorkPolicy.UPDATE, req)

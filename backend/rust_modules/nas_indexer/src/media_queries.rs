@@ -67,10 +67,32 @@ pub fn is_video_ext(name: &str) -> bool {
     )
 }
 
+// Legacy catalogues can lack the partial time index. Keep their existing plan.
+fn time_ordered_table(conn: &Connection) -> &'static str {
+    let indexed: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_file_time_path')",
+        [], |row| row.get(0),
+    ).unwrap_or(false);
+    if indexed { "file_index INDEXED BY idx_file_time_path" } else { "file_index" }
+}
+
 /// Truy vấn media gần nhất (`api_recent_media`) trực tiếp trên index `mtime DESC, path`,
 /// dừng sớm ngay khi đủ `limit` (mặc định 100) mà không dùng chuỗi 8-11 điều kiện `OR lower(name) LIKE`.
 pub fn query_recent_media(
     db_path: &str,
+    kind: &str,
+    scope: &str,
+    limit: usize,
+) -> Result<Vec<RecentMediaItem>, String> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(db_path, flags)
+        .map_err(|e| format!("Failed to open DB: {}", e))?;
+    let _ = conn.busy_timeout(Duration::from_millis(5000));
+    query_recent_media_connected(&conn, kind, scope, limit)
+}
+
+pub fn query_recent_media_connected(
+    conn: &Connection,
     kind: &str,
     scope: &str,
     limit: usize,
@@ -81,10 +103,6 @@ pub fn query_recent_media(
         _ => return Err(format!("Unsupported kind: {}", kind)),
     };
 
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(db_path, flags)
-        .map_err(|e| format!("Failed to open DB: {}", e))?;
-    let _ = conn.busy_timeout(Duration::from_millis(5000));
 
     let effective_limit = if limit > 0 { limit } else { 100 };
     let mut items = Vec::with_capacity(effective_limit.min(256));
@@ -94,7 +112,7 @@ pub fn query_recent_media(
         let lower_bound = format!("{}/", scope_clean);
         let upper_bound = format!("{}0", scope_clean);
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path, name, mtime, size, mime FROM file_index \
                  WHERE is_dir=0 AND path>=?1 AND path<?2 \
                  ORDER BY mtime DESC, path",
@@ -127,11 +145,12 @@ pub fn query_recent_media(
         }
     } else {
         let mut stmt = conn
-            .prepare(
-                "SELECT path, name, mtime, size, mime FROM file_index \
+            .prepare_cached(&format!(
+                "SELECT path, name, mtime, size, mime FROM {} \
                  WHERE is_dir=0 \
                  ORDER BY mtime DESC, path",
-            )
+                time_ordered_table(&conn)
+            ))
             .map_err(|e| format!("Prepare recent global failed: {}", e))?;
 
         let mut rows = stmt
@@ -177,6 +196,18 @@ pub fn query_photos_timeline(
     let conn = Connection::open_with_flags(db_path, flags)
         .map_err(|e| format!("Failed to open DB: {}", e))?;
     let _ = conn.busy_timeout(Duration::from_millis(5000));
+    query_photos_timeline_connected(&conn, start_ms, end_ms, limit, offset)
+}
+
+pub fn query_photos_timeline_connected(
+    conn: &Connection,
+    start_ms: i64,
+    end_ms: i64,
+    limit: usize,
+    offset: usize,
+) -> Result<TimelineResult, String> {
+
+
 
     let effective_limit = limit.clamp(1, 2000);
     let mut items = Vec::with_capacity(effective_limit.min(512));
@@ -186,11 +217,12 @@ pub fn query_photos_timeline(
 
     if has_range {
         let mut stmt = conn
-            .prepare(
-                "SELECT path, name, mtime, size FROM file_index \
+            .prepare_cached(&format!(
+                "SELECT path, name, mtime, size FROM {} \
                  WHERE is_dir=0 AND mtime>=?1 AND mtime<?2 \
                  ORDER BY mtime DESC, path",
-            )
+                time_ordered_table(&conn)
+            ))
             .map_err(|e| format!("Prepare timeline ranged failed: {}", e))?;
 
         let mut rows = stmt
@@ -216,11 +248,12 @@ pub fn query_photos_timeline(
         }
     } else {
         let mut stmt = conn
-            .prepare(
-                "SELECT path, name, mtime, size FROM file_index \
+            .prepare_cached(&format!(
+                "SELECT path, name, mtime, size FROM {} \
                  WHERE is_dir=0 \
                  ORDER BY mtime DESC, path",
-            )
+                time_ordered_table(&conn)
+            ))
             .map_err(|e| format!("Prepare timeline global failed: {}", e))?;
 
         let mut rows = stmt

@@ -18,14 +18,37 @@ pub fn compute_sha256_path(path: &Path) -> Result<String, std::io::Error> {
     let mut reader = BufReader::with_capacity(65536, file);
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 65536];
+    let mut offset = 0;
+    let mut advised = 0;
     loop {
         let n = reader.read(&mut buffer)?;
         if n == 0 {
             break;
         }
         hasher.update(&buffer[..n]);
+        offset += n as u64;
+        advise_consumed(reader.get_ref(), offset, &mut advised);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+pub(crate) fn advise_consumed(file: &File, consumed: u64, advised: &mut u64) {
+    const WINDOW: u64 = 16 * 1024 * 1024;
+    let boundary = consumed / WINDOW * WINDOW;
+    if boundary <= *advised || boundary > i64::MAX as u64 {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::io::AsRawFd;
+        unsafe {
+            libc::posix_fadvise(file.as_raw_fd(), *advised as libc::off_t,
+                (boundary - *advised) as libc::off_t, libc::POSIX_FADV_DONTNEED);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = file;
+    *advised = boundary;
 }
 
 pub fn compute_md5_1mb_path(path: &Path) -> Result<String, std::io::Error> {

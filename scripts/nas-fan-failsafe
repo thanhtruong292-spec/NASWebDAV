@@ -1,0 +1,17 @@
+#!/bin/sh
+# The API may have been killed while the fan was switched off.
+set -eu
+gpio=/sys/class/gpio/gpio79
+chip=/sys/class/pwm/pwmchip0
+pwm=$chip/pwm0
+if [ ! -d "$gpio" ]; then printf 79 > /sys/class/gpio/export; fi
+printf high > "$gpio/direction"
+printf 1 > "$gpio/value"
+if [ ! -d "$pwm" ]; then printf 0 > "$chip/export"; fi
+period=$(cat "$pwm/period")
+if [ "$period" -le 0 ]; then
+    period=10000
+    printf '%s' "$period" > "$pwm/period"
+fi
+printf '%s' "$period" > "$pwm/duty_cycle"
+printf 1 > "$pwm/enable"

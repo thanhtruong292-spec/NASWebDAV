@@ -44,6 +44,7 @@ def test_backup_batch_stream_extracts_and_computes_sha256(client, monkeypatch, t
     webdav_root = str(tmpdir.mkdir("webdav_public"))
     monkeypatch.setattr("nas_api_server._get_webdav_root", lambda: webdav_root)
     monkeypatch.setattr("nas_api_server.check_auth", lambda u, p: True)
+    monkeypatch.setattr("nas_api_server._nas_has_resource_headroom", lambda *args: True)
 
     auth_headers = {"Authorization": "Basic dGVzdDp0ZXN0"}
 
@@ -91,6 +92,8 @@ def test_backup_batch_stream_extracts_and_computes_sha256(client, monkeypatch, t
 def test_backup_multi_device_sessions_and_queueing(client, monkeypatch):
     import nas_api_server
     monkeypatch.setattr("nas_api_server.check_auth", lambda u, p: True)
+    monkeypatch.setattr("nas_api_server._nas_has_resource_headroom",
+                        lambda reserved_mb=0, reserved_cpu=0: reserved_mb < 48)
     with nas_api_server._BACKUP_SESSIONS_LOCK:
         nas_api_server._BACKUP_SESSIONS.clear()
 
@@ -138,7 +141,7 @@ def test_backup_multi_device_sessions_and_queueing(client, monkeypatch):
     b2 = json.loads(r2.data.decode("utf-8"))
     assert b2["slot_granted"] is True
     assert b2["active_count"] == 2
-    assert b2["recommended_pace_ms"] == 250
+    assert b2["recommended_pace_ms"] == 0
 
     # May 3 ket noi -> xep hang vi tri #1 de tranh tac nghen NAS RK3328
     r3 = client.post(
@@ -181,12 +184,19 @@ def test_backup_multi_device_sessions_and_queueing(client, monkeypatch):
     assert by_id["dev-3"]["slot_granted"] is True
     assert by_id["dev-3"]["queue_position"] == 0
 
+    monkeypatch.setattr("nas_api_server._nas_has_resource_headroom", lambda *args: True)
+    for device in ("dev-4", "dev-5"):
+        response = client.post("/api/backup/session/heartbeat",
+                               json={"device_id": device, "status": "running"}, headers=auth_headers)
+        assert response.json["slot_granted"] is True
+
 
 def test_backup_resumable_chunked_upload_resume_and_sha256(client, monkeypatch, tmpdir):
     webdav_root = str(tmpdir.mkdir("webdav_resumable"))
     monkeypatch.setattr("nas_api_server._get_webdav_root", lambda: webdav_root)
     monkeypatch.setattr("nas_api_server._get_webdav_public_dir", lambda: webdav_root)
     monkeypatch.setattr("nas_api_server.check_auth", lambda u, p: True)
+    monkeypatch.setattr("nas_api_server._nas_has_resource_headroom", lambda *args: True)
 
     auth_headers = {"Authorization": "Basic dGVzdDp0ZXN0"}
     part1 = b"A" * 1024

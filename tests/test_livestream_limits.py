@@ -2,11 +2,11 @@
 """Regression cho SPEC_LIVESTREAM_LIMITS (approved 2026-10-08).
 
 Bao phu, khong import full server module (nang 700KB + khoi dong thread):
-  - Loader clamp: social 1-16 / live 1-8 qua exec khoi ham doc lap.
-  - 429 structured: live MAX_STREAMS + social MAX_DOWNLOADS (AST).
+  - Loader cho dung lượng và thời gian.
+  - 429 structured: live NAS_BUSY + social NAS_BUSY (AST).
   - PATCH admin-only: requires_admin chan LAN-bypass/IP-cache (AST).
   - Queue server-side: cap 20 / TTL 24h / persist HDD / promote (AST).
-  - Watcher ton trong cap dong (AST).
+  - Watcher dung cung dieu kien tai nguyen (AST).
 
 Chay: python3 -m pytest tests/test_livestream_limits.py -q
 """
@@ -15,6 +15,7 @@ import ast
 import os
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 SERVER_PATH = Path(__file__).resolve().parents[1] / "backend" / "nas_api_server.py"
@@ -39,7 +40,6 @@ def _func_src(name):
 def _exec_loader(env=None):
     """Exec khoi loader (_cfg_limit/_cfg_int/getters/recommended) voi env gia."""
     names = ["_cfg_limit", "_cfg_int",
-             "_get_social_max_concurrent", "_get_livestream_max_concurrent",
              "_get_livestream_max_hours", "_get_social_max_filesize",
              "_recommended_caps_by_ram"]
     nodes = [n for n in TREE.body
@@ -69,25 +69,9 @@ def _exec_loader(env=None):
 
 
 class TestLoaderClamp(unittest.TestCase):
-    def test_defaults_giu_2(self):
+    def test_defaults(self):
         ns = _exec_loader({})
-        self.assertEqual(ns["_get_social_max_concurrent"](), 2)
-        self.assertEqual(ns["_get_livestream_max_concurrent"](), 2)
         self.assertEqual(ns["_get_livestream_max_hours"](), 12)
-
-    def test_social_clamp_1_16(self):
-        self.assertEqual(_exec_loader(
-            {"NAS_SOCIAL_MAX_CONCURRENT": "99"})["_get_social_max_concurrent"](), 16)
-        self.assertEqual(_exec_loader(
-            {"NAS_SOCIAL_MAX_CONCURRENT": "0"})["_get_social_max_concurrent"](), 1)
-        self.assertEqual(_exec_loader(
-            {"NAS_SOCIAL_MAX_CONCURRENT": "abc"})["_get_social_max_concurrent"](), 2)
-
-    def test_live_clamp_1_8(self):
-        self.assertEqual(_exec_loader(
-            {"NAS_LIVESTREAM_MAX_CONCURRENT": "99"})["_get_livestream_max_concurrent"](), 8)
-        self.assertEqual(_exec_loader(
-            {"NAS_LIVESTREAM_MAX_CONCURRENT": "0"})["_get_livestream_max_concurrent"](), 1)
 
     def test_recommended_theo_ram(self):
         import json as _json
@@ -114,21 +98,19 @@ class TestLoaderClamp(unittest.TestCase):
 
 class Test429Structured(unittest.TestCase):
     def test_live_429_co_code(self):
-        src = _func_src("api_livestream_record")
-        # ast.unparse render string bang single-quote.
-        for token in ("MAX_STREAMS", "'cap'", "'active'", "'retry_after_s'",
-                      "'reason'", "429"):
-            self.assertIn(token, src, "live 429 thieu %s" % token)
+        src = _func_src("_livestream_busy_response")
+        for token in ("NAS_BUSY", "'retry_after_s'", "'reason'", "429"):
+            self.assertIn(token, src)
+        self.assertIn("_livestream_has_parallel_headroom(starting_count)",
+                      _func_src("api_livestream_record"))
 
     def test_social_429_co_code(self):
         src = _func_src("api_social_download")
-        for token in ("MAX_DOWNLOADS", "'cap'", "'active'", "'retry_after_s'", "429"):
-            self.assertIn(token, src, "social 429 thieu %s" % token)
+        for token in ("NAS_BUSY", "'retry_after_s'", "429"):
+            self.assertIn(token, src)
 
-    def test_social_create_giu_chuoi_cu(self):
-        # Tuong thich test cu: _social_create_job van tra string "Max concurrent".
-        src = _func_src("_social_create_job")
-        self.assertIn("Max concurrent downloads reached", src)
+    def test_social_create_uses_resource_budget(self):
+        self.assertIn("_nas_has_resource_headroom", _func_src("_social_create_job"))
 
 
 class TestAdminAuth(unittest.TestCase):
@@ -187,10 +169,59 @@ class TestQueue(unittest.TestCase):
         self.assertIn("api_livestream_record", promo)
 
 
+class TestParallelRecording(unittest.TestCase):
+    def test_additional_writer_requires_cpu_and_memory_headroom(self):
+        memory = SimpleNamespace(available=500 * 1024 * 1024, total=1024 * 1024 * 1024, percent=50)
+        metrics = SimpleNamespace(cpu=30, load=0.5)
+        ns = {
+            "psutil": SimpleNamespace(virtual_memory=lambda: memory,
+                                      cpu_count=lambda logical: 4,
+                                      cpu_percent=lambda interval: metrics.cpu),
+            "os": SimpleNamespace(getloadavg=lambda: (metrics.load, 0, 0)),
+            "_get_cpu_block_pct": lambda: 75,
+            "_get_ram_block_pct": lambda: 78,
+            "_get_load_block": lambda: 3.2,
+        }
+        fn = _get_func("_livestream_has_parallel_headroom")
+        functions = [_get_func("_nas_has_resource_headroom"), fn]
+        module = ast.Module(body=functions, type_ignores=[])
+        exec(compile(module, "<livestream headroom>", "exec"), ns)
+        has_headroom = ns[fn.name]
+        self.assertTrue(has_headroom())
+        self.assertTrue(has_headroom(starting_count=3))
+        self.assertFalse(has_headroom(starting_count=7))
+        metrics.cpu = 76
+        self.assertFalse(has_headroom())
+        metrics.cpu = 30
+        memory.available = 199 * 1024 * 1024
+        self.assertFalse(has_headroom())
+        memory.available = 500 * 1024 * 1024
+        metrics.load = 3.3
+        self.assertFalse(has_headroom())
+
+    def test_thumbnail_uses_eco_with_many_recordings_when_resources_allow(self):
+        metrics = SimpleNamespace(available=True)
+        ns = {
+            "_thumb_paused": SimpleNamespace(is_set=lambda: True),
+            "_hdd_maintenance_allowed": lambda: True,
+            "_nas_has_resource_headroom": lambda: metrics.available,
+            "_get_user_idle_s": lambda: 90,
+            "_active_livestream_state": lambda: (20, True),
+            "_LAST_USER_HIT": {},
+            "time": SimpleNamespace(time=lambda: 100.0),
+        }
+        fn = _get_func("_thumbnail_adaptive_pacing")
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<thumbnail pacing>", "exec"), ns)
+        pacing = ns[fn.name]
+        self.assertEqual(pacing(), (True, 0.75, "scanning_eco"))
+        metrics.available = False
+        self.assertEqual(pacing(), (False, 5.0, "paused:overload"))
+
+
 class TestWatcherDynamic(unittest.TestCase):
-    def test_watcher_dung_cap_dong(self):
-        src = _func_src("_tiktok_live_watchdog")
-        self.assertIn("_get_livestream_max_concurrent", src)
+    def test_watcher_retries_on_resource_pressure(self):
+        self.assertIn("_start_tiktok_watch_record", _func_src("_tiktok_live_watchdog"))
+        self.assertIn("NAS_BUSY", _func_src("_start_tiktok_watch_record"))
 
 
 if __name__ == "__main__":

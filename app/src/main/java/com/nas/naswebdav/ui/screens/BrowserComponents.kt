@@ -7,7 +7,6 @@ import com.nas.naswebdav.browser.FileBrowserViewModel
 import com.nas.naswebdav.ui.dialogs.AppStatusDialog
 import com.nas.naswebdav.ui.dialogs.DialogType
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.withPermit
 
 
 import androidx.compose.animation.*
@@ -80,7 +79,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 import coil.compose.AsyncImage
-import coil.decode.VideoFrameDecoder
 import coil.imageLoader
 import coil.request.ImageRequest
 
@@ -490,13 +488,10 @@ fun FileItemGridCell(
 // ════════════════════════════════════════════════════════════════════════════
 // Strategy 1: local file cache (persistent_thumbnails dir + Room thumbnail_cache)
 // Strategy 2: NAS /api/thumb (server-side generation — fast on NAS hardware)
-// Strategy 3: Coil client-side (VideoFrameDecoder for video, downsampling for images)
 // Fallback: error badge
 // FIX 2026-07-13: khôi phục 3-strategy bị mất trong refactor (bản cũ hoạt động tốt)
 
-private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(6)
-
-private enum class ThumbStrategy { LOADING, LOCAL, CLIENT_IMAGE, CLIENT_DECODE, ERROR }
+private enum class ThumbStrategy { LOADING, LOCAL, ERROR }
 
 enum class ThumbState { LOADING, SUCCESS, ERROR }
 
@@ -510,95 +505,50 @@ fun WebDavCachedThumbnail(
 ) {
     val context = LocalContext.current
     var strategy by remember(url, auth, isVideo) { mutableStateOf<ThumbStrategy>(ThumbStrategy.LOADING) }
-    var retryKey by remember(url, auth, isVideo) { mutableStateOf(0) }
     var localThumbPath by remember(url, auth, isVideo) { mutableStateOf<String?>(null) }
 
     val thumbnailDao = remember { com.nas.naswebdav.NasApplication.instance.database.thumbnailDao() }
 
-    LaunchedEffect(url, auth, isVideo, retryKey) {
+    LaunchedEffect(url, auth, isVideo) {
         strategy = ThumbStrategy.LOADING
         withContext(Dispatchers.IO) {
             try {
-                thumbnailSemaphore.withPermit {
-                    // ── Strategy 1: Check local cache ─────────────────────
-                    val cached = thumbnailDao.getThumbnail(url)
-                    if (cached != null) {
-                        val file = java.io.File(cached.localFilePath)
-                        if (file.exists() && file.length() > 0) {
-                            localThumbPath = file.absolutePath
-                            strategy = ThumbStrategy.LOCAL
-                            return@withPermit
-                        }
-                        thumbnailDao.deleteThumbnail(url)
-                    }
-
-                    val safeHash = Integer.toHexString(url.hashCode())
-                    val thumbDir = context.getDir("persistent_thumbnails", android.content.Context.MODE_PRIVATE)
-                    val thumbFile = java.io.File(thumbDir, "thumb_$safeHash.jpg")
-
-                    if (thumbFile.exists() && thumbFile.length() > 0) {
-                        localThumbPath = thumbFile.absolutePath
-                        runCatching { thumbnailDao.saveThumbnail(ThumbnailCache(url, thumbFile.absolutePath, System.currentTimeMillis())) }
-                        strategy = ThumbStrategy.LOCAL
-                        return@withPermit
-                    }
-
-                    // CLIENT-FIRST (ca anh + video): Coil doc truc tiep WebDAV —
-                    // anh: downsampling; video: VideoFrameDecoder (MediaMetadataRetriever
-                    // chi doc header qua Range, NAS chi serve bytes, CPU ~0).
-                    // NAS /api/thumb chi la fallback cuoi (video la ma Coil khong mo
-                    // duoc). Luu local sau de lan sau khong hoi lai.
-                    if (!isVideo) {
-                        strategy = ThumbStrategy.CLIENT_IMAGE
-                        return@withPermit
-                    }
-                    // Video: thu client-decode tren may truoc (Range + frame extract
-                    // bang CPU dien thoai) — chi khi Wi-Fi/LAN (khong dot 4G tai
-                    // file toi 100MB). 4G thi nho NAS render luc idle. That bai
-                    // moi nho NAS render.
-                    if (OnDemandThumbGenerator.isUnmetered(context)) {
-                    run {
-                        val generated = OnDemandThumbGenerator.generateAndUpload(url, auth, isVideo, context)
-                        if (generated != null) {
-                            localThumbPath = generated.absolutePath
-                            runCatching {
-                                thumbnailDao.saveThumbnail(
-                                    ThumbnailCache(url, generated.absolutePath, System.currentTimeMillis())
-                                )
-                            }
-                            strategy = ThumbStrategy.LOCAL
-                            return@withPermit
-                        }
-                    }
-                    }
-
-                    // ── Fallback cuoi (chi video la): NAS backend /api/thumb ──
-                    val downloaded = com.nas.naswebdav.downloadThumbnailFromNas(url, thumbFile, auth, isVideo)
-                    if (downloaded && thumbFile.exists() && thumbFile.length() > 0) {
-                        localThumbPath = thumbFile.absolutePath
-                        runCatching { thumbnailDao.saveThumbnail(ThumbnailCache(url, thumbFile.absolutePath, System.currentTimeMillis())) }
-                        strategy = ThumbStrategy.LOCAL
-                        return@withPermit
-                    }
-                    strategy = ThumbStrategy.ERROR
+                val thumbDir = context.getDir("persistent_thumbnails", android.content.Context.MODE_PRIVATE)
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(url.toByteArray(Charsets.UTF_8))
+                val cacheKey = digest.take(20).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                val thumbFile = java.io.File(thumbDir, "thumb_$cacheKey.jpg")
+                val cached = thumbnailDao.getThumbnail(url)
+                val existsLocally = thumbFile.isFile && thumbFile.length() > 0
+                if (cached != null && (cached.localFilePath != thumbFile.absolutePath || !existsLocally)) {
+                    thumbnailDao.deleteThumbnail(url)
                 }
+                if (!existsLocally && !com.nas.naswebdav.downloadThumbnailFromNas(url, thumbFile, auth)) {
+                    strategy = ThumbStrategy.ERROR
+                    return@withContext
+                }
+                if (cached?.localFilePath != thumbFile.absolutePath || !existsLocally) {
+                    thumbnailDao.saveThumbnail(ThumbnailCache(url, thumbFile.absolutePath, System.currentTimeMillis()))
+                }
+                localThumbPath = thumbFile.absolutePath
+                strategy = ThumbStrategy.LOCAL
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                strategy = if (isVideo) ThumbStrategy.ERROR else ThumbStrategy.CLIENT_IMAGE
+                strategy = ThumbStrategy.ERROR
             }
         }
     }
 
     // Sync state to parent for icon overlay
     val mappedState = when (strategy) {
-        ThumbStrategy.LOADING, ThumbStrategy.CLIENT_DECODE -> ThumbState.LOADING
-        ThumbStrategy.LOCAL, ThumbStrategy.CLIENT_IMAGE -> ThumbState.SUCCESS
+        ThumbStrategy.LOADING -> ThumbState.LOADING
+        ThumbStrategy.LOCAL -> ThumbState.SUCCESS
         ThumbStrategy.ERROR -> ThumbState.ERROR
     }
     LaunchedEffect(mappedState) { onStateChange(mappedState) }
 
     // ── Render based on strategy ──────────────────────────────────────────
     when (strategy) {
-        ThumbStrategy.LOADING, ThumbStrategy.CLIENT_DECODE -> {
+        ThumbStrategy.LOADING -> {
             Box(modifier = modifier.background(DarkCard), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
@@ -612,27 +562,6 @@ fun WebDavCachedThumbnail(
                 model = coil.request.ImageRequest.Builder(LocalContext.current)
                     .data(java.io.File(localThumbPath!!))
                     .crossfade(true)
-                    .build(),
-                contentDescription = "Hình thu nhỏ", modifier = modifier, contentScale = ContentScale.Crop
-            )
-        }
-        ThumbStrategy.CLIENT_IMAGE -> {
-            // CC-004 P1-1: dung toValidUrl (encode theo segment) thay vi replace
-            // space tho — URL co '#', '?', '%', dau tieng Viet bi 404 truoc day.
-            val safeUrl = com.nas.naswebdav.toValidUrl(url)
-            AsyncImage(
-                model = coil.request.ImageRequest.Builder(LocalContext.current)
-                    .data(safeUrl)
-                    .memoryCacheKey(safeUrl)
-                    .diskCacheKey(safeUrl)
-                    .addHeader("Authorization", auth)
-                    .crossfade(true)
-                    .size(coil.size.Size(300, 300))
-                    .allowHardware(true)
-                    .listener(
-                        onSuccess = { _, _ -> onStateChange(ThumbState.SUCCESS) },
-                        onError = { _, _ -> onStateChange(ThumbState.ERROR) }
-                    )
                     .build(),
                 contentDescription = "Hình thu nhỏ", modifier = modifier, contentScale = ContentScale.Crop
             )
@@ -663,35 +592,8 @@ fun openExternalVideoPlayer(
     onError: () -> Unit
 ) {
     try {
-        // Ưu tiên nginx media route (không cần auth)
-        val mediaUrl = runCatching {
-            val parsed = java.net.URL(url)
-            val port = if (parsed.port > 0) ":${parsed.port}" else ""
-            val filePart = parsed.file ?: ""
-            val fastFilePart = when {
-                filePart == "/webdav" -> "/media/"
-                filePart.startsWith("/webdav/") -> "/media/" + filePart.removePrefix("/webdav/")
-                else -> filePart
-            }
-            if (fastFilePart.startsWith("/media/")) {
-                "${parsed.protocol}://${parsed.host}$port$fastFilePart"
-            } else {
-                null as String?
-            }
-        }.getOrNull()
-
-        val (videoUrl, viaProxy) = if (mediaUrl != null) {
-            // Nginx media route — không cần auth, VLC/MX mở trực tiếp
-            mediaUrl to false
-        } else {
-            // WebDAV direct — cần proxy localhost để inject Basic Auth
-            val proxy = com.nas.naswebdav.LocalVideoProxy(user, pass)
-            val proxyUrl = proxy.start(url)
-            android.util.Log.d("BrowserScreen", "LocalVideoProxy active: $proxyUrl")
-            proxyUrl to true
-        }
-
-        val mime = com.nas.naswebdav.utils.MediaUtils.mimeForFile(videoUrl.substringBefore('?'))
+        val videoUrl = com.nas.naswebdav.LocalVideoProxy(user, pass).start(url)
+        val mime = com.nas.naswebdav.utils.MediaUtils.mimeForFile(url.substringBefore('?'))
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
             setDataAndType(videoUrl.toUri(), mime)
             setPackage("org.videolan.vlc")

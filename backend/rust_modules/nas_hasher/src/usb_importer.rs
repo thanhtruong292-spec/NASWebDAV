@@ -57,6 +57,7 @@ pub fn fast_copy_file(
     let mut out_file = File::create(dst).map_err(|e| format!("create_dst_failed: {}", e))?;
 
     let mut total_copied: u64 = 0;
+    let mut advised = 0;
     #[allow(unused_mut)]
     let mut used_zero_copy = false;
 
@@ -79,6 +80,7 @@ pub fn fast_copy_file(
                 Ok(n) => {
                     used_zero_copy = true;
                     total_copied += n as u64;
+                    crate::duplicates::advise_consumed(&in_file, total_copied, &mut advised);
                     if let Some(cb) = progress_cb {
                         if cb(total_copied) != 0 {
                             return Ok(FastCopyResult {
@@ -122,6 +124,7 @@ pub fn fast_copy_file(
             h.update(&buf[..n]);
         }
         total_copied += n as u64;
+        crate::duplicates::advise_consumed(&in_file, total_copied, &mut advised);
         since_cb += n as u64;
         if since_cb >= CB_INTERVAL {
             since_cb = 0;

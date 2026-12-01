@@ -9,8 +9,10 @@ import logging
 import os
 from pathlib import Path
 import re
+import sys
 import types
 import unittest
+from unittest.mock import Mock, patch
 
 
 SOURCE = (Path(__file__).resolve().parents[1] / "backend" / "nas_api_server.py").read_text(encoding="utf-8")
@@ -117,6 +119,21 @@ class RoomMediaRegression(unittest.TestCase):
 
 
 class GeneratedReconnectRegression(unittest.TestCase):
+    def test_rust_reconnect_uses_only_the_original_room(self):
+        ns, calls = reconnect_namespace("synthetic HTML")
+        ns["expected_room_id"] = "7001"
+        ns["_room_object_text"] = Mock(side_effect=AssertionError("unexpected fallback"))
+        parse = Mock(return_value=(True, "7001", 2, "live"))
+        urls = Mock(return_value=["https://cdn/target.flv"])
+        bridge = types.SimpleNamespace(parse_tiktok_live_room_rust=parse,
+                                       extract_tiktok_live_urls_rust=urls)
+        with patch.dict(sys.modules, {"rust_bridge": bridge}):
+            self.assertEqual("https://cdn/target.flv", ns["get_media_url"]())
+            parse.return_value = (False, "7001", 4, "offline")
+            self.assertIsNone(ns["get_media_url"]())
+        urls.assert_called_once_with("synthetic HTML", "7001", 786432)
+        self.assertEqual(1, sum("-w" in cmd for cmd in calls))
+
     def test_unrelated_offline_room_does_not_stop_target(self):
         html = page({"roomId": "7001", "liveRoomStatus": 1, "uniqueId": "alice", "url": "https://cdn/target.flv"},
                     {"roomId": "9999", "liveRoomStatus": 4})

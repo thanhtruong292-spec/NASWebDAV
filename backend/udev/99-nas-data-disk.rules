@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_SERIAL_SHORT}=="X6N7KALWFVLC", ATTR{queue/max_sectors_kb}="512", ATTR{queue/add_random}="0", ATTR{queue/nr_requests}="8"

@@ -1,21 +1,33 @@
+pub mod catalogue_worker;
+pub mod directory_update;
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::BufWriter;
 use std::os::raw::{c_char, c_int, c_longlong};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+pub mod catalogue_pages;
 pub mod diacritics;
 pub mod dir_scanner;
 pub mod fingerprint_search;
 pub mod media_queries;
+pub mod metrics_batch;
+pub mod orphan_prune;
 pub mod photo_tagger;
 pub mod search;
 pub mod smart_organize;
 pub mod storage_summary;
+pub use catalogue_pages::{
+    count_media_up_to, is_legacy_video_ext, is_thumb_media_ext, query_legacy_videos,
+    query_media_page, query_top_dirs_and_counts, query_work_files_page, MediaPageResult,
+    TopDirBucket, TopDirsUsageResult, WorkFileEntry, WorkFilesPageResponse,
+};
 pub use diacritics::remove_diacritics;
 pub use dir_scanner::{scan_directory_entries, DirScanResult};
 pub use fingerprint_search::{find_similar_fingerprints, SimilarImageMatch};
 pub use media_queries::{query_photos_timeline, query_recent_media, RecentMediaItem, TimelineResult};
+pub use metrics_batch::{calc_health_score, compute_daily_report, flush_metrics_batch, DailyReportResult, MetricSampleInput};
+pub use orphan_prune::{plan_orphan_thumbnails, md5_bytes, md5_hex};
 pub use photo_tagger::{scan_photo_tags, PhotoTagScanResult};
 pub use search::{build_fts_index, search_file_index};
 pub use smart_organize::{scan_smart_organize, SmartOrganizeResult};

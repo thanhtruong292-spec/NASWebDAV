@@ -25,6 +25,7 @@ def load_social_logic():
     module = types.ModuleType("_nas_social_logic")
     module.__dict__.update({
         "_re_module": re,
+        "_nas_has_resource_headroom": lambda reserved_mb, reserved_cpu: reserved_mb < 64,
         "os": os,
         "threading": threading,
         "time": time,

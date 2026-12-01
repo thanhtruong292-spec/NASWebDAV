@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
  * cho moi job NAS bao "recording" ma may chua co Worker theo doi (vi dieu kien
  * job do TikTok watchdog tu khoi khi app dang dong / da bi kill).
  *
- * Chu ky toi thieu cua WorkManager la 15 phut. Khi user mo app, ViewModel cung
- * goi syncLivestreamStateWithServer() ngay -> bat job ngay khong can cho 15p.
+ * Worker kiem tra moi 30 phut. Khi user mo app, ViewModel goi
+ * syncLivestreamStateWithServer() de dong bo ngay.
  */
 class LivestreamDiscoveryWorker(
     appContext: Context,
@@ -72,7 +72,7 @@ class LivestreamDiscoveryWorker(
             if (isStopped) {
                 return@withContext Result.retry()
             }
-            // Không retry nếu network lỗi — cho tick sau (15p). Log để dashboard hiển thị.
+            // Không retry nếu network lỗi — cho tick sau (30p). Log để dashboard hiển thị.
             android.util.Log.w("LivestreamDiscovery", "Discovery tick failed: ${e.message}")
             Result.success()
         }
@@ -86,7 +86,7 @@ class LivestreamDiscoveryWorker(
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val request = PeriodicWorkRequestBuilder<LivestreamDiscoveryWorker>(
-                15, TimeUnit.MINUTES
+                30, TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
                 .setBackoffCriteria(
@@ -96,7 +96,7 @@ class LivestreamDiscoveryWorker(
                 )
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request
+                WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request
             )
         }
     }

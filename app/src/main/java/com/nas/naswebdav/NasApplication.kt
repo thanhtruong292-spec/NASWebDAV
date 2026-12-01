@@ -525,8 +525,16 @@ fun String.toApiBaseUrl(): String {
     return "${p.protocol}://${p.host}:${AppConfig.API_PORT}"
 }
 
+fun String.toMediaApiBaseUrl(): String {
+    val origin = runCatching { java.net.URL(this) }.getOrNull()
+    if (origin?.protocol == "http" && origin.port == AppConfig.WEBDAV_PORT) {
+        return "${origin.protocol}://${origin.host}:${origin.port}"
+    }
+    return toApiBaseUrl()
+}
+
 fun String.toFastMediaUrl(): String {
-    val apiBase = toApiBaseUrl()
+    val apiBase = toMediaApiBaseUrl()
     if (apiBase.isEmpty()) return this
 
     val trimmed = trim()
@@ -850,12 +858,10 @@ object SmartNetworkManager {
                         continue
                     }
 
-                    val user = SecurePrefsHelper.getUser(context)
-                    val pass = SecurePrefsHelper.getPass(context)
                     val preferredUrl = synchronized(this) { cachedActiveUrl.takeIf { lastPingResult } }
                         ?: SecurePrefsHelper.getLastVerifiedUrl(context)
                     val bestResult = selectFirstReachableConnectionUrl(urlList, preferredUrl) { url ->
-                        checkNasReachabilityQuickly(url, user, pass)
+                        checkNasReachabilityQuickly(url)
                     }
                     if (probeGeneration != networkGeneration.get()) continue
                     if (bestResult != null) {
@@ -914,7 +920,7 @@ object SmartNetworkManager {
         .connectionPool(okhttp3.ConnectionPool(1, 30, java.util.concurrent.TimeUnit.SECONDS))
         .build()
 
-    private fun checkNasReachabilityQuickly(lanUrl: String, user: String, pass: String): Boolean {
+    private fun checkNasReachabilityQuickly(lanUrl: String): Boolean {
         if (lanUrl.isEmpty()) return false
         return try {
             // CC-004 P0-3: giu protocol goc (https/relay) thay vi ep http cung.
@@ -928,22 +934,14 @@ object SmartNetworkManager {
             val isTailscale = com.nas.naswebdav.isTailscaleUrl(lanUrl)
             val client = if (isTailscale) tailscalePingClient else lanPingClient
 
-            isApiOrWebDavReachable(
-                client,
-                apiUrl,
-                lanUrl,
-                WebDavManager.AuthState(user = user, pass = pass).authHeader
-            )
+            isApiOrWebDavReachable(client, apiUrl, lanUrl)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
     }
 
     suspend fun forceCheckAndGetStatus(context: Context): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val lanUrl = SecurePrefsHelper.getUrl(context)
         if (lanUrl.isEmpty()) return@withContext false
-        val user = SecurePrefsHelper.getUser(context)
-        val pass = SecurePrefsHelper.getPass(context)
-        val result = checkNasReachabilityQuickly(lanUrl, user, pass)
-        result
+        checkNasReachabilityQuickly(lanUrl)
     }
 
     fun invalidateCache() {
@@ -966,7 +964,7 @@ internal suspend fun selectFirstReachableConnectionUrl(
     return null
 }
 
-internal fun isApiOrWebDavReachable(client: OkHttpClient, apiUrl: String, webDavUrl: String, authHeader: String): Boolean {
+internal fun isApiOrWebDavReachable(client: OkHttpClient, apiUrl: String, webDavUrl: String): Boolean {
     // WebDAV is the path the app actually uses. Check it first so a healthy
     // file route is not held behind an unrelated/stalled API health endpoint.
     try {
@@ -975,10 +973,12 @@ internal fun isApiOrWebDavReachable(client: OkHttpClient, apiUrl: String, webDav
         val webDavRequest = okhttp3.Request.Builder()
             .url(webDavUrl)
             .method("PROPFIND", propfindBody)
-            .header("Authorization", authHeader)
             .header("Depth", "0")
             .build()
-        if (client.newCall(webDavRequest).execute().use { it.code == 207 || it.isSuccessful }) return true
+        if (client.newCall(webDavRequest).execute().use { response ->
+                response.isSuccessful || (response.code == 401 && response.headers("WWW-Authenticate")
+                    .any { it.equals("Basic realm=\"OpenMediaVault WebDAV\"", ignoreCase = true) })
+            }) return true
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -988,10 +988,12 @@ internal fun isApiOrWebDavReachable(client: OkHttpClient, apiUrl: String, webDav
     val apiRequest = okhttp3.Request.Builder()
         .url(apiUrl)
         .head()
-        .header("Authorization", authHeader)
         .build()
     return try {
-        client.newCall(apiRequest).execute().use { it.isSuccessful }
+        client.newCall(apiRequest).execute().use { response ->
+            response.isSuccessful || (response.code == 401 && response.headers("WWW-Authenticate")
+                .any { it.equals("Basic realm=\"NAS\"", ignoreCase = true) })
+        }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (_: Exception) {

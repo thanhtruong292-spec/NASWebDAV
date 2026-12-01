@@ -555,7 +555,7 @@ def test_sync_file_mutation_delete_prunes_dup_scan_state():
             nas_api_server._get_webdav_public_dir = orig_webdav
 
 
-def test_requires_auth_query_param_and_www_authenticate(monkeypatch):
+def test_requires_auth_rejects_query_credentials_and_challenges(monkeypatch):
     import base64
     _reset_dup_scan_state()
     monkeypatch.setattr(nas_api_server, "WEBDAV_USER", "daica")
@@ -574,10 +574,12 @@ def test_requires_auth_query_param_and_www_authenticate(monkeypatch):
     r2 = client.get("/api/media?path=dummy.jpg&auth=" + bad_auth)
     assert r2.status_code == 401
 
-    # 3. Dung auth trong query -> vuot qua gate auth (tra 400 hoac 404 tuy path ton tai hay khong, khong con 401)
+    # Valid credentials must be sent in the Authorization header.
     good_auth = base64.b64encode(b"daica:secret123").decode("ascii")
     r3 = client.get("/api/media?path=dummy.jpg&auth=" + good_auth)
-    assert r3.status_code in (404, 200, 206)
+    assert r3.status_code == 401
+    r4 = client.get("/api/media?path=dummy.jpg", headers={"Authorization": "Basic " + good_auth})
+    assert r4.status_code in (404, 200, 206)
 
 
 def test_auto_clean_schedule_flag_and_endpoints_require_admin(monkeypatch):

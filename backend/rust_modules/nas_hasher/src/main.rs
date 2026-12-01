@@ -1,3 +1,4 @@
+mod upload_digest;
 use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -265,6 +266,34 @@ fn main() {
     }
 
     match args[1].as_str() {
+        "usb-plan" => {
+            if args.len() != 4 {
+                eprintln!("Usage: nas_hasher usb-plan <source> <temporary-plan>");
+                exit(1);
+            }
+            match nas_hasher_core::fs_scanner::build_usb_import_plan(
+                Path::new(&args[2]), Path::new(&args[3]),
+            ) {
+                Ok(plan) => println!("{}", serde_json::to_string(&plan).unwrap()),
+                Err(err) => {
+                    eprintln!("USB plan: {}", err);
+                    exit(1);
+                }
+            }
+        }
+        "usb-session-capability" => {
+            println!("1");
+        }
+        "usb-session" => {
+            if args.len() != 3 {
+                eprintln!("Usage: nas_hasher usb-session <config.json>");
+                exit(1);
+            }
+            if let Err(err) = nas_hasher_core::usb_session::run_usb_session_cli(Path::new(&args[2])) {
+                eprintln!("USB session error: {}", err);
+                exit(1);
+            }
+        }
         "verify" => {
             if args.len() < 3 {
                 eprintln!("Usage: nas_hasher verify <cases.jsonl>");
@@ -285,6 +314,103 @@ fn main() {
                 println!("{}", json);
             } else {
                 exit(1);
+            }
+        }
+        "extract-upload-tar-capability" => println!("1"),
+        "extract-upload-tar-stdin" => {
+            if args.len() != 3 {
+                exit(1);
+            }
+            let input = std::io::stdin();
+            let mut reader = input.lock();
+            let result = nas_hasher_core::archive_worker::extract_tar_batch_reader(
+                &mut reader, Path::new(&args[2]), true,
+            );
+            // The tar end marker can appear before the HTTP body ends.
+            if std::io::copy(&mut reader, &mut std::io::sink()).is_err() {
+                exit(1);
+            }
+            match result {
+                Ok(parsed) => println!("{}", serde_json::to_string(&parsed).unwrap()),
+                Err(error) => {
+                    println!("{}", serde_json::json!({"ok":false,"error":error}));
+                    exit(1);
+                }
+            }
+        }
+        "append-upload-capability" => println!("1"),
+        "append-upload-stdin" => {
+            use std::io::{Seek, SeekFrom, Write};
+            let result = (|| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+                if args.len() != 4 && args.len() != 6 {
+                    return Err("expected staging path and offset".into());
+                }
+                let offset: u64 = args[3].parse()?;
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create(offset == 0);
+                #[cfg(target_os = "linux")]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).mode(0o600);
+                }
+                let mut file = options.open(&args[2])?;
+                let meta = file.metadata()?;
+                if !meta.is_file() || meta.len() != offset {
+                    return Err("staging file or offset changed".into());
+                }
+                file.seek(SeekFrom::Start(offset))?;
+                let mut input = std::io::stdin().lock();
+                let mut digest = if let Some(state) = args.get(4) {
+                    let state: upload_digest::UploadDigest = serde_json::from_str(state)?;
+                    if !state.valid_at(offset) {
+                        return Err("invalid upload digest checkpoint".into());
+                    }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let expected: serde_json::Value = serde_json::from_str(&args[5])?;
+                        if expected == upload_digest::file_identity(&meta) { Some(state) } else { None }
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    { None }
+                } else if offset == 0 {
+                    Some(upload_digest::UploadDigest::new())
+                } else {
+                    None
+                };
+                let append = (|| -> std::io::Result<u64> {
+                    let mut buf = [0; 65536];
+                    let mut written = 0;
+                    loop {
+                        let n = input.read(&mut buf)?;
+                        if n == 0 { break; }
+                        file.write_all(&buf[..n])?;
+                        if let Some(state) = digest.as_mut() {
+                            state.update(&buf[..n]);
+                        }
+                        written += n as u64;
+                    }
+                    file.sync_data()?;
+                    Ok(written)
+                })();
+                match append {
+                    Ok(written) => {
+                        let sha256 = digest.as_ref().map(|state| state.digest());
+                        let identity = upload_digest::file_identity(&file.metadata()?);
+                        Ok(serde_json::json!({"written": written, "state": digest, "sha256": sha256, "identity": identity}))
+                    }
+                    Err(err) => {
+                        file.set_len(offset)?;
+                        file.sync_data()?;
+                        Err(err.into())
+                    }
+                }
+            })();
+            match result {
+                Ok(result) => println!("{}", result),
+                Err(err) => {
+                    eprintln!("Upload staging failed: {}", err);
+                    exit(1);
+                }
             }
         }
         "sha256-stdin" => {

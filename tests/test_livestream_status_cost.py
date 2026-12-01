@@ -27,6 +27,7 @@ def status_handler(jobs, names):
         "_LIVESTREAM_DIR": "/recordings", "jsonify": lambda data: data,
         "format_bytes": str, "_tiktok_watch_state": {},
         "_tiktok_watch_runtime": {},
+        "_livestream_has_leader": lambda info: bool(info.get("pid")),
     }
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), "exec"), namespace)
     return namespace["api_livestream_status"], filesystem

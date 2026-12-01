@@ -25,7 +25,7 @@ def test_p1_iter_file_range_chunk_size_128kb():
     assert sig.parameters["chunk_size"].default == 128 * 1024
 
 
-def test_p1_reap_ytdlp_jobs_clears_finished_and_unblocks_thumbnail(monkeypatch):
+def test_p1_reap_ytdlp_jobs_clears_finished_without_controlling_thumbnail(monkeypatch):
     class _DoneProc(object):
         pid = 999999
 
@@ -54,7 +54,7 @@ def test_p1_reap_ytdlp_jobs_clears_finished_and_unblocks_thumbnail(monkeypatch):
         active = nas_api_server._reap_ytdlp_jobs_locked()
         assert active == {}
         assert "done_1" not in nas_api_server._ytdlp_jobs
-    assert ("ytdlp", False) in blocked_states
+    assert blocked_states == []
 
 
 def test_p1_livestream_playable_uses_rust_mp4_parser_no_ffprobe(monkeypatch):

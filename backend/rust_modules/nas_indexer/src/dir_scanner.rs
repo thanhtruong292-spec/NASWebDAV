@@ -96,12 +96,12 @@ pub fn scan_directory_entries(dir_path: &str, rel_prefix: &str) -> Result<DirSca
     for item in read_dir {
         let entry = match item {
             Ok(e) => e,
-            Err(_) => continue,
+            Err(error) => return Err(format!("read_dir entry failed: {}", error)),
         };
         let os_name = entry.file_name();
         let name = match os_name.to_str() {
             Some(s) => s,
-            None => continue,
+            None => return Err("directory entry is not valid UTF-8".into()),
         };
         if name.starts_with('.') || name == "@eaDir" || name == "#recycle" {
             continue;

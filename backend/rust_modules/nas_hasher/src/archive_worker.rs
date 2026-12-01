@@ -99,6 +99,12 @@ pub fn extract_zip_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
         }
     }
 
+    drop(zip);
+    let mut advised = 0;
+    if let Ok(metadata) = reader.get_ref().metadata() {
+        crate::duplicates::advise_consumed(reader.get_ref(), metadata.len(), &mut advised);
+    }
+
     Ok(ZipExtractResult {
         files_extracted: files_count,
         bytes_extracted: bytes_count,
@@ -147,12 +153,16 @@ pub fn create_zip_from_dir(src_dir: &Path, dst_zip: &Path) -> Result<ZipCreateRe
         } else if path.is_file() {
             zip_writer.start_file(&rel_str, options).map_err(|e| format!("Zip start file error: {}", e))?;
             let mut f = File::open(path).map_err(|e| format!("Cannot open file {:?}: {}", path, e))?;
+            let mut consumed = 0;
+            let mut advised = 0;
             loop {
                 let n = f.read(&mut buf).map_err(|e| format!("Read file error: {}", e))?;
                 if n == 0 {
                     break;
                 }
                 zip_writer.write_all(&buf[..n]).map_err(|e| format!("Write zip error: {}", e))?;
+                consumed += n as u64;
+                crate::duplicates::advise_consumed(&f, consumed, &mut advised);
                 total_bytes += n as u64;
             }
             files_count += 1;
@@ -291,7 +301,11 @@ pub fn extract_tar_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
     }
 
     let file = File::open(archive_path).map_err(|e| format!("Cannot open archive: {}", e))?;
-    let reader = BufReader::with_capacity(64 * 1024, file);
+    let reader = BufReader::with_capacity(64 * 1024, ArchiveInput {
+        file,
+        consumed: 0,
+        advised: 0,
+    });
     if is_gzip {
         extract_tar_reader(GzDecoder::new(reader), &dest_real)
     } else {
@@ -299,9 +313,25 @@ pub fn extract_tar_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
     }
 }
 
-fn extract_tar_batch_reader<R: Read>(
+struct ArchiveInput {
+    file: File,
+    consumed: u64,
+    advised: u64,
+}
+
+impl Read for ArchiveInput {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.consumed += count as u64;
+        crate::duplicates::advise_consumed(&self.file, self.consumed, &mut self.advised);
+        Ok(count)
+    }
+}
+
+pub fn extract_tar_batch_reader<R: Read>(
     reader: R,
     dest_real: &Path,
+    staged: bool,
 ) -> Result<TarBatchResult, String> {
     use sha2::{Digest, Sha256};
     let mut archive = Archive::new(reader);
@@ -352,7 +382,11 @@ fn extract_tar_batch_reader<R: Read>(
                         .map_err(|e| format!("Cannot create parent dir: {}", e))?;
                 }
             }
-            let mut out_file = File::create(&out_path)
+            if staged && files_count >= 4096 {
+                return Err("Too many batch files".into());
+            }
+            let mut out_file = fs::OpenOptions::new().write(true)
+                .create_new(staged).create(!staged).truncate(!staged).open(&out_path)
                 .map_err(|e| format!("Cannot create file {:?}: {}", out_path, e))?;
             let mut file_hasher = Sha256::new();
             let mut file_bytes = 0u64;
@@ -406,8 +440,12 @@ pub fn extract_tar_batch_safe(
         fs::canonicalize(dest_dir).map_err(|e| format!("Canonicalize dest_dir failed: {}", e))?;
 
     let file = File::open(archive_path).map_err(|e| format!("Cannot open archive: {}", e))?;
-    let reader = BufReader::with_capacity(64 * 1024, file);
-    extract_tar_batch_reader(reader, &dest_real)
+    let reader = BufReader::with_capacity(64 * 1024, ArchiveInput {
+        file,
+        consumed: 0,
+        advised: 0,
+    });
+    extract_tar_batch_reader(reader, &dest_real, false)
 }
 
 #[cfg(test)]

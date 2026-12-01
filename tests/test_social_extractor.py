@@ -27,7 +27,7 @@ _social_get_job = _social_logic._social_get_job
 _social_download_jobs = _social_logic._social_download_jobs
 _social_remove_expired_jobs = _social_logic._social_remove_expired_jobs
 _detect_platform = _social_logic._detect_platform
-SOCIAL_MAX_CONCURRENT = _social_logic.SOCIAL_MAX_CONCURRENT
+TEST_JOBS_WITHIN_BUDGET = 2
 
 _AUTO_FINISHED_AT = object()
 
@@ -196,12 +196,7 @@ class TestSanitizeFolder(unittest.TestCase):
         self.assertEqual(_social_sanitize_folder(None), "Downloads/social/")
 
 
-class TestConcurrencyLimit(unittest.TestCase):
-    """H7: max concurrent enforced | H8: job counter starts at 0"""
-
-    def test_max_concurrent_is_two(self):
-        self.assertEqual(SOCIAL_MAX_CONCURRENT, 2)
-
+class TestJobCounters(unittest.TestCase):
     def test_active_jobs_counter_starts_zero(self):
         self.assertEqual(len(_social_download_jobs), 0)
 
@@ -324,15 +319,15 @@ class TestGetJobReturnsDeepCopy(unittest.TestCase):
                 del _social_download_jobs[job_id]
 
 
-class TestCreateJobEnforcesLimit(unittest.TestCase):
+class TestCreateJobUsesResourceBudget(unittest.TestCase):
     """M1 fix: test concurrency limit thuc su duoc enforce"""
 
     def setUp(self):
         _social_download_jobs.clear()
 
-    def test_reject_when_at_max(self):
+    def test_waits_when_reservations_exhaust_resource_budget(self):
         # Fill up den max
-        for i in range(SOCIAL_MAX_CONCURRENT):
+        for i in range(TEST_JOBS_WITHIN_BUDGET):
             jid, err = _social_create_job(
                 "https://www.youtube.com/watch?v=job%d" % i,
                 "Downloads/social"
@@ -347,11 +342,20 @@ class TestCreateJobEnforcesLimit(unittest.TestCase):
         )
         self.assertIsNone(jid3)
         self.assertIsNotNone(err3)
-        self.assertIn("Max concurrent", err3)
+        self.assertEqual("nas_busy", err3)
+
+    def test_accepts_more_jobs_with_available_resources(self):
+        from unittest.mock import patch
+        with patch.object(_social_logic, "_nas_has_resource_headroom", return_value=True):
+            for i in range(5):
+                job_id, error = _social_create_job(
+                    "https://www.youtube.com/watch?v=healthy%d" % i, "Downloads/social")
+                self.assertIsNotNone(job_id)
+                self.assertIsNone(error)
 
     def test_completed_jobs_dont_count(self):
         # Fill 2 jobs, complete 1, them 1 moi phai duoc accept
-        for i in range(SOCIAL_MAX_CONCURRENT):
+        for i in range(TEST_JOBS_WITHIN_BUDGET):
             jid, _ = _social_create_job(
                 "https://www.youtube.com/watch?v=job%d" % i,
                 "Downloads/social"
@@ -369,7 +373,7 @@ class TestCreateJobEnforcesLimit(unittest.TestCase):
     def test_stale_active_jobs_do_not_consume_concurrency_slots(self):
         import time
         stale_time = time.time() - 7200
-        for i in range(SOCIAL_MAX_CONCURRENT):
+        for i in range(TEST_JOBS_WITHIN_BUDGET):
             jid = "stale_%d" % i
             _social_download_jobs[jid] = {
                 "job_id": jid,

@@ -1,7 +1,7 @@
 use crate::mp4_parser::parse_mp4_header;
 use serde::Serialize;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 #[derive(Debug, Serialize, Default, Clone)]
@@ -12,6 +12,7 @@ pub struct MediaHeaderInfo {
     pub video_codec: String,
     pub audio_codec: String,
     pub has_moov: bool,
+    pub audio_only: bool,
 }
 
 /// Đọc EBML VINT cho Element ID (giữ nguyên bit dẫn đầu theo chuẩn Matroska/WebM).
@@ -264,13 +265,15 @@ pub fn parse_ebml_header(path: &Path) -> Result<MediaHeaderInfo, String> {
         _ => 0.0,
     };
 
+    let audio_only = video_codec.is_empty() && !audio_codec.is_empty();
     Ok(MediaHeaderInfo {
-        valid: duration_secs > 0.0 || !video_codec.is_empty(),
+        valid: duration_secs > 0.0 || !video_codec.is_empty() || audio_only,
         container,
         duration_secs,
         video_codec,
         audio_codec,
         has_moov: true,
+        audio_only,
     })
 }
 
@@ -382,17 +385,186 @@ pub fn parse_flv_header(path: &Path) -> Result<MediaHeaderInfo, String> {
         pos = next_pos;
     }
 
+    let audio_only = video_codec.is_empty() && !audio_codec.is_empty();
     Ok(MediaHeaderInfo {
-        valid: duration_secs > 0.0 || !video_codec.is_empty(),
+        valid: duration_secs > 0.0 || !video_codec.is_empty() || audio_only,
         container: "flv".to_string(),
         duration_secs,
         video_codec,
         audio_codec,
         has_moov: true,
+        audio_only,
     })
 }
 
-/// Bộ phân tích header thống nhất cho MP4/MOV/M4V + MKV/WebM + FLV (loại bỏ 100% fork `ffprobe`).
+fn extract_ts_pcr_base(pkt: &[u8]) -> Option<u64> {
+    if pkt.len() < 12 || pkt[0] != 0x47 {
+        return None;
+    }
+    let afc = (pkt[3] >> 4) & 0x03;
+    if afc != 2 && afc != 3 {
+        return None;
+    }
+    let af_len = pkt[4] as usize;
+    if af_len < 7 || 5 + af_len > pkt.len() {
+        return None;
+    }
+    let flags = pkt[5];
+    if (flags & 0x10) == 0 {
+        return None; // PCR_flag == 0
+    }
+    let b0 = pkt[6] as u64;
+    let b1 = pkt[7] as u64;
+    let b2 = pkt[8] as u64;
+    let b3 = pkt[9] as u64;
+    let b4 = pkt[10] as u64;
+    Some((b0 << 25) | (b1 << 17) | (b2 << 9) | (b3 << 1) | (b4 >> 7))
+}
+
+/// Phân tích nhanh header MPEG-TS (`.ts`/`.mts`/`.m2ts`) qua PAT/PMT + PCR đầu/cuối (không fork `ffprobe`).
+pub fn parse_mpegts_header(path: &Path) -> Result<MediaHeaderInfo, String> {
+    let mut f = File::open(path).map_err(|e| format!("open_failed: {}", e))?;
+    let file_len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if file_len < 188 {
+        return Err("ts_too_small".to_string());
+    }
+    let head_cap = (256 * 1024).min(file_len as usize);
+    let mut buf = vec![0u8; head_cap];
+    let n = f.read(&mut buf).map_err(|e| format!("read_failed: {}", e))?;
+    buf.truncate(n);
+
+    // Xác định stride 188 (TS chuẩn) hoặc 192 (M2TS BDAV)
+    let (stride, sync_off) = if buf.len() >= 188 * 2 && buf[0] == 0x47 && buf[188] == 0x47 {
+        (188usize, 0usize)
+    } else if buf.len() >= 192 * 2 && buf[4] == 0x47 && buf[196] == 0x47 {
+        (192usize, 4usize)
+    } else if let Some(idx) = (0..buf.len().saturating_sub(188)).find(|&i| buf[i] == 0x47 && buf[i + 188] == 0x47) {
+        (188usize, idx)
+    } else {
+        return Err("not_mpegts".to_string());
+    };
+
+    let mut pmt_pid: Option<u16> = None;
+    let mut video_codec = String::new();
+    let mut audio_codec = String::new();
+    let mut first_pcr: Option<u64> = None;
+    let mut last_head_pcr: Option<u64> = None;
+
+    let mut pos = sync_off;
+    while pos + 188 <= buf.len() {
+        let pkt = &buf[pos..pos + 188];
+        pos += stride;
+        if pkt[0] != 0x47 || (pkt[1] & 0x80) != 0 {
+            continue;
+        }
+        if let Some(pcr) = extract_ts_pcr_base(pkt) {
+            if first_pcr.is_none() {
+                first_pcr = Some(pcr);
+            }
+            last_head_pcr = Some(pcr);
+        }
+        let pusi = (pkt[1] & 0x40) != 0;
+        let pid = (((pkt[1] & 0x1F) as u16) << 8) | (pkt[2] as u16);
+        let afc = (pkt[3] >> 4) & 0x03;
+        if afc != 1 && afc != 3 {
+            continue;
+        }
+        let mut pay = if afc == 3 {
+            5usize.saturating_add(pkt[4] as usize)
+        } else {
+            4usize
+        };
+        if pay >= 188 {
+            continue;
+        }
+        if pusi {
+            let ptr_field = pkt[pay] as usize;
+            pay = pay.saturating_add(1 + ptr_field);
+        }
+        if pay + 8 > 188 {
+            continue;
+        }
+        let sec = &pkt[pay..188];
+        if pid == 0 && pmt_pid.is_none() && sec[0] == 0x00 {
+            let sec_len = (((sec[1] & 0x0F) as usize) << 8) | (sec[2] as usize);
+            let end = (3 + sec_len).saturating_sub(4).min(sec.len());
+            let mut sp = 8usize;
+            while sp + 4 <= end {
+                let prog_num = ((sec[sp] as u16) << 8) | (sec[sp + 1] as u16);
+                let p_pid = (((sec[sp + 2] & 0x1F) as u16) << 8) | (sec[sp + 3] as u16);
+                if prog_num != 0 {
+                    pmt_pid = Some(p_pid);
+                    break;
+                }
+                sp += 4;
+            }
+        } else if Some(pid) == pmt_pid && sec[0] == 0x02 && (video_codec.is_empty() || audio_codec.is_empty()) {
+            let sec_len = (((sec[1] & 0x0F) as usize) << 8) | (sec[2] as usize);
+            let end = (3 + sec_len).saturating_sub(4).min(sec.len());
+            if end >= 12 {
+                let prog_info_len = (((sec[10] & 0x0F) as usize) << 8) | (sec[11] as usize);
+                let mut sp = 12 + prog_info_len;
+                while sp + 5 <= end {
+                    let stype = sec[sp];
+                    let es_info_len = (((sec[sp + 3] & 0x0F) as usize) << 8) | (sec[sp + 4] as usize);
+                    match stype {
+                        0x1B if video_codec.is_empty() => video_codec = "h264".to_string(),
+                        0x24 if video_codec.is_empty() => video_codec = "hevc".to_string(),
+                        0x01 | 0x02 if video_codec.is_empty() => video_codec = "mpeg2video".to_string(),
+                        0x10 if video_codec.is_empty() => video_codec = "mpeg4".to_string(),
+                        0x0F | 0x11 if audio_codec.is_empty() => audio_codec = "aac".to_string(),
+                        0x03 | 0x04 if audio_codec.is_empty() => audio_codec = "mp3".to_string(),
+                        0x81 | 0x06 if audio_codec.is_empty() => audio_codec = "ac3".to_string(),
+                        _ => {}
+                    }
+                    sp += 5 + es_info_len;
+                }
+            }
+        }
+    }
+
+    let mut last_pcr = last_head_pcr;
+    if file_len > (head_cap as u64) && first_pcr.is_some() {
+        let tail_cap = (256 * 1024).min(file_len as usize);
+        let tail_start = file_len - (tail_cap as u64);
+        if f.seek(SeekFrom::Start(tail_start)).is_ok() {
+            let mut tbuf = vec![0u8; tail_cap];
+            if let Ok(tn) = f.read(&mut tbuf) {
+                tbuf.truncate(tn);
+                if let Some(t_off) = (0..tbuf.len().saturating_sub(stride))
+                    .find(|&i| tbuf[i] == 0x47 && tbuf[i + stride] == 0x47)
+                {
+                    let mut tp = t_off;
+                    while tp + 188 <= tbuf.len() {
+                        if let Some(pcr) = extract_ts_pcr_base(&tbuf[tp..tp + 188]) {
+                            last_pcr = Some(pcr);
+                        }
+                        tp += stride;
+                    }
+                }
+            }
+        }
+    }
+
+    let duration_secs = match (first_pcr, last_pcr) {
+        (Some(p0), Some(p1)) if p1 >= p0 => ((p1 - p0) as f64) / 90_000.0,
+        (Some(p0), Some(p1)) => (((1u64 << 33) + p1 - p0) as f64) / 90_000.0,
+        _ => 0.0,
+    };
+
+    let audio_only = video_codec.is_empty() && !audio_codec.is_empty();
+    Ok(MediaHeaderInfo {
+        valid: !video_codec.is_empty() || audio_only || duration_secs > 0.0,
+        container: "mpegts".to_string(),
+        duration_secs,
+        video_codec,
+        audio_codec,
+        has_moov: true,
+        audio_only,
+    })
+}
+
+/// Bộ phân tích header thống nhất cho MP4/MOV/M4V + MKV/WebM + FLV + MPEG-TS (loại bỏ fork `ffprobe`).
 pub fn parse_media_header(path: &Path) -> Result<MediaHeaderInfo, String> {
     let ext = path
         .extension()
@@ -403,8 +575,10 @@ pub fn parse_media_header(path: &Path) -> Result<MediaHeaderInfo, String> {
     match ext.as_str() {
         "mkv" | "webm" => parse_ebml_header(path),
         "flv" => parse_flv_header(path),
+        "ts" | "mts" | "m2ts" => parse_mpegts_header(path),
         "mp4" | "m4v" | "mov" => {
             let info = parse_mp4_header(path)?;
+            let audio_only = info.valid && info.has_moov && info.video_codec.is_empty() && !info.audio_codec.is_empty();
             Ok(MediaHeaderInfo {
                 valid: info.valid,
                 container: ext,
@@ -412,6 +586,7 @@ pub fn parse_media_header(path: &Path) -> Result<MediaHeaderInfo, String> {
                 video_codec: info.video_codec,
                 audio_codec: info.audio_codec,
                 has_moov: info.has_moov,
+                audio_only,
             })
         }
         _ => Err("unsupported_container".to_string()),

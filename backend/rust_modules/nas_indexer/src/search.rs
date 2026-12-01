@@ -1,8 +1,14 @@
 use crate::diacritics::remove_diacritics;
 use rusqlite::{params, Connection, OpenFlags};
+#[cfg(unix)]
+use std::cell::RefCell;
+use std::collections::VecDeque;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 fn escape_like(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -37,6 +43,45 @@ pub fn fts_db_path(db_path: &str) -> String {
 
 pub type SearchRow = (String, String, i64, i64, i64, String);
 
+// Retain only a small burst of repeated requests from simultaneous clients.
+const CACHE_ENTRIES: usize = 16;
+const CACHE_TTL: Duration = Duration::from_secs(3);
+
+#[derive(PartialEq)]
+struct SearchKey {
+    file_id: Option<(u64, u64)>,
+    db_path: String,
+    generation: i64,
+    revision: i64,
+    query: String,
+    root: String,
+    limit: i64,
+}
+
+static SEARCH_CACHE: Mutex<VecDeque<(SearchKey, Instant, Vec<SearchRow>)>> =
+    Mutex::new(VecDeque::new());
+
+fn cached_rows(key: &SearchKey) -> Option<Vec<SearchRow>> {
+    let mut cache = SEARCH_CACHE.lock().ok()?;
+    cache.retain(|(_, created, _)| created.elapsed() < CACHE_TTL);
+    cache.iter().find(|(existing, _, _)| existing == key)
+        .map(|(_, _, rows)| rows.clone())
+}
+
+fn remember_rows(key: Option<SearchKey>, rows: &[SearchRow]) {
+    let Some(key) = key else { return };
+    if rows.iter().map(|row| row.0.len() + row.1.len() + row.5.len()).sum::<usize>() > 512 * 1024 {
+        return;
+    }
+    if let Ok(mut cache) = SEARCH_CACHE.lock() {
+        cache.retain(|(existing, created, _)| existing != &key && created.elapsed() < CACHE_TTL);
+        if cache.len() >= CACHE_ENTRIES {
+            cache.pop_front();
+        }
+        cache.push_back((key, Instant::now(), rows.to_vec()));
+    }
+}
+
 fn read_index_state_version(conn: &Connection) -> (i64, i64) {
     conn.query_row(
         "SELECT generation, catalogue_revision FROM index_state WHERE id=1",
@@ -46,8 +91,77 @@ fn read_index_state_version(conn: &Connection) -> (i64, i64) {
     .unwrap_or((0, 0))
 }
 
+fn cleanup_stale_fts_temps(final_path: &str, current_pid: u32) {
+    let fts_path = Path::new(final_path);
+    let Some(parent) = fts_path.parent() else { return };
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let Some(base_name) = fts_path.file_name().and_then(|n| n.to_str()) else { return };
+    let tmp_prefix = format!("{}.tmp.", base_name);
+    let own_tmp = format!("{}{}", tmp_prefix, current_pid);
+    let Ok(entries) = fs::read_dir(parent) else { return };
+    for entry_res in entries {
+        let Ok(entry) = entry_res else { continue };
+        let fname = entry.file_name();
+        let Some(name_str) = fname.to_str() else { continue };
+        if !name_str.starts_with(&tmp_prefix) {
+            continue;
+        }
+        if name_str == own_tmp {
+            let _ = fs::remove_file(entry.path());
+            continue;
+        }
+        let is_stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|mtime| mtime.elapsed().ok())
+            .map(|age| age >= Duration::from_secs(3600))
+            .unwrap_or(false);
+        if is_stale {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn fts_sidecar_up_to_date(final_path: &str, generation: i64, revision: i64) -> Option<usize> {
+    if (generation <= 0 && revision <= 0) || !Path::new(final_path).is_file() {
+        return None;
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(final_path, flags).ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(2000));
+    let has_fts_table: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name='file_fts'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    if has_fts_table <= 0 {
+        return None;
+    }
+    let (fts_gen, fts_rev, row_count): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT generation, catalogue_revision, row_count FROM fts_meta WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()?;
+    if fts_gen == generation && fts_rev == revision && row_count >= 0 {
+        Some(row_count as usize)
+    } else {
+        None
+    }
+}
+
 /// Xây dựng sidecar FTS5 trigram index (<db_path>.fts.db) bằng SQLite 3.45 bundled trong Rust.
 /// Không chạm vào schema của nas_index.db nên 100% tương thích Python 3.5.3 (SQLite 3.16.2).
+/// Idempotent: Nếu sidecar hiện tại đã khớp `(generation, catalogue_revision)`, trả về ngay
+/// số dòng hiện có mà không quét lại 400k dòng hay ghi lại 80MB xuống HDD.
 pub fn build_fts_index(db_path: &str) -> Result<usize, String> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let src_conn = Connection::open_with_flags(db_path, flags)
@@ -57,7 +171,14 @@ pub fn build_fts_index(db_path: &str) -> Result<usize, String> {
     let (generation, revision) = read_index_state_version(&src_conn);
 
     let final_path = fts_db_path(db_path);
-    let tmp_path = format!("{}.tmp.{}", final_path, std::process::id());
+    let pid = std::process::id();
+    cleanup_stale_fts_temps(&final_path, pid);
+
+    if let Some(existing_count) = fts_sidecar_up_to_date(&final_path, generation, revision) {
+        return Ok(existing_count);
+    }
+
+    let tmp_path = format!("{}.tmp.{}", final_path, pid);
     if Path::new(&tmp_path).exists() {
         let _ = fs::remove_file(&tmp_path);
     }
@@ -140,24 +261,16 @@ pub fn build_fts_index(db_path: &str) -> Result<usize, String> {
 
 fn try_search_via_fts(
     conn: &Connection,
-    fts_path: &str,
     norm_query: &str,
     like_pattern: &str,
     root_clean: &str,
     effective_limit: i64,
 ) -> Option<Vec<SearchRow>> {
-    if norm_query.chars().count() < 3 || !Path::new(fts_path).is_file() {
+    if norm_query.chars().count() < 3 {
         return None;
     }
 
     let (src_gen, src_rev) = read_index_state_version(conn);
-
-    if conn
-        .execute("ATTACH DATABASE ?1 AS fts", params![fts_path])
-        .is_err()
-    {
-        return None;
-    }
 
     let query_result = (|| -> Option<Vec<SearchRow>> {
         let fts_meta: (i64, i64) = conn
@@ -180,7 +293,7 @@ fn try_search_via_fts(
             let lower_bound = format!("{}/", root_clean);
             let upper_bound = format!("{}0", root_clean);
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT fi.path, fi.name, fi.is_dir, fi.size, fi.mtime, fi.mime \
                      FROM fts.file_fts AS ff \
                      JOIN main.file_index AS fi ON fi.rowid = ff.rowid \
@@ -212,7 +325,7 @@ fn try_search_via_fts(
             }
         } else {
             let mut stmt = conn
-                .prepare(
+                .prepare_cached(
                     "SELECT fi.path, fi.name, fi.is_dir, fi.size, fi.mtime, fi.mime \
                      FROM fts.file_fts AS ff \
                      JOIN main.file_index AS fi ON fi.rowid = ff.rowid \
@@ -243,15 +356,106 @@ fn try_search_via_fts(
         Some(results)
     })();
 
-    let _ = conn.execute("DETACH DATABASE fts", []);
     query_result
 }
 
 /// Truy vấn file_index trong SQLite bằng Rust (READ_ONLY + NO_MUTEX).
 /// Tự động tận dụng sidecar FTS5 trigram (<db_path>.fts.db) khi đồng bộ phiên bản và query >= 3 ký tự;
 /// tự động fallback về truy vấn SQLite LIKE chuẩn khi query < 3 ký tự hoặc FTS chưa sẵn sàng.
+#[cfg(unix)]
+fn search_file_id(path: &str) -> Option<(u64, u64)> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(not(unix))]
+fn search_file_id(_path: &str) -> Option<(u64, u64)> {
+    None
+}
+
+fn open_search_connection(db_path: &str, sidecar: &str) -> Result<(Connection, bool), String> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(db_path, flags)
+        .map_err(|e| format!("Failed to open DB: {}", e))?;
+    let _ = conn.busy_timeout(Duration::from_millis(5000));
+    let has_fts = Path::new(sidecar).is_file()
+        && conn.execute("ATTACH DATABASE ?1 AS fts", params![sidecar]).is_ok();
+    Ok((conn, has_fts))
+}
+
 pub fn search_file_index(
     db_path: &str,
+    query: &str,
+    root_param: &str,
+    limit: i64,
+) -> Result<Vec<SearchRow>, String> {
+    let (conn, has_fts) = open_search_connection(db_path, &fts_db_path(db_path))?;
+    search_connected(&conn, has_fts, db_path, search_file_id(db_path), query, root_param, limit)
+}
+
+#[cfg(unix)]
+struct RpcSearchConnection {
+    path: String,
+    main: (u64, u64),
+    sidecar: Option<(u64, u64)>,
+    conn: Connection,
+    has_fts: bool,
+}
+
+#[cfg(unix)]
+thread_local! {
+    // Only the separate IPC worker may keep SQLite FDs open between requests.
+    static RPC_SEARCH_CONNECTION: RefCell<Option<RpcSearchConnection>> = RefCell::new(None);
+}
+
+pub fn search_file_index_rpc(
+    db_path: &str,
+    query: &str,
+    root_param: &str,
+    limit: i64,
+) -> Result<Vec<SearchRow>, String> {
+    with_rpc_read_connection(db_path, |conn, has_fts| {
+        search_connected(conn, has_fts, db_path, search_file_id(db_path), query, root_param, limit)
+    })
+}
+
+pub fn with_rpc_read_connection<T>(
+    db_path: &str,
+    read: impl FnOnce(&Connection, bool) -> Result<T, String>,
+) -> Result<T, String> {
+    #[cfg(not(unix))]
+    {
+        let (conn, has_fts) = open_search_connection(db_path, &fts_db_path(db_path))?;
+        read(&conn, has_fts)
+    }
+
+    #[cfg(unix)]
+    RPC_SEARCH_CONNECTION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let main = search_file_id(db_path).ok_or_else(|| "Search database is unavailable".to_string())?;
+        let fts_path = fts_db_path(db_path);
+        let sidecar = search_file_id(&fts_path);
+        let reuse = slot.as_ref().map_or(false, |saved| {
+            saved.path == db_path && saved.main == main && saved.sidecar == sidecar
+                && (sidecar.is_none() || saved.has_fts)
+        });
+        if !reuse {
+            *slot = None;
+            let (conn, has_fts) = open_search_connection(db_path, &fts_path)?;
+            *slot = Some(RpcSearchConnection {
+                path: db_path.to_owned(), main, sidecar, conn, has_fts,
+            });
+        }
+        let saved = slot.as_ref().unwrap();
+        read(&saved.conn, saved.has_fts)
+    })
+}
+
+fn search_connected(
+    conn: &Connection,
+    has_fts: bool,
+    db_path: &str,
+    file_id: Option<(u64, u64)>,
     query: &str,
     root_param: &str,
     limit: i64,
@@ -259,25 +463,32 @@ pub fn search_file_index(
     let norm_query = remove_diacritics(&query.to_lowercase());
     let like_pattern = format!("%{}%", escape_like(&norm_query));
     let effective_limit = if limit > 0 { limit } else { 300 };
-
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(db_path, flags)
-        .map_err(|e| format!("Failed to open DB: {}", e))?;
-    let _ = conn.busy_timeout(Duration::from_millis(5000));
-
     let root_clean = root_param.trim_matches('/');
+    // Pin the read snapshot so a concurrent index update cannot poison the cache.
+    let transaction = conn.unchecked_transaction()
+        .map_err(|e| format!("Could not start search snapshot: {}", e))?;
+    let conn = &*transaction;
+    let (generation, revision) = read_index_state_version(conn);
+    let cache_key = if generation > 0 && revision > 0 && effective_limit <= 300
+        && db_path.len() <= 4096 && norm_query.len() <= 256 && root_clean.len() <= 2048
+    {
+        Some(SearchKey {
+            file_id, db_path: db_path.to_owned(), generation, revision,
+            query: norm_query.clone(), root: root_clean.to_owned(), limit: effective_limit,
+        })
+    } else {
+        None
+    };
+    if let Some(rows) = cache_key.as_ref().and_then(cached_rows) {
+        return Ok(rows);
+    }
 
-    // Fast path: FTS5 trigram sidecar
-    let fts_path = fts_db_path(db_path);
-    if let Some(fts_rows) = try_search_via_fts(
-        &conn,
-        &fts_path,
-        &norm_query,
-        &like_pattern,
-        root_clean,
-        effective_limit,
-    ) {
-        return Ok(fts_rows);
+    if has_fts {
+        if let Some(fts_rows) = try_search_via_fts(conn, &norm_query, &like_pattern,
+                                                   root_clean, effective_limit) {
+            remember_rows(cache_key, &fts_rows);
+            return Ok(fts_rows);
+        }
     }
 
     // Fallback path: standard SQLite LIKE
@@ -286,7 +497,7 @@ pub fn search_file_index(
         let lower_bound = format!("{}/", root_clean);
         let upper_bound = format!("{}0", root_clean);
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path, name, is_dir, size, mtime, mime FROM file_index \
                  WHERE path >= ?1 AND path < ?2 AND norm_name LIKE ?3 ESCAPE '\\' \
                  ORDER BY is_dir DESC, name ASC LIMIT ?4",
@@ -314,7 +525,7 @@ pub fn search_file_index(
         }
     } else {
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path, name, is_dir, size, mtime, mime FROM file_index \
                  WHERE norm_name LIKE ?1 ESCAPE '\\' \
                  ORDER BY is_dir DESC, name ASC LIMIT ?2",
@@ -339,6 +550,7 @@ pub fn search_file_index(
         }
     }
 
+    remember_rows(cache_key, &results);
     Ok(results)
 }
 
@@ -368,12 +580,9 @@ mod tests {
         assert!(Path::new(&fts_file).is_file());
 
         // 3. Verify FTS5 fast path actually executes (not fallback) and matches 100%
-        let conn = Connection::open_with_flags(
-            "sample_index.db",
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .unwrap();
-        let fts_direct = try_search_via_fts(&conn, &fts_file, "tai lieu", "%tai lieu%", "", 300);
+        let (conn, has_fts) = open_search_connection("sample_index.db", &fts_file).unwrap();
+        assert!(has_fts);
+        let fts_direct = try_search_via_fts(&conn, "tai lieu", "%tai lieu%", "", 300);
         assert!(fts_direct.is_some(), "FTS5 trigram fast path must execute");
         assert_eq!(fts_direct.unwrap(), rows_plain);
 
@@ -388,5 +597,60 @@ mod tests {
         assert_eq!(miss.len(), 0);
 
         let _ = fs::remove_file(&fts_file);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rpc_search_reopens_an_atomically_replaced_catalogue() {
+        fn fill(path: &Path, name: &str) {
+            let conn = Connection::open(path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE index_state(id INTEGER PRIMARY KEY, generation INTEGER, catalogue_revision INTEGER);
+                 INSERT INTO index_state VALUES(1, 2, 15);
+                 CREATE TABLE file_index(path TEXT PRIMARY KEY, name TEXT, norm_name TEXT, is_dir INTEGER, size INTEGER, mtime INTEGER, mime TEXT);"
+            ).unwrap();
+            conn.execute("INSERT INTO file_index VALUES(?1,?1,?1,0,10,1,'text/plain')", [name]).unwrap();
+        }
+        let base = std::env::temp_dir().join(format!("rpc_search_{}.db", std::process::id()));
+        let replacement = base.with_extension("next");
+        let _ = fs::remove_file(&base);
+        let _ = fs::remove_file(&replacement);
+        fill(&base, "old.txt");
+        fill(&replacement, "new.txt");
+        let path = base.to_str().unwrap();
+        assert_eq!(search_file_index_rpc(path, "txt", "", 10).unwrap()[0].0, "old.txt");
+        assert_eq!(search_file_index_rpc(path, "txt", "", 10).unwrap()[0].0, "old.txt");
+        fs::rename(&replacement, &base).unwrap();
+        assert_eq!(search_file_index_rpc(path, "txt", "", 10).unwrap()[0].0, "new.txt");
+        RPC_SEARCH_CONNECTION.with(|slot| *slot.borrow_mut() = None);
+        fs::remove_file(&base).unwrap();
+    }
+
+    #[test]
+    fn test_fts5_idempotent_skip_when_version_matches() {
+        let tmp = std::env::temp_dir().join(format!("fts_idem_{}.db", std::process::id()));
+        let db_str = tmp.to_string_lossy().to_string();
+        let fts_str = fts_db_path(&db_str);
+        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(&fts_str);
+
+        {
+            let c = Connection::open(&tmp).unwrap();
+            c.execute_batch(
+                "CREATE TABLE index_state(id INTEGER PRIMARY KEY, generation INTEGER, catalogue_revision INTEGER);
+                 INSERT INTO index_state VALUES(1, 2, 15);
+                 CREATE TABLE file_index(path TEXT PRIMARY KEY, name TEXT, norm_name TEXT, is_dir INTEGER, size INTEGER, mtime INTEGER, mime TEXT);
+                 INSERT INTO file_index VALUES('a.txt','a.txt','a.txt',0,10,1,'text/plain');",
+            ).unwrap();
+        }
+        assert_eq!(build_fts_index(&db_str).unwrap(), 1);
+        let mtime1 = fs::metadata(&fts_str).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(25));
+        assert_eq!(build_fts_index(&db_str).unwrap(), 1);
+        let mtime2 = fs::metadata(&fts_str).unwrap().modified().unwrap();
+        assert_eq!(mtime1, mtime2, "FTS5 sidecar must not be rewritten when (gen, rev) unchanged");
+
+        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(&fts_str);
     }
 }

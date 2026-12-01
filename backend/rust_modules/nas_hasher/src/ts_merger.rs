@@ -75,6 +75,8 @@ pub fn merge_ts_segments(
 
         #[allow(unused_mut)]
         let mut copied_via_zc = false;
+        let segment_start = total_bytes;
+        let mut advised = 0;
 
         #[cfg(target_os = "linux")]
         {
@@ -82,11 +84,13 @@ pub fn merge_ts_segments(
                 match copy_fd_zero_copy(&in_file, &out_file, seg_len) {
                     Ok(n) if n == seg_len => {
                         total_bytes += n;
+                        crate::duplicates::advise_consumed(&in_file, total_bytes - segment_start, &mut advised);
                         used_zero_copy = true;
                         copied_via_zc = true;
                     }
                     Ok(n) => {
                         total_bytes += n;
+                        crate::duplicates::advise_consumed(&in_file, total_bytes - segment_start, &mut advised);
                         used_zero_copy = true;
                         // Copy phần còn lại bằng read/write nếu trả về ngắn
                     }
@@ -112,6 +116,7 @@ pub fn merge_ts_segments(
                     .write_all(&buf[..n])
                     .map_err(|e| format!("write_out_failed: {}", e))?;
                 total_bytes += n as u64;
+                crate::duplicates::advise_consumed(&in_file, total_bytes - segment_start, &mut advised);
             }
         }
     }

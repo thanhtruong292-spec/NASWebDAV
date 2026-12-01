@@ -10,6 +10,7 @@ import os
 import sys
 import hashlib
 import tempfile
+from types import SimpleNamespace
 import pytest
 
 # Thêm backend vào sys.path
@@ -18,6 +19,28 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 import rust_bridge
+
+
+def test_hasher_bridge_publishes_availability_after_loading(monkeypatch):
+    monkeypatch.setattr(rust_bridge, "_RUST_CHECKED", False)
+    monkeypatch.setattr(rust_bridge, "_RUST_AVAILABLE", False)
+    monkeypatch.setattr(rust_bridge, "_RUST_LIB", None)
+    monkeypatch.setattr(rust_bridge.os.path, "isfile", lambda path: True)
+    library = SimpleNamespace(
+        nas_hasher_sha256=lambda *args: 0,
+        nas_hasher_md5_1mb=lambda *args: 0,
+    )
+    checked_during_load = []
+
+    def load_library(path):
+        checked_during_load.append(rust_bridge._RUST_CHECKED)
+        return library
+
+    monkeypatch.setattr(rust_bridge.ctypes, "CDLL", load_library)
+    assert rust_bridge.is_rust_accelerated()
+    assert rust_bridge.is_rust_accelerated()
+    assert rust_bridge._RUST_LIB is library
+    assert checked_during_load == [False]
 
 
 @pytest.mark.skipif(not rust_bridge.is_rust_accelerated(), reason="Rust hasher core not built on this host")

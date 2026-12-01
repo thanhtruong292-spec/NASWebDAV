@@ -276,8 +276,9 @@ def test_sync_mutation_folder_rename_child_thumbs_vietnamese_fallback_and_search
         c2.close()
 
         from urllib.parse import unquote
+        monkeypatch.setattr(nas_api_server, "check_auth", lambda user, password: (user, password) == ("test", "test"))
         client = nas_api_server.app.test_client()
-        sr = client.get("/api/search?q=hoa_dep")
+        sr = client.get("/api/search?q=hoa_dep", headers={"Authorization": "Basic dGVzdDp0ZXN0"})
         assert sr.status_code == 200
         paths = [unquote(it["path"]) for it in sr.get_json()["results"]]
         assert any("Hoa_Đẹp.jpg" in p and "Ảnh_Mới" in p for p in paths)

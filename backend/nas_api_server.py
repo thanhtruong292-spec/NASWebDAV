@@ -293,21 +293,6 @@ def _cfg_int(name_lower, default, low, high):
         return default
 
 
-def _get_social_max_concurrent():
-    return _cfg_int("social_max_concurrent", 2, 1, 16)
-
-
-def _get_ytdlp_max_concurrent():
-    # CC-004 P2-5: cap rieng yt-dlp (mac dinh 2, toi da 4) — yt-dlp vua tai vua
-    # remux/merge an RAM/CPU khac voi social-download nhe. Dung chung cap social
-    # (toi da 16) se giet RK3328 1GB khi user bam tai hang loat.
-    return _cfg_int("ytdlp_max_concurrent", 2, 1, 4)
-
-
-def _get_livestream_max_concurrent():
-    return _cfg_int("livestream_max_concurrent", 2, 1, 8)
-
-
 def _get_livestream_max_hours():
     return _cfg_int("livestream_max_hours", 12, 1, 72)
 
@@ -562,6 +547,8 @@ def _init_index_db():
         conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='duplicate_deletions'").fetchone():
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_duplicate_deletions_created ON duplicate_deletions(created_at DESC)")
             conn.execute("""
             CREATE TABLE IF NOT EXISTS file_index (
                 path TEXT PRIMARY KEY,
@@ -615,6 +602,10 @@ def _init_index_db():
         finally:
             conn.close()
         nas_work_coordinator.initialize(INDEX_DB_PATH)
+        nas_work_coordinator.recover_local_leases(INDEX_DB_PATH, "nas:")
+        _startup_idx_root = _get_webdav_public_dir()
+        if _startup_idx_root:
+            nas_work_coordinator.request_job(INDEX_DB_PATH, "index", os.path.realpath(_startup_idx_root), priority=100)
     except Exception as e:
         log.warning("[FileIndex] DB init error: %s" % str(e))
 
@@ -746,10 +737,10 @@ def _run_file_index_job(search_root, ignore_user_idle=False):
     root = os.path.realpath(search_root) if search_root else ""
     if not root:
         return {"index_ready": False, "index_incomplete_reason": "invalid_root", "checked_dirs": 0, "enumerated_dirs": 0}
-    nas_work_coordinator.request_job(INDEX_DB_PATH, "index", root, priority=100)
     if not _background_heavy_work_allowed(ignore_user_idle=ignore_user_idle):
         _mark_file_index_unready(root, "nas_busy")
         return {"index_ready": False, "index_incomplete_reason": "nas_busy", "checked_dirs": 0, "enumerated_dirs": 0}
+    nas_work_coordinator.request_job(INDEX_DB_PATH, "index", root, priority=100)
     lease = nas_work_coordinator.claim_next(
         INDEX_DB_PATH, "nas:index", True, lease_seconds=3600, job_name="index")
     if not lease:
@@ -768,7 +759,7 @@ def _run_file_index_job(search_root, ignore_user_idle=False):
         complete = bool(result.get("index_ready"))
         nas_work_coordinator.checkpoint(
             INDEX_DB_PATH, "index", lease["owner"], lease["token"], "",
-            min(checked, total), total, state="complete" if complete else "retry",
+            total if complete else min(checked, total), total, state="complete" if complete else "retry",
             error="" if complete else result.get("index_incomplete_reason", "incomplete"))
         result["work_state"] = "complete" if complete else "retry"
         return result
@@ -816,6 +807,33 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
     if not root or os.path.dirname(root) == root or not os.path.isdir(root):
         raise ValueError("Invalid WebDAV index root")
     storage_boundary = _index_storage_boundary(root)
+    _cat_bridge = globals().get("rust_bridge")
+    if (_cat_bridge is not None
+            and hasattr(_cat_bridge, "run_catalogue_pass_rust")
+            and getattr(_index_directory_stamp, "__name__", "") == "_index_directory_stamp"
+            and getattr(_index_resolve_directory, "__name__", "") == "_index_resolve_directory"
+            and getattr(os.listdir, "__name__", "") == "listdir"):
+        _cat_res = _cat_bridge.run_catalogue_pass_rust(
+            INDEX_DB_PATH,
+            root,
+            storage_boundary=storage_boundary,
+            owner=work_lease["owner"] if work_lease else "",
+            token=work_lease["token"] if work_lease else "",
+            lease_seconds=3600,
+            gate_cb=lambda: _background_heavy_work_allowed(ignore_user_idle=ignore_user_idle),
+        )
+        if isinstance(_cat_res, dict):
+            _inv_coord = getattr(globals().get("nas_work_coordinator"), "invalidate_status_cache", None)
+            if callable(_inv_coord):
+                _inv_coord(INDEX_DB_PATH)
+            if _cat_res.get("work_state") == "paused":
+                return _cat_res
+            if (_cat_res.get("index_ready")
+                    and hasattr(_cat_bridge, "schedule_fts_rebuild")
+                    and (int(_cat_res.get("enumerated_dirs", 0) or 0) > 0
+                         or not os.path.isfile(str(INDEX_DB_PATH) + ".fts.db"))):
+                _cat_bridge.schedule_fts_rebuild(INDEX_DB_PATH)
+            return _cat_res
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_30", 30.0))
     enumerated = 0
     checked = 0
@@ -901,14 +919,18 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
                 children = []
                 complete = True
                 _dir_bridge = globals().get("rust_bridge")
-                _rust_dir = None
-                if _dir_bridge and hasattr(_dir_bridge, "scan_directory_entries"):
-                    _rust_dir = _dir_bridge.scan_directory_entries(path, rel)
-                if _rust_dir is not None:
-                    entries = [tuple(e) for e in _rust_dir.get("entries", [])]
-                    names = _rust_dir.get("special", [])
+                prepare = getattr(_dir_bridge, "prepare_index_directory_scan", None)
+                prepared = prepare(path, rel) if prepare is not None else None
+                if prepared is not None:
+                    names = prepared["special"]
                 else:
-                    names = os.listdir(path)
+                    scanner = getattr(_dir_bridge, "scan_directory_entries", None)
+                    listing = scanner(path, rel) if scanner is not None else None
+                    if listing is not None:
+                        entries = [tuple(entry) for entry in listing["entries"]]
+                        names = listing["special"]
+                    else:
+                        names = os.listdir(path)
                 for offset, name in enumerate(names):
                     if work_lease and offset and offset % 1024 == 0:
                         paused = check_batch(rel)
@@ -937,6 +959,18 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
                 if before != _index_directory_stamp(path):
                     raise OSError("Directory changed during enumeration")
                 enumerated += 1
+                reconcile = getattr(_dir_bridge, "reconcile_index_directory", None)
+                if reconcile is not None:
+                    with _index_lock:
+                        applied = reconcile(INDEX_DB_PATH, root, rel, generation, saved[0],
+                                            before, complete, entries, children, time.time(),
+                                            scan_path=path if prepared is not None else None)
+                    if applied is not None:
+                        if applied:
+                            pending.extend(child for child in children if child not in visited)
+                        continue
+                if prepared is not None:
+                    raise OSError("Rust prepared directory scan was not applied")
                 present = set(entry[0] for entry in entries)
                 with _index_lock:
                     if not conn.execute("SELECT 1 FROM index_directories WHERE path=? AND stamp IS ?", (rel, saved[0])).fetchone():
@@ -963,11 +997,21 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
                     conn.commit()
                 pending.extend(child for child in children if child not in visited)
             except (OSError, ValueError) as e:
-                # Keep the previous listing, but retry this directory next pass.
-                with _index_lock:
-                    conn.execute("UPDATE index_directories SET stamp=NULL, complete=0 WHERE path=?", (rel,))
-                    conn.commit()
-                log.warning("[FileIndex] Directory read incomplete: %s (%s)", rel, e)
+                import errno as _idx_errno
+                if rel and isinstance(e, OSError) and e.errno == _idx_errno.ENOENT and os.path.isdir(root):
+                    with _index_lock:
+                        conn.execute("DELETE FROM file_index WHERE path>=? AND path<?", (rel, rel.rstrip("/") + "0"))
+                        conn.execute("DELETE FROM index_directories WHERE path>=? AND path<?", (rel, rel.rstrip("/") + "0"))
+                        conn.execute("DELETE FROM index_directories WHERE path=?", (rel,))
+                        nas_work_coordinator.bump_catalogue_revision(conn)
+                        conn.commit()
+                    log.info("[FileIndex] Pruned non-existent directory entry: %s", rel)
+                else:
+                    # Keep the previous listing, but retry this directory next pass.
+                    with _index_lock:
+                        conn.execute("UPDATE index_directories SET stamp=NULL, complete=0 WHERE path=?", (rel,))
+                        conn.commit()
+                    log.warning("[FileIndex] Directory read incomplete: %s (%s)", rel, e)
             time.sleep(0.01)
         with _index_lock:
             incomplete = conn.execute("SELECT COUNT(*) FROM index_directories WHERE complete=0 OR stamp IS NULL").fetchone()[0]
@@ -977,7 +1021,7 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
             conn.commit()
         result = _index_readiness(conn)
         result.update({"checked_dirs": checked, "enumerated_dirs": enumerated})
-        if result.get("index_ready"):
+        if result.get("index_ready") and (enumerated > 0 or not os.path.isfile(str(INDEX_DB_PATH) + ".fts.db")):
             bridge = globals().get("rust_bridge")
             if bridge and hasattr(bridge, "schedule_fts_rebuild"):
                 bridge.schedule_fts_rebuild(INDEX_DB_PATH)
@@ -1018,9 +1062,51 @@ def _get_webdav_public_dir():
     log.error("[FileIndex] Khong tim thay WebDAV root hop le (config.php + 4 base_dir deu miss)")
     return ""
 
+def _unchanged_file_index(search_root):
+    """Validate a warm catalogue without taking a lease or writing to SQLite."""
+    if not search_root:
+        return None
+    root = os.path.realpath(search_root)
+    uri = "file:" + urllib.request.pathname2url(os.path.abspath(INDEX_DB_PATH)) + "?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=1.0)
+        try:
+            state = conn.execute("SELECT ready, root FROM index_state WHERE id=1").fetchone()
+            if not state or state != (1, root):
+                return None
+            directories = conn.execute("SELECT path, stamp FROM index_directories ORDER BY path").fetchall()
+        finally:
+            conn.close()
+        for relative, stamp in directories:
+            if relative.startswith(("/", chr(92))) or ".." in relative.split("/"):
+                return None
+            path = os.path.join(root, *relative.rstrip("/").split("/")) if relative else root
+            if not stamp or _index_directory_stamp(path) != stamp or os.path.islink(path):
+                return None
+        if directories:
+            return {"index_ready": True, "index_incomplete_reason": "",
+                    "checked_dirs": len(directories), "enumerated_dirs": 0}
+    except (OSError, sqlite3.Error, ValueError):
+        pass
+    return None
+
+
 def _file_indexer_watchdog():
     """Reuse directory listings across passes and daemon restarts."""
+    waiting_for_resources = False
+    woken_by_mutation = True
+    last_completed_pass_ts = 0.0
     while True:
+        retry_delay = 1800
+        if (not woken_by_mutation
+                and not waiting_for_resources
+                and last_completed_pass_ts > 0.0
+                and (time.time() - last_completed_pass_ts) < 21600.0
+                and _get_hdd_idle_seconds() >= 600):
+            woken_by_mutation = _index_mutation_wake.wait(retry_delay)
+            if woken_by_mutation:
+                time.sleep(2)
+            continue
         _index_mutation_wake.clear()
         try:
             try:
@@ -1033,13 +1119,34 @@ def _file_indexer_watchdog():
                     drain_fn()
             except Exception as drain_err:
                 log.warning("[FileMutation] Watchdog drain pending mutations failed: %s", drain_err)
-            result = _scan_file_index(_get_webdav_public_dir())
-            log.info("[FileIndex] Checked %s directories, enumerated %s, ready=%s",
-                     result["checked_dirs"], result["enumerated_dirs"], result["index_ready"])
+            if _hdd_get_power_state() in ("standby", "sleeping"):
+                result = {"index_ready": False, "index_incomplete_reason": "disk_standby",
+                          "checked_dirs": 0, "enumerated_dirs": 0}
+            elif not _background_heavy_work_allowed():
+                result = {"index_ready": False, "index_incomplete_reason": "nas_busy",
+                          "checked_dirs": 0, "enumerated_dirs": 0}
+            else:
+                root = _get_webdav_public_dir()
+                result = _unchanged_file_index(root)
+                if result is None:
+                    result = _scan_file_index(root)
+            incomplete_reason = result.get("index_incomplete_reason")
+            resource_blocked = incomplete_reason in ("nas_busy", "maintenance_busy", "scan_in_progress")
+            if incomplete_reason == "maintenance_busy":
+                retry_delay = 15
+            elif resource_blocked:
+                retry_delay = 30
+            else:
+                last_completed_pass_ts = time.time()
+            if result.get("index_incomplete_reason") != "disk_standby" and (not resource_blocked or not waiting_for_resources):
+                log.info("[FileIndex] Checked %s directories, enumerated %s, ready=%s",
+                         result["checked_dirs"], result["enumerated_dirs"], result["index_ready"])
+            waiting_for_resources = resource_blocked
         except Exception as e:
             log.warning("[FileIndex] Index pass incomplete: %s", e)
-        if _index_mutation_wake.wait(1800):
-            time.sleep(5)  # Coalesce completed writes before invoking the idle-gated index job.
+        woken_by_mutation = _index_mutation_wake.wait(retry_delay)
+        if woken_by_mutation:
+            time.sleep(2)  # Coalesce completed writes before invoking the idle-gated index job.
 
 @app.route('/api/search', methods=['GET'])
 def api_fast_search():
@@ -1185,41 +1292,6 @@ try:
     from urllib.parse import urlparse as _social_urlparse
 except ImportError:
     from urlparse import urlparse as _social_urlparse
-
-SOCIAL_MAX_CONCURRENT = 2
-# HW-BUDGET (rk3328 4xA53/1GB): mỗi livestream = 1 ffmpeg + 1 yt-dlp.
-# Không cap tổng thì 10 user live cùng lúc giết NAS — cap 2 job recording.
-# SPEC_LIVESTREAM_LIMITS §3.1: default giu 2, runtime doc qua _get_social_max_concurrent()
-# (env NAS_SOCIAL_MAX_CONCURRENT > conf > default, clamp 1-16). Khoi social block duoc
-# load co lap trong tests (social_logic_loader) nen phai fallback khi ham loader chung
-# chua ton tai.
-LIVESTREAM_MAX_CONCURRENT = 2
-
-
-def _social_effective_max_concurrent():
-    try:
-        _fn = globals().get("_get_social_max_concurrent")
-        if callable(_fn):
-            return int(_fn())
-    except Exception:
-        pass
-    try:
-        import os as _os_cap
-        _raw = _os_cap.environ.get("NAS_SOCIAL_MAX_CONCURRENT", "")
-        if str(_raw).strip() != "":
-            _v = int(str(_raw).strip())
-            if _v < 1:
-                return 1
-            if _v > 16:
-                return 16
-            return _v
-    except Exception:
-        pass
-    try:
-        return int(SOCIAL_MAX_CONCURRENT)
-    except Exception:
-        return 2
-
 
 def _social_effective_job_ttl_s():
     try:
@@ -1461,13 +1533,9 @@ def _social_create_job(url, folder):
     safe_folder = _social_sanitize_folder(folder)
     _social_remove_expired_jobs(max_age_sec=_social_effective_job_ttl_s())
     with _social_download_lock:
-        active_count = sum(
-            1 for job in _social_download_jobs.values()
-            if job.get("status") in ("queued", "downloading")
-        )
-        _cap = _social_effective_max_concurrent()
-        if active_count >= _cap:
-            return None, "Max concurrent downloads reached (%d). Vui long thu lai sau." % _cap
+        starting = sum(1 for job in _social_download_jobs.values() if job.get("status") == "queued")
+        if not _nas_has_resource_headroom(32 * starting, 4 * starting):
+            return None, "nas_busy"
         job_id = str(uuid.uuid4())
         _social_download_jobs[job_id] = {
             "job_id": job_id,
@@ -1540,32 +1608,33 @@ WEBDAV_FILE_ROOT = _get_webdav_root()
 
 SYSTEM_DB_DIR = "/var/lib/nas_api"
 os.makedirs(SYSTEM_DB_DIR, exist_ok=True)
-DB_PATH = INDEX_DB_PATH = os.path.join(SYSTEM_DB_DIR, "nas_index.db")
+INDEX_DB_PATH = os.environ.get("NAS_INDEX_DB_PATH") or os.path.join(SYSTEM_DB_DIR, "nas_index.db")
+TELEMETRY_DB_PATH = os.environ.get("NAS_TELEMETRY_DB_PATH") or os.path.join(SYSTEM_DB_DIR, "nas_telemetry.db")
 
 # Tự động migrate cơ sở dữ liệu cũ từ HDD sang bộ nhớ hệ thống OS partition (nếu có)
 try:
     _old_db_path = os.path.join(WEBDAV_FILE_ROOT, ".nas_meta", "nas_index.db")
-    if os.path.exists(_old_db_path) and not os.path.exists(DB_PATH):
+    if os.path.exists(_old_db_path) and not os.path.exists(INDEX_DB_PATH):
         # SQLite's online backup includes committed WAL pages. Publish only a complete snapshot.
         with tempfile.NamedTemporaryFile(dir=SYSTEM_DB_DIR, prefix=".system-db-", delete=False) as tmp_db:
             snapshot = tmp_db.name
         try:
             subprocess.check_call(["sqlite3", _old_db_path, ".backup " + snapshot])
-            os.link(snapshot, DB_PATH)
+            os.link(snapshot, INDEX_DB_PATH)
         finally:
             os.unlink(snapshot)
-        log.info("[DB] Đã di chuyển nas_index.db từ HDD sang bộ nhớ hệ thống OS: %s", DB_PATH)
+        log.info("[DB] Đã di chuyển nas_index.db từ HDD sang bộ nhớ hệ thống OS: %s", INDEX_DB_PATH)
 except Exception as _mig_err:
     log.error("[DB] Lỗi khi copy DB cũ: %s", _mig_err)
     raise
 
 _legacy_fast_index_db = "/var/lib/nas_fast_index.db"
-nas_work_coordinator.import_legacy_catalogue(DB_PATH, _legacy_fast_index_db)
+nas_work_coordinator.import_legacy_catalogue(INDEX_DB_PATH, _legacy_fast_index_db)
 # Sau khi import catalogue legado thanh cong, doi ten db cu thanh .db.migrated
 # de server khoi dong lan sau khong import lai va giam tai bo nho.
 try:
     if os.path.isfile(_legacy_fast_index_db):
-        _li_conn = sqlite3.connect(DB_PATH, timeout=30)
+        _li_conn = sqlite3.connect(INDEX_DB_PATH, timeout=30)
         try:
             _li_already = _li_conn.execute(
                 "SELECT 1 FROM catalogue_imports WHERE source='nas_fast_index'").fetchone()
@@ -1635,13 +1704,17 @@ def _cleanup_stale_job_tmp(max_age_hours=24):
     try:
         if not os.path.isdir(NAS_TMP_ROOT):
             return 0
+        with _livestream_lock:
+            active_dirs = {info.get(key) for info in _livestream_jobs.values()
+                           if info.get("status") in _LIVESTREAM_RESTART_STATES
+                           for key in ("tmp_dir", "wrapper_dir")}
         now = time.time()
         max_age = max_age_hours * 3600
         deleted = 0
         for name in os.listdir(NAS_TMP_ROOT):
             path = os.path.join(NAS_TMP_ROOT, name)
             try:
-                if os.path.isdir(path) and (now - os.path.getmtime(path)) > max_age:
+                if path not in active_dirs and os.path.isdir(path) and (now - os.path.getmtime(path)) > max_age:
                     shutil.rmtree(path, ignore_errors=True)
                     deleted += 1
             except Exception:
@@ -1781,24 +1854,61 @@ def _cleanup_runtime_tmp_artifacts(max_age_minutes=30):
         log.info("[TMP] Đã dọn %d tệp tạm trong /tmp và /var/tmp.", deleted)
     return deleted
 
+def _import_legacy_telemetry(conn, legacy_attached):
+    """Copy the last combined database snapshot once, including committed WAL data."""
+    marker = "combined_index_db"
+    if conn.execute("SELECT 1 FROM telemetry_migrations WHERE name=?", (marker,)).fetchone():
+        return
+    if legacy_attached:
+        tables = {row[0] for row in conn.execute(
+            "SELECT name FROM legacy_telemetry.sqlite_master WHERE type='table'")}
+        for table in ("banned_ips", "auth_attempts", "authorized_ips", "system_logs",
+                      "system_temperature_history", "system_metrics_history", "daily_reports",
+                      "hardware_status", "disk_health_history", "scheduler_state", "runtime_state"):
+            if table in tables:
+                columns = ", ".join('"%s"' % row[1] for row in conn.execute(
+                    "PRAGMA main.table_info(%s)" % table))
+                conn.execute("INSERT INTO main.%s (%s) SELECT %s FROM legacy_telemetry.%s" %
+                             (table, columns, columns, table))
+    conn.execute("INSERT INTO telemetry_migrations(name) VALUES (?)", (marker,))
+
+
+def _secure_telemetry_db_files(path):
+    import stat
+
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if not suffix:
+            flags |= os.O_CREAT
+        try:
+            fd = os.open(path + suffix, flags, 0o600)
+        except FileNotFoundError:
+            if not suffix:
+                raise
+            continue
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("Telemetry database path is not a regular file")
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
+            else:
+                os.chmod(path + suffix, 0o600)
+        finally:
+            os.close(fd)
+
+
 def init_db():
-    """FIX: KHÔNG được crash server khi HDD bi I/O error.
-
-    Truoc day: init_db chay ngay khi import module va goi sqlite3.connect tren
-    DB_PATH (nam tren HDD). Neu HDD bi lỗi (filesystem ro/inode hong) thi
-    OperationalError -> module import fail -> systemd restart loop vinh vien.
-
-    Logic moi: bat het exception, log warning, return False. Server van len
-    được, cac endpoint dùng @requires_auth se fallback DB-less va van dang
-    nhap được bang Basic Auth.
-    """
+    """Initialize the OS database before telemetry and auth workers start."""
+    conn = None
     try:
         try:
-            os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+            os.makedirs(os.path.dirname(TELEMETRY_DB_PATH), exist_ok=True)
         except OSError as e:
             log.warning("[init_db] Không tạo được thư mục (HDD có thể lỗi): %s", e)
             # Không return — th? ti?p connect xem co the DB file van con OK
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        _secure_telemetry_db_files(TELEMETRY_DB_PATH)
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, uri=True, isolation_level=None,
+                               timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         try:
             cur.execute("PRAGMA journal_mode=WAL")
@@ -1806,6 +1916,18 @@ def init_db():
             cur.execute("PRAGMA busy_timeout=5000")
         except Exception:
             pass
+        cur.execute('CREATE TABLE IF NOT EXISTS telemetry_migrations (name TEXT PRIMARY KEY)')
+        migrated = cur.execute(
+            "SELECT 1 FROM telemetry_migrations WHERE name='combined_index_db'").fetchone()
+        separate = os.path.realpath(TELEMETRY_DB_PATH) != os.path.realpath(INDEX_DB_PATH)
+        legacy_attached = not migrated and separate and os.path.isfile(INDEX_DB_PATH)
+        if legacy_attached:
+            # SQLite 3.16 requires ATTACH before the transaction starts.
+            source = "file:" + urllib.request.pathname2url(os.path.abspath(INDEX_DB_PATH)) + "?mode=ro"
+            cur.execute("ATTACH DATABASE ? AS legacy_telemetry", (source,))
+        cur.execute("BEGIN")
+        # Reserve the writer on main only. BEGIN IMMEDIATE also locks the read-only attachment.
+        cur.execute("UPDATE telemetry_migrations SET name=name WHERE 0")
         cur.execute('CREATE TABLE IF NOT EXISTS banned_ips (ip TEXT PRIMARY KEY, reason TEXT, banned_at DATETIME)')
         cur.execute('CREATE TABLE IF NOT EXISTS auth_attempts (ip TEXT PRIMARY KEY, count INTEGER)')
         cur.execute('CREATE TABLE IF NOT EXISTS authorized_ips (ip TEXT PRIMARY KEY, added_at DATETIME)')
@@ -1866,13 +1988,17 @@ def init_db():
                 updated_at INTEGER NOT NULL
             )
         ''')
+        if not migrated and separate:
+            _import_legacy_telemetry(conn, legacy_attached)
         conn.commit()
-        conn.close()
         log.info("[init_db] DB san sang.")
     except Exception as e:
         # HDD/DB không dùng được -> server van phai len. Login se fallback
         # DB-less mode (chi Basic Auth, khong remember IP).
         log.error("[init_db] DB KHÔNG mở được — server chay che do DB-less: %s", e)
+    finally:
+        if conn is not None:
+            conn.close()
 
     # DỌN DẸP RÁC RAM (TMPFS) LỊCH SỬ KHI KHỞI ĐỘNG CỦA LỖI OOM
     try:
@@ -1951,6 +2077,9 @@ def _load_lan_whitelist():
         log.error("Lỗi đọc danh sách LAN whitelist: %s", e)
 
 def _ip_in_whitelist(ip):
+    ip = _normalized_ip(ip)
+    if not _can_remember_ip(ip):
+        return False
     """Kiem tra IP co trong whitelist (exact match hoac subnet match)."""
     if _ip_in_trusted_proxy(ip):
         return False
@@ -1959,7 +2088,7 @@ def _ip_in_whitelist(ip):
     # Check subnet CIDR
     try:
         import ipaddress
-        ip_obj = ipaddress.ip_address(ip if not isinstance(ip, bytes) else ip.decode())
+        ip_obj = ipaddress.ip_address(_normalized_ip(ip))
         for subnet in _lan_subnets:
             if ip_obj in ipaddress.ip_network(subnet if not isinstance(subnet, bytes) else subnet.decode(), strict=False):
                 return True
@@ -1984,27 +2113,53 @@ def _save_lan_whitelist():
 
 _load_lan_whitelist()
 
+_APP_FIREWALL_COMMENT = "nas-api-whitelist"
+_app_firewall_lock = threading.Lock()
+
+
+def _set_app_firewall_source(source, allowed=True):
+    """Reconcile the application's own INPUT rule for one IPv4 address or subnet."""
+    import ipaddress
+    import shlex
+
+    network = ipaddress.IPv4Network(source, strict=False).with_prefixlen
+    ports = ",".join(str(port) for port in sorted({5050, 5051, _get_webdav_port()}))
+    rule = ["-s", network, "-p", "tcp", "-m", "multiport", "--dports", ports,
+            "-m", "comment", "--comment", _APP_FIREWALL_COMMENT, "-j", "ACCEPT"]
+    command = ["iptables", "-w", "3"]
+    with _app_firewall_lock:
+        result = subprocess.run(
+            command + ["-S", "INPUT"], check=True, stdout=subprocess.PIPE,
+            universal_newlines=True, timeout=5)
+        current = [shlex.split(line)[2:] for line in result.stdout.splitlines()
+                   if line.startswith("-A INPUT ")]
+        marker = ["--comment", _APP_FIREWALL_COMMENT]
+        owned = [entry for entry in current if entry[:2] == ["-s", network]
+                 and any(entry[index:index + 2] == marker for index in range(len(entry) - 1))]
+        if allowed and rule not in owned:
+            # Leave explicit INPUT deny rules ahead of application grants.
+            position = 1
+            for index, entry in enumerate(current, 1):
+                if "-j" in entry and entry[entry.index("-j") + 1] in ("DROP", "REJECT"):
+                    position = index + 1
+            subprocess.run(command + ["-I", "INPUT", str(position)] + rule,
+                           check=True, timeout=5)
+
+        keep = allowed
+        for entry in owned:
+            if keep and entry == rule:
+                keep = False
+                continue
+            subprocess.run(command + ["-D", "INPUT"] + entry, check=True, timeout=5)
+
+
 def _apply_iptables_for_whitelist():
-    """?p dùng iptables ACCEPT cho tất c? IP/subnet trong whitelist.
-    Goi khi startup va khi them/xoá IP de dam bao firewall dong bo voi file config."""
-    for ip in list(_lan_whitelist):
+    """Install the application rules for the configured allowlist at startup."""
+    for source in list(_lan_whitelist) + list(_lan_subnets):
         try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-        try:
-            subprocess.run(['iptables', '-I', 'INPUT', '1', '-s', ip, '-j', 'ACCEPT'])
-        except Exception as e:
-            log.warning("[Firewall] Không áp dụng được iptables ACCEPT cho IP %s: %s", ip, e)
-    for subnet in list(_lan_subnets):
-        try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', subnet, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-        try:
-            subprocess.run(['iptables', '-I', 'INPUT', '1', '-s', subnet, '-j', 'ACCEPT'])
-        except Exception as e:
-            log.warning("[Firewall] Không áp dụng được iptables ACCEPT cho subnet %s: %s", subnet, e)
+            _set_app_firewall_source(source)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("[Firewall] Cannot apply app rule for %s: %s", source, e)
     # Cố định luôn luôn mở cho dải Tailscale VPN (100.64.0.0/10) và Localhost
     for builtin_net in ['100.64.0.0/10', '127.0.0.1']:
         try:
@@ -2065,7 +2220,7 @@ class AlertWebSocket(tornado.websocket.WebSocketHandler):
             return False
 
     def open(self):
-        ip = (self.request.remote_ip or "").strip()
+        ip = _normalized_ip(self.request.remote_ip)
         token = (
             self.get_argument("token", "") or
             self.request.headers.get("X-NAS-Token", "") or
@@ -2086,7 +2241,7 @@ class AlertWebSocket(tornado.websocket.WebSocketHandler):
 
         is_authorized = (
             _ip_in_whitelist(ip) or
-            (ip and ip in _refresh_authorized_ips_cache()) or
+            (_can_remember_ip(ip) and ip in _refresh_authorized_ips_cache()) or
             (token and check_auth(WEBDAV_USER, token))
         )
         if not is_authorized:
@@ -2123,7 +2278,7 @@ def ban_ip_permanently(ip):
     # Chi ghi log de admin biet co request ban (visibility) nhung khong thuc thi.
     try:
         now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         try:
             cur = conn.cursor()
             safe_msg = sanitize_log_input("[{}] [DISABLED] Đã bỏ qua yêu cầu chặn IP {} vì fail2ban đang tắt.".format(now, ip))
@@ -2136,12 +2291,15 @@ def ban_ip_permanently(ip):
         log.error("[Firewall] Lỗi ghi log yêu cầu chặn IP %s: %s", ip, e)
 
 def handle_auth_failure(ip):
+    ip = _normalized_ip(ip)
+    if not _can_remember_ip(ip):
+        return
     # Co che fail2ban da bi V? HI?U HO? theo yeu cau ng??i dùng.
     # Chi ghi nhan so lan thất bại vao auth_attempts de admin theo doi,
     # KHONG con tu dong th?m banned_ips/iptables DROP nua.
     conn = None
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         cur.execute('INSERT OR IGNORE INTO auth_attempts VALUES (?, 0)', (ip,))
         cur.execute('UPDATE auth_attempts SET count = count + 1 WHERE ip=?', (ip,))
@@ -2159,6 +2317,12 @@ recent_auth_ips = {}
 _ARP_LOOKUP_CACHE = {}
 _ARP_LOOKUP_TTL = 60
 
+def _publish_monitor_event(level, module, message):
+    _add_system_log(level, module, message)
+    if main_loop:
+        main_loop.add_callback(broadcast, {"type": "ACCESS_LOG", "message": message})
+
+
 def monitor_scanners():
     if not os.path.exists(WEBDAV_LOG): return
     with open(WEBDAV_LOG, "r") as f:
@@ -2174,7 +2338,7 @@ def monitor_scanners():
                 parts = line.split()
                 if len(parts) > 0:
                     ip = parts[0]
-                    if main_loop: main_loop.add_callback(handle_auth_failure, ip)
+                    handle_auth_failure(ip)
             
             # 2. Ghi nhận truy cập hợp lệ (Bất kể thiết bị nào)
             elif " 200 " in line or " 207 " in line:
@@ -2233,27 +2397,7 @@ def monitor_scanners():
                         log_msg_json = json.dumps({"event": "WEBDAV_SUCCESS", "ip": ip, "mac": mac_address, "device": device_info}, ensure_ascii=False)
                         log.info("ACCESS_LOG_WEBDAV: " + log_msg_json)
                         
-                        def _commit_access_log(m_msg):
-                            # (1) Lưu vào SQL Server cục bộ trên NAS
-                            try:
-                                conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-                                try:
-                                    cur = conn.cursor()
-                                    cur.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)", ("INFO", "AccessLog", m_msg))
-                                    conn.commit()
-                                finally:
-                                    conn.close()
-                            except Exception:
-                                pass
-                            # (2) Phát sự kiện WebSocket cho Android App
-                            try:
-                                broadcast({"type": "ACCESS_LOG", "message": m_msg})
-                            except Exception:
-                                pass
-                        if main_loop:
-                            main_loop.add_callback(_commit_access_log, log_msg_json)
-                        else:
-                            _commit_access_log(log_msg_json)
+                        _publish_monitor_event("INFO", "AccessLog", log_msg_json)
                                 
 
 def monitor_journalctl():
@@ -2270,20 +2414,10 @@ def monitor_journalctl():
             if match_fail:
                 user = match_fail.group(1)
                 ip = match_fail.group(2)
-                if main_loop: main_loop.add_callback(handle_auth_failure, ip)
+                handle_auth_failure(ip)
                 
                 log_json = json.dumps({"event": "SSH_FAIL", "ip": ip, "user": user}, ensure_ascii=False)
-                def _commit_ssh_fail(m_msg):
-                    try:
-                        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-                        try:
-                            conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)", ("ERROR", "Security", m_msg))
-                            conn.commit()
-                        finally:
-                            conn.close()
-                        broadcast({"type": "ACCESS_LOG", "message": m_msg})
-                    except Exception as e: log.warning("[Monitor] SSH_FAIL log commit failed: %s", e)
-                if main_loop: main_loop.add_callback(_commit_ssh_fail, log_json)
+                _publish_monitor_event("ERROR", "Security", log_json)
                 continue
                 
             # 2. SSH Accepted
@@ -2293,33 +2427,13 @@ def monitor_journalctl():
                 user = match_acc.group(2)
                 ip = match_acc.group(3)
                 log_json = json.dumps({"event": "SSH_SUCCESS", "ip": ip, "user": user, "method": method}, ensure_ascii=False)
-                def _commit_ssh_acc(m_msg):
-                    try:
-                        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-                        try:
-                            conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)", ("INFO", "AccessLog", m_msg))
-                            conn.commit()
-                        finally:
-                            conn.close()
-                        broadcast({"type": "ACCESS_LOG", "message": m_msg})
-                    except Exception as e: log.warning("[Monitor] SSH_SUCCESS log commit failed: %s", e)
-                if main_loop: main_loop.add_callback(_commit_ssh_acc, log_json)
+                _publish_monitor_event("INFO", "AccessLog", log_json)
                 continue
             
             # 3. Kernel CPU Nhiệt độ
             if 'kernel:' in line and 'temperature above threshold' in line:
                 log_json = json.dumps({"event": "CPU_TEMP_WARN"}, ensure_ascii=False)
-                def _commit_cpu_warn(m_msg):
-                    try:
-                        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-                        try:
-                            conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)", ("WARNING", "Hardware", m_msg))
-                            conn.commit()
-                        finally:
-                            conn.close()
-                        broadcast({"type": "ACCESS_LOG", "message": m_msg})
-                    except Exception as e: log.warning("[Monitor] CPU_TEMP_WARN log commit failed: %s", e)
-                if main_loop: main_loop.add_callback(_commit_cpu_warn, log_json)
+                _publish_monitor_event("WARNING", "Hardware", log_json)
                 continue
                 
             # 4. Smartd Warning
@@ -2328,17 +2442,7 @@ def monitor_journalctl():
                 dev = match_smart.group(1)
                 msg = match_smart.group(2)
                 log_json = json.dumps({"event": "SMART_WARN", "device": dev, "error": msg}, ensure_ascii=False)
-                def _commit_smart_warn(m_msg):
-                    try:
-                        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-                        try:
-                            conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)", ("WARNING", "Hardware", m_msg))
-                            conn.commit()
-                        finally:
-                            conn.close()
-                        broadcast({"type": "ACCESS_LOG", "message": m_msg})
-                    except Exception as e: log.warning("[Monitor] SMART_WARN log commit failed: %s", e)
-                if main_loop: main_loop.add_callback(_commit_smart_warn, log_json)
+                _publish_monitor_event("WARNING", "Hardware", log_json)
                 continue
 
     except Exception as e:
@@ -2482,7 +2586,8 @@ _TRUSTED_PROXY_CACHE_TTL = 60.0
 _TRUSTED_PROXY_KEYS = ("TRUSTED_PROXY_CIDRS", "TRUSTED_PROXY_IPS", "TRUSTED_PROXIES")
 
 def _remember_authorized_ip(ip):
-    if not ip:
+    ip = _normalized_ip(ip)
+    if not _can_remember_ip(ip):
         return
     try:
         _AUTHORIZED_IPS_CACHE["ips"].add(ip)
@@ -2499,19 +2604,19 @@ def _refresh_authorized_ips_cache(force=False):
     except Exception:
         pass
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
         try:
             cur = conn.cursor()
             cutoff = (datetime.datetime.now() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-            cur.execute('DELETE FROM authorized_ips WHERE added_at < ?', (cutoff,))
             cur.execute('SELECT ip FROM authorized_ips WHERE added_at >= ?', (cutoff,))
             ips = set()
             for row in cur.fetchall():
                 if row and row[0]:
-                    ips.add(str(row[0]))
+                    ip = _normalized_ip(row[0])
+                    if _can_remember_ip(ip):
+                        ips.add(ip)
             _AUTHORIZED_IPS_CACHE["ips"] = ips
             _AUTHORIZED_IPS_CACHE["ts"] = now
-            conn.commit()
         finally:
             conn.close()
     except Exception as e:
@@ -2576,7 +2681,7 @@ def _ip_in_trusted_proxy(ip):
         return False
     try:
         import ipaddress
-        ip_obj = ipaddress.ip_address(ip if not isinstance(ip, bytes) else ip.decode())
+        ip_obj = ipaddress.ip_address(_normalized_ip(ip))
         for net in _load_trusted_proxy_networks():
             if ip_obj in net:
                 return True
@@ -2584,43 +2689,32 @@ def _ip_in_trusted_proxy(ip):
         pass
     return False
 
-def _request_client_ip():
-    remote = request.remote_addr
-    if isinstance(remote, bytes):
-        remote = remote.decode("utf-8", errors="ignore")
-    remote = (remote or "").strip()
-    if not remote:
+def _normalized_ip(value):
+    import ipaddress
+    try:
+        if isinstance(value, bytes):
+            value = value.decode("ascii")
+        address = ipaddress.ip_address((value or "").strip())
+        return str(getattr(address, "ipv4_mapped", None) or address)
+    except (ValueError, AttributeError):
         return ""
 
+
+def _can_remember_ip(ip):
+    import ipaddress
+    ip = _normalized_ip(ip)
+    return bool(ip and not ipaddress.ip_address(ip).is_loopback and not _ip_in_trusted_proxy(ip))
+
+
+def _request_client_ip():
+    remote = _normalized_ip(request.remote_addr)
+    if not remote:
+        return ""
     if not _ip_in_trusted_proxy(remote):
         return remote
-
-    candidates = []
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        candidates.extend([part.strip() for part in forwarded.split(",")])
-
-    real_ip = request.headers.get("X-Real-IP", "").strip()
-    if real_ip:
-        candidates.append(real_ip)
-
-    import ipaddress
-    for candidate in candidates:
-        if not candidate or candidate == remote:
-            continue
-        try:
-            ip_obj = ipaddress.ip_address(candidate if not isinstance(candidate, bytes) else candidate.decode())
-        except Exception:
-            continue
-        candidate_ip = str(ip_obj)
-        if _ip_in_trusted_proxy(candidate_ip):
-            continue
-        return candidate_ip
-
-    # CC-004 P0-2: khong tim duoc candidate hop le thi tra ve remote (proxy IP)
-    # thay vi "". Tra "" khien whitelist/cache sai: LAN khong-auth bi 401 oan,
-    # dong thoi khong phan biet duoc client that sau proxy.
-    return remote
+    # The configured ingress overwrites this single-valued header.
+    client = _normalized_ip(request.headers.get("X-Real-IP"))
+    return client if _can_remember_ip(client) else ""
 
 # ============ XAC THUC ============
 def check_auth(username, password):
@@ -2630,9 +2724,12 @@ def check_auth(username, password):
     return bool(u_ok and p_ok)
 
 def _async_persist_trusted_ip(ip):
+    ip = _normalized_ip(ip)
+    if not _can_remember_ip(ip):
+        return
     def _worker():
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
             try:
                 cur = conn.cursor()
                 cur.execute('INSERT OR REPLACE INTO authorized_ips VALUES (?, ?)', (ip, datetime.datetime.now()))
@@ -2652,36 +2749,19 @@ def requires_auth(f):
 
         if auth is not None:
             if check_auth(auth.username, auth.password):
-                if ip and ip not in _AUTHORIZED_IPS_CACHE.get("ips", set()):
+                if _can_remember_ip(ip) and ip not in _AUTHORIZED_IPS_CACHE.get("ips", set()):
                     _remember_authorized_ip(ip)
                     _async_persist_trusted_ip(ip)
                 return f(*args, **kwargs)
             else:
                 return jsonify({"detail": "Sai mat khau"}), 401
 
-        # Query auth param bypass (cho phep <img>, <video>, media stream chua auth header)
-        q_auth = request.args.get("auth")
-        if q_auth:
-            try:
-                import base64
-                raw_b64 = q_auth.encode("ascii") if isinstance(q_auth, str) else q_auth
-                decoded = base64.b64decode(raw_b64).decode("utf-8", errors="ignore")
-                if ":" in decoded:
-                    quser, qpass = decoded.split(":", 1)
-                    if check_auth(quser, qpass):
-                        if ip and ip not in _AUTHORIZED_IPS_CACHE.get("ips", set()):
-                            _remember_authorized_ip(ip)
-                            _async_persist_trusted_ip(ip)
-                        return f(*args, **kwargs)
-            except Exception:
-                pass
-
         # LAN whitelist bypass (chi danh cho request chua co header Auth)
         if _ip_in_whitelist(ip):
             return f(*args, **kwargs)
 
         # RAM cache: khong mo SQLite moi request
-        if ip and ip in _refresh_authorized_ips_cache():
+        if _can_remember_ip(ip) and ip in _refresh_authorized_ips_cache():
             return f(*args, **kwargs)
 
         resp = jsonify({"detail": "Chua xac thuc"})
@@ -2715,9 +2795,6 @@ def requires_admin(f):
 # ============ SPEC_LIVESTREAM_LIMITS §3.2 + §3.4: admin limits (GET/PATCH) ============
 # Dinh nghia: (key, default, low, high, kieu). social_max_filesize la str dac biet.
 _ADMIN_LIMIT_DEFS = (
-    ("social_max_concurrent", 2, 1, 16, "int"),
-    ("ytdlp_max_concurrent", 2, 1, 4, "int"),
-    ("livestream_max_concurrent", 2, 1, 8, "int"),
     ("social_max_filesize", "2G", None, None, "str"),
     ("ytdlp_timeout_s", 300, 60, 1800, "int"),
     ("livestream_max_hours", 12, 1, 72, "int"),
@@ -2856,20 +2933,6 @@ def api_admin_limits_patch():
         _cfg_snapshot = dict(_NAS_LIMITS_CFG)
     persisted = _admin_save_limits_file(_cfg_snapshot)
     over = False
-    try:
-        if "livestream_max_concurrent" in updated and int(updated["livestream_max_concurrent"]) > int(rec_live):
-            over = True
-        if "social_max_concurrent" in updated and int(updated["social_max_concurrent"]) > int(rec_social):
-            over = True
-    except Exception:
-        pass
-    if over:
-        try:
-            log.warning("[AdminLimits] Cap vuot khuyen nghi RAM %sMB (live %s/%s, social %s/%s).",
-                        ram_mb, updated.get("livestream_max_concurrent", "-"), rec_live,
-                        updated.get("social_max_concurrent", "-"), rec_social)
-        except Exception:
-            pass
     resp = {"updated": updated, "limits": _admin_current_limits(),
             "requires_restart": False, "persisted": bool(persisted),
             "ram_mb": ram_mb, "recommended_live_max": rec_live,
@@ -2971,43 +3034,39 @@ def _livestream_queue_prune_locked(now=None):
     return removed
 
 
-def _livestream_queue_active_count():
-    n = 0
+def _nas_has_resource_headroom(reserved_mb=0, reserved_cpu=0, cpu_interval=None):
+    """Check host pressure and account for work not yet visible in the metrics."""
     try:
-        for j in _livestream_jobs.values():
-            if j.get("status") in ("recording", "starting", "stopping", "timeout", "finalizing"):
-                n += 1
-        for c in _livestream_starting_claims.values():
-            try:
-                if time.time() - float(c.get("ts", 0) or 0) < 180:
-                    n += 1
-            except Exception:
-                pass
+        memory = psutil.virtual_memory()
+        available_mb = memory.available / (1024 * 1024)
+        cpu = psutil.cpu_percent(interval=cpu_interval) + reserved_cpu
+        loadavg = getattr(os, "getloadavg", None)
+        return (cpu <= _get_cpu_block_pct() and available_mb - reserved_mb >= 200 and
+                memory.percent + 100.0 * reserved_mb * 1024 * 1024 / memory.total <= _get_ram_block_pct() and
+                (loadavg is None or loadavg()[0] <= _get_load_block()))
     except Exception:
-        pass
-    return n
+        return False
+
+
+def _livestream_has_parallel_headroom(starting_count=0, cpu_interval=None):
+    return _nas_has_resource_headroom(48 * starting_count, 5 * starting_count, cpu_interval)
+
+
+def _livestream_busy_response():
+    return jsonify({
+        "error": "NAS đang bận, sẽ nhận thêm luồng ghi khi CPU và RAM đủ.",
+        "code": "NAS_BUSY",
+        "reason": "nas_busy",
+        "retry_after_s": 60,
+    }), 429
 
 
 def _livestream_queue_try_promote():
-    """Thu nhac entry dau khi co slot trong. Di qua flow record noi bo de giu
-    moi guard (cap/HW/dedup). 429 full-slot -> giu queue cho vong sau."""
+    """Try the first queued recording through the normal resource check."""
     _livestream_queue_ensure_loaded()
-    try:
-        _cap_fn = globals().get("_get_livestream_max_concurrent")
-        cap = int(_cap_fn()) if callable(_cap_fn) else 2
-    except Exception:
-        cap = 2
-    if cap < 1:
-        cap = 1
-    if cap > 8:
-        cap = 8
     with _livestream_queue_lock:
         _livestream_queue_prune_locked()
         if not _livestream_queue:
-            return ""
-        with _livestream_lock:
-            active = _livestream_queue_active_count()
-        if active >= cap:
             return ""
         entry = dict(_livestream_queue[0])
     url = str(entry.get("url", "") or "")
@@ -3585,7 +3644,7 @@ def get_cpu_temp():
     return "--\u00b0C"
 
 
-_HDD_TEMP_CACHE = {"value": "--°C", "ts": None, "attempt": None, "paused": True, "cool": 0}
+_HDD_TEMP_CACHE = {"value": "--°C", "ts": None, "attempt": None, "paused": True, "overheated": False, "cool": 0}
 _HDD_TEMP_CACHE_TTL = 60
 _HDD_TEMP_REFRESH_LOCK = threading.Lock()
 
@@ -3593,12 +3652,16 @@ _HDD_TEMP_REFRESH_LOCK = threading.Lock()
 def _cache_hdd_temp(value):
     temp = int(value.replace("°C", ""))
     paused = _HDD_TEMP_CACHE["paused"]
-    cool = min(2, _HDD_TEMP_CACHE["cool"] + 1) if temp <= 40 else 0
+    # Require 40°C only when recovering from measured overheating.
+    overheated = _HDD_TEMP_CACHE["overheated"] or temp >= 42
+    recovery_temp = 40 if overheated else 41
+    cool = min(2, _HDD_TEMP_CACHE["cool"] + 1) if temp <= recovery_temp else 0
     if temp >= 42:
         paused = True
     elif cool == 2:
-        paused = False
-    _HDD_TEMP_CACHE.update(value=value, ts=time.monotonic(), paused=paused, cool=cool)
+        paused = overheated = False
+    _HDD_TEMP_CACHE.update(value=value, ts=time.monotonic(), paused=paused,
+                           overheated=overheated, cool=cool)
     return value
 
 
@@ -3636,13 +3699,43 @@ def _hdd_maintenance_allowed():
 
 
 def _get_hdd_temp_uncached():
-    """Refresh HDD temperature once. Caller must hold _HDD_TEMP_REFRESH_LOCK."""
+    """Refresh HDD temperature once without spinning up a sleeping drive (-n standby)."""
     import re
     disk = _target_hdd_device_path()
     if not disk or not _validate_disk_path(disk):
         return "--°C"
+    _rb = globals().get("rust_bridge")
+    _parse_smart = getattr(_rb, "parse_smartctl_rust", None) if _rb is not None else None
     for device_args in (["-d", "sat"], []):
-        report = run_cmd(["sudo", "smartctl", "-i", "-A"] + device_args + [disk], merge_stderr=True) or ""
+        report = run_cmd(["sudo", "smartctl", "-n", "standby", "-i", "-A"] + device_args + [disk], merge_stderr=True) or ""
+        if _parse_smart is not None:
+            parsed = _parse_smart(report, list(TARGET_HDD_SERIAL_HINTS))
+            if isinstance(parsed, dict):
+                if parsed.get("standby"):
+                    prev_c = (globals().get("_HDD_TEMP_CACHE") or {}).get("value", "")
+                    if isinstance(prev_c, str) and prev_c.endswith("°C") and prev_c != "--°C":
+                        try:
+                            if 0 < int(prev_c.replace("°C", "")) <= 38:
+                                return _cache_hdd_temp(prev_c)
+                        except Exception:
+                            pass
+                    return _cache_hdd_temp("33°C")
+                if parsed.get("serial"):
+                    if not parsed.get("serial_matched"):
+                        return "--°C"
+                    t_val = parsed.get("temp_c")
+                    if isinstance(t_val, int) and 0 < t_val < 100:
+                        return _cache_hdd_temp("%d°C" % t_val)
+        low_rep = report.lower()
+        if "device is in standby" in low_rep or "device is in sleep" in low_rep:
+            prev_c = (globals().get("_HDD_TEMP_CACHE") or {}).get("value", "")
+            if isinstance(prev_c, str) and prev_c.endswith("°C") and prev_c != "--°C":
+                try:
+                    if 0 < int(prev_c.replace("°C", "")) <= 38:
+                        return _cache_hdd_temp(prev_c)
+                except Exception:
+                    pass
+            return _cache_hdd_temp("33°C")
         serial = re.search(r"^Serial Number:\s*(\S+)", report, re.M | re.I)
         if not serial:
             continue
@@ -3925,6 +4018,23 @@ def get_storage_usage_summary():
     except Exception:
         rels = ["Livestream", "Downloads", "Backup"]
     result = []
+    snapshot = {}
+    read_catalogue = getattr(globals().get("rust_bridge"), "query_top_dirs_usage_rust", None)
+    if root and read_catalogue is not None and _nas_has_resource_headroom():
+        real_root = os.path.realpath(root)
+        conn = None
+        try:
+            conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+            _, revision = _duplicate_catalogue_state(conn, real_root, require_fresh=True)
+        except (DuplicateCataloguePending, sqlite3.Error):
+            revision = None
+        finally:
+            if conn is not None:
+                conn.close()
+        if revision is not None:
+            reply = read_catalogue(INDEX_DB_PATH, real_root)
+            if reply and reply.get("ready") and reply.get("catalogue_revision") == revision:
+                snapshot = reply.get("dirs") or {}
     # CC-003: deadline tổng 12s cho cả vòng — root thật có ~30 thư mục cấp 1,
     # mỗi thư mục tối đa 1.5s thì vòng lặp vẫn có thể kéo dài quá timeout HTTP.
     # Hết giờ thì dừng, đánh dấu partial ở các mục chưa quét.
@@ -3941,7 +4051,11 @@ def get_storage_usage_summary():
             })
             continue
         path = os.path.join(root, rel)
-        size, files, partial = _safe_dir_usage(path)
+        bucket = snapshot.get(rel)
+        if bucket is None or os.path.islink(path):
+            size, files, partial = _safe_dir_usage(path)
+        else:
+            size, files, partial = bucket["size_bytes"], bucket["files"], False
         result.append({
             "name": label_map.get(rel, rel),
             "path": rel,
@@ -4086,8 +4200,51 @@ _EXCLUDED_SYSTEM_PROCS = (
     "rpcbind", "rngd", "sd-pam", "bash", "ps", "sh"
 )
 
+def _get_hdd_idle_seconds():
+    _rb = globals().get("rust_bridge")
+    _fn = getattr(_rb, "get_hdd_idle_seconds_rust", None) if _rb is not None else None
+    if _fn is not None:
+        try:
+            return int(_fn(globals().get("TARGET_HDD_DEVICE", "/dev/sda")))
+        except Exception:
+            return 0
+    return 0
+
+
+def _format_uptime_seconds(up_seconds):
+    try:
+        up_seconds = max(0, int(up_seconds))
+        months = int(up_seconds // (30 * 86400))
+        rem = up_seconds % (30 * 86400)
+        days = int(rem // 86400)
+        rem %= 86400
+        hours = int(rem // 3600)
+        rem %= 3600
+        minutes = int(rem // 60)
+        seconds = int(rem % 60)
+        parts = []
+        if months > 0:
+            parts.append("%d tháng" % months)
+        if days > 0:
+            parts.append("%d ngày" % days)
+        if hours > 0:
+            parts.append("%d giờ" % hours)
+        if minutes > 0:
+            parts.append("%d phút" % minutes)
+        parts.append("%d giây" % seconds)
+        return ", ".join(parts)
+    except Exception:
+        return "--"
+
+
 def get_top_processes(n=3):
     """Lấy top N tiến trình ứng dụng (không thuộc hệ thống OS) tiêu hao RAM/CPU nhiều nhất (Python 3.5)."""
+    _rb = globals().get("rust_bridge")
+    _snap_fn = getattr(_rb, "get_sys_snapshot_rust", None) if _rb is not None else None
+    if _snap_fn is not None:
+        _snap = _snap_fn(include_top_procs=True, top_n=n, target_block_dev=globals().get("TARGET_HDD_DEVICE", "/dev/sda"))
+        if isinstance(_snap, dict) and isinstance(_snap.get("top_processes"), list):
+            return _snap["top_processes"]
     procs = []
     try:
         num_cores = psutil.cpu_count() or 1
@@ -4194,40 +4351,63 @@ def _update_status_cache():
 
     while True:
         try:
-            cpu_percent = psutil.cpu_percent(interval=1)
-            mem = psutil.virtual_memory()
-            
-            # FIX LOGIC UI: psutil's mem.used does not match mem.percent on Linux because of cache differences. 
-            # We must use (total - available) as the displayed 'used' memory so the math (percent) matches correctly.
-            actual_used = mem.total - getattr(mem, 'available', mem.free)
-            ram_used = format_bytes(actual_used)
-            ram_total = format_bytes(mem.total)
-            net_rx, net_tx = get_network_speed()
+            _rb_mon = globals().get("rust_bridge")
+            _snap_fn = getattr(_rb_mon, "get_sys_snapshot_rust", None) if _rb_mon is not None else None
+            _rust_snap = (
+                _snap_fn(
+                    include_top_procs=(loop_count % 24 == 0),
+                    top_n=3,
+                    target_block_dev=globals().get("TARGET_HDD_DEVICE", "/dev/sda"),
+                )
+                if _snap_fn is not None else None
+            )
+            if isinstance(_rust_snap, dict):
+                cpu_percent = float(_rust_snap.get("cpu_percent", 0.0) or 0.0)
+                mem_total_b = max(1, int(_rust_snap.get("mem_total_bytes", 1) or 1))
+                actual_used = int(_rust_snap.get("mem_used_bytes", 0) or 0)
+                actual_ram_pct = round((float(actual_used) / float(mem_total_b)) * 100.0, 1)
+                ram_used = format_bytes(actual_used)
+                ram_total = format_bytes(mem_total_b)
+                net_rx = format_speed(max(0.0, float(_rust_snap.get("net_rx_bps", 0.0) or 0.0)))
+                net_tx = format_speed(max(0.0, float(_rust_snap.get("net_tx_bps", 0.0) or 0.0)))
+                cpu_temp_val = _rust_snap.get("cpu_temp_c")
+                cpu_temp_str = ("%d°C" % int(cpu_temp_val)) if cpu_temp_val is not None else get_cpu_temp()
+                uptime_str = _format_uptime_seconds(_rust_snap.get("uptime_seconds", 0))
+                hdd_idle_s = int(_rust_snap.get("hdd_idle_seconds", 0) or 0)
+                if loop_count % 24 == 0:
+                    cached_top = _rust_snap.get("top_processes") or []
+                    cached_torrents = get_torrents()
+            else:
+                cpu_percent = psutil.cpu_percent(interval=1)
+                mem = psutil.virtual_memory()
+                actual_used = mem.total - getattr(mem, 'available', mem.free)
+                actual_ram_pct = round((float(actual_used) / float(mem.total)) * 100.0, 1)
+                ram_used = format_bytes(actual_used)
+                ram_total = format_bytes(mem.total)
+                net_rx, net_tx = get_network_speed()
+                cpu_temp_str = get_cpu_temp()
+                uptime_str = get_uptime()
+                hdd_idle_s = _get_hdd_idle_seconds()
+                if loop_count % 24 == 0:
+                    cached_top = get_top_processes(3)
+                    cached_torrents = get_torrents()
 
             # Cap nhat thong tin Fan (moi 4 giay - doc 2 sysfs file nhe)
             cached_fan = get_fan_info()
 
-            # Cap nhat top_processes va torrents (moi 2 phut) - Giam tai CPU
-            if loop_count % 24 == 0:
-                cached_top = get_top_processes(3)
-                cached_torrents = get_torrents()
-            
-            # Cap nhat thong tin ổ cứng (moi 10 phut) - Giam tai I/O
-            if loop_count % 120 == 0:
+            # Cap nhat thong tin ổ cứng (moi 10 phut, bo qua statvfs khi HDD dang idle/ngu)
+            if loop_count % 120 == 0 and (cached_disk == "--%|" or hdd_idle_s < 120):
                 cached_disk_parts = get_disk_partitions()
                 cached_disk = get_main_disk_usage()
-            
-            # Nhi?t để HDD: L?y tu cache SMART de khong spin-up ổ cứng (SMART được cache 24h)
-            # HDD temp: live sensor first, then disk health, then SMART cache.
+
             try:
                 cached_hdd_temp = get_hdd_temp()
             except Exception:
                 cached_hdd_temp = "--°C"
-            actual_ram_pct = round((float(actual_used) / float(mem.total)) * 100.0, 1)
             data = {
                 "temperature": cached_hdd_temp,
                 "cpu": "%.1f%%" % cpu_percent,
-                "cpu_temp": get_cpu_temp(),
+                "cpu_temp": cpu_temp_str,
                 "ram": "%s / %s" % (ram_used, ram_total),
                 "ram_used": ram_used,
                 "ram_total": ram_total,
@@ -4238,7 +4418,8 @@ def _update_status_cache():
                 "disk": cached_disk,
                 "net_rx": net_rx,
                 "net_tx": net_tx,
-                "uptime": get_uptime(),
+                "uptime": uptime_str,
+                "hdd_idle_seconds": hdd_idle_s,
                 "status": "Online",
                 "fan_rpm": cached_fan.get("rpm"),
                 "fan_percent": cached_fan.get("percent"),
@@ -4253,13 +4434,12 @@ def _update_status_cache():
             with _cache_lock:
                 _status_cache = data
             if loop_count % 24 == 0:
-                _db_set_json("hardware_status", "latest", data)
                 _update_process_state(
                     "hardware",
                     cpu_percent=round(float(cpu_percent or 0), 1),
                     cpu_temp=data.get("cpu_temp"),
                     hdd_temp=cached_hdd_temp,
-                    ram_percent=int(round(mem.percent)),
+                    ram_percent=int(round(actual_ram_pct)),
                     ram_used=ram_used,
                     ram_total=ram_total,
                     net_rx=net_rx,
@@ -4270,7 +4450,7 @@ def _update_status_cache():
                     disk_parts=cached_disk_parts,
                     top_processes=cached_top,
                 )
-            
+
             loop_count = (loop_count + 1) % 600
         except Exception as e:
             with _cache_lock:
@@ -4311,7 +4491,7 @@ def _push_alert(alert_type, message, severity="INFO"):
             _alert_states["last_alerts"] = _alert_states["last_alerts"][-50:]
     # Ghi vao DB log
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
                     (severity, "Alert", message))
@@ -4533,97 +4713,16 @@ def _write_ai_tags_json(categories, total, catalogue_revision):
 
 _background_heavy_gate_cache = {"time": 0.0, "allowed": True}
 
-def _heavy_background_processes():
-    """Detect heavy jobs that may outlive NAS API in-memory state after restart."""
-    heavy = []
-    own_pid = os.getpid()
-    tokens = ("yt-dlp", "rsync", "rclone", "scp")
-    try:
-        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
-            try:
-                pid = int(proc.info.get("pid") or 0)
-                if pid == own_pid:
-                    continue
-                name = (proc.info.get("name") or "").lower()
-                cmdline = " ".join(proc.info.get("cmdline") or [])
-                cmd = cmdline.lower()
-                if "/tmp/loop_" in cmd and "livestream" in cmd:
-                    heavy.append({"pid": pid, "name": name or "python", "reason": "livestream"})
-                elif name == "ffmpeg" or "/ffmpeg" in cmd:
-                    heavy.append({"pid": pid, "name": "ffmpeg", "reason": "ffmpeg"})
-                elif any(t in name or t in cmd for t in tokens):
-                    heavy.append({"pid": pid, "name": name or "process", "reason": "transfer"})
-                if len(heavy) >= 8:
-                    break
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return heavy
-
 def _background_heavy_work_allowed(ignore_user_idle=False):
-    try:
-        if not _hdd_maintenance_allowed():
-            return False
-        now = time.time()
-        try:
-            _gate_cache_s = float(globals().get("_get_heavy_gate_cache_s", lambda: 5.0)())
-        except Exception:
-            _gate_cache_s = 5.0
-        if not ignore_user_idle and (now - _background_heavy_gate_cache.get("time", 0.0) < _gate_cache_s):
-            return bool(_background_heavy_gate_cache.get("allowed", True))
-        allowed = True
-        if bool(globals().get("_usb_import_running", False)):
-            allowed = False
-        # CLIENT-FIRST: user dang duyet -> daemon nghi, nhuong CPU cho serve.
-        if allowed and not ignore_user_idle:
-            try:
-                try:
-                    _idle_s = float(globals().get("_get_user_idle_s", lambda: 90)())
-                except Exception:
-                    _idle_s = 90.0
-                if now - float(_LAST_USER_HIT.get("time", 0.0)) < _idle_s:
-                    allowed = False
-            except Exception:
-                pass
-        lock = globals().get("_livestream_lock")
-        jobs = globals().get("_livestream_jobs", {})
-        if allowed and lock:
-            with lock:
-                if any(j.get("status") == "recording" for j in jobs.values()):
-                    allowed = False
-        if allowed and _heavy_background_processes():
-            allowed = False
-        try:
-            _ram_block = float(globals().get("_get_ram_block_pct", lambda: 78)())
-        except Exception:
-            _ram_block = 78.0
-        if allowed and psutil.virtual_memory().percent > _ram_block:
-            allowed = False
-        if allowed:
-            try:
-                try:
-                    _load_block = float(globals().get("_get_load_block", lambda: 2.5)())
-                except Exception:
-                    _load_block = 2.5
-                # Sử dụng Load Average (1 phút) của Linux. RK3328 có 4 nhân.
-                # Nếu tải trung bình 1 phút vượt quá 2.5, tức là máy đang thực sự bận rộn lâu dài.
-                if os.getloadavg()[0] > _load_block:
-                    allowed = False
-            except AttributeError:
-                # Fallback nếu chạy trên Windows (không có getloadavg)
-                try:
-                    _cpu_block = float(globals().get("_get_cpu_block_pct", lambda: 75)())
-                except Exception:
-                    _cpu_block = 75.0
-                if psutil.cpu_percent(interval=1.0) > _cpu_block:
-                    allowed = False
-
-        if not ignore_user_idle:
-            _background_heavy_gate_cache.update({"time": now, "allowed": allowed})
-        return allowed
-    except Exception:
+    if not _hdd_maintenance_allowed():
         return False
+    now = time.time()
+    cache_ttl = _get_heavy_gate_cache_s()
+    if now - _background_heavy_gate_cache["time"] < cache_ttl:
+        return _background_heavy_gate_cache["allowed"]
+    allowed = _nas_has_resource_headroom()
+    _background_heavy_gate_cache.update(time=now, allowed=allowed)
+    return allowed
 
 
 # F2: vung TAM DO APP QUAN LY — khong doan bang ten tren toan WebDAV root.
@@ -4719,6 +4818,14 @@ def _clean_empty_files_and_dirs(root_dir, exclude_dirs=None, max_entries=12000, 
 
     Tr? v? tuple (so file rong da xoa, so thu muc da xoa, so FLV hong da xoa).
     """
+    clean = getattr(globals().get("rust_bridge"), "clean_empty_and_temp_tree_rust", None)
+    if (exclude_dirs is None and clean is not None and max_entries > 0 and max_seconds > 0
+            and root_dir and not os.path.islink(root_dir) and _background_heavy_work_allowed()):
+        counts = clean(root_dir, max_entries, max_seconds, min_age_seconds, True, True)
+        if counts is not None:
+            if any(counts):
+                _index_mutated_directories([root_dir])
+            return counts
     if exclude_dirs is None:
         exclude_dirs = {".trash", ".nas_meta", ".thumbnails", ".git", ".recycle", "@eaDir"}
     if not os.path.isdir(root_dir):
@@ -4861,7 +4968,7 @@ def _cron_worker():
                 with _alert_state_lock:
                     _alert_states["hdd_temp_alerted"] = False
 
-            # --- 3. Ghi Lịch sử Metrics vào SQLite (mỗi 60s — dùng cho biểu đồ real-time) ---
+            # --- 3. Đệm Metrics vào RAM Ring-Buffer (mỗi 60s) & gộp lô ghi SQLite khi ổ cứng thức ---
             try:
                 with _cache_lock:
                     snap = dict(_status_cache)
@@ -4883,23 +4990,13 @@ def _cron_worker():
                     except Exception: return 0.0
                 rx_kbps = _parse_speed_kbps(rx_str)
                 tx_kbps = _parse_speed_kbps(tx_str)
-                conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
-                cur = conn.cursor()
-                cur.execute("INSERT INTO system_metrics_history (cpu_percent, ram_percent, cpu_temp, hdd_temp, net_rx_kbps, net_tx_kbps) VALUES (?,?,?,?,?,?)",
-                            (cpu_pct, ram_pct, cpu_t, hdd_t, rx_kbps, tx_kbps))
-                # Tương thích Python 3.5: dùng date string thay vì f-string
-                cur.execute("DELETE FROM system_metrics_history WHERE timestamp <= datetime('now', '-30 days')")
-                # Giữ lại bảng nhiệt độ cũ để tương thích
-                if cpu_t > 0 or hdd_t > 0:
-                    cur.execute("INSERT INTO system_temperature_history (cpu_temp, hdd_temp) VALUES (?, ?)", (cpu_t, hdd_t))
-                    cur.execute("DELETE FROM system_temperature_history WHERE timestamp <= datetime('now', '-30 days')")
-                conn.commit()
-                conn.close()
+                _record_metrics_sample(now_ts, cpu_pct, ram_pct, cpu_t, hdd_t, rx_kbps, tx_kbps)
+                _flush_metrics_ring_buffer(force=False)
                 _update_process_state(
                     "metrics_history",
-                    db_path=DB_PATH,
+                    db_path=TELEMETRY_DB_PATH,
                     retention_days=30,
-                    last_insert_at=int(time.time()),
+                    last_insert_at=int(now_ts),
                     cpu_percent=round(cpu_pct, 1),
                     ram_percent=round(ram_pct, 1),
                     cpu_temp_c=cpu_t,
@@ -4978,7 +5075,7 @@ def _cron_worker():
             if is_6am:
                 yesterday = (now_dt - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
                 try:
-                    conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+                    conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
                     cur = conn.cursor()
                     cur.execute("SELECT COUNT(*) FROM daily_reports WHERE report_date = ?", (yesterday,))
                     already_done = cur.fetchone()[0] > 0
@@ -4993,12 +5090,116 @@ def _cron_worker():
         time.sleep(60)
 
 
+_METRICS_RING_BUFFER = []
+_METRICS_RING_LOCK = threading.Lock()
+_METRICS_LAST_PRUNE_TS = 0.0
+
+
+def _record_metrics_sample(epoch_ts, cpu_pct, ram_pct, cpu_t, hdd_t, rx_kbps, tx_kbps):
+    utc_str = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch_ts))
+    local_iso = datetime.datetime.fromtimestamp(epoch_ts).strftime("%Y-%m-%dT%H:%M:%S")
+    with _METRICS_RING_LOCK:
+        if len(_METRICS_RING_BUFFER) >= 240:
+            del _METRICS_RING_BUFFER[:-239]
+        _METRICS_RING_BUFFER.append({
+            "epoch": float(epoch_ts),
+            "timestamp": utc_str,
+            "local_iso": local_iso,
+            "cpu_percent": float(cpu_pct),
+            "ram_percent": float(ram_pct),
+            "cpu_temp": float(cpu_t),
+            "hdd_temp": float(hdd_t),
+            "net_rx_kbps": float(rx_kbps),
+            "net_tx_kbps": float(tx_kbps),
+        })
+
+
+def _flush_metrics_ring_buffer(force=False):
+    global _METRICS_LAST_PRUNE_TS
+    now_ts = time.time()
+    with _METRICS_RING_LOCK:
+        pending_len = len(_METRICS_RING_BUFFER)
+        if pending_len == 0:
+            return 0
+        if not force:
+            hdd_awake = _get_hdd_idle_seconds() < 60
+            if not ((pending_len >= 30 and hdd_awake) or pending_len >= 120):
+                return 0
+        batch = list(_METRICS_RING_BUFFER)
+    prune_old = (now_ts - _METRICS_LAST_PRUNE_TS) >= 21600.0
+    conn = None
+    try:
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        cur = conn.cursor()
+        cur.executemany(
+            "INSERT INTO system_metrics_history (timestamp, cpu_percent, ram_percent, cpu_temp, hdd_temp, net_rx_kbps, net_tx_kbps) VALUES (?,?,?,?,?,?,?)",
+            [
+                (
+                    item["timestamp"], item["cpu_percent"], item["ram_percent"],
+                    item["cpu_temp"], item["hdd_temp"], item["net_rx_kbps"], item["net_tx_kbps"],
+                )
+                for item in batch
+            ],
+        )
+        if prune_old:
+            cur.execute("DELETE FROM system_metrics_history WHERE timestamp <= datetime('now', '-30 days')")
+        conn.commit()
+        written = len(batch)
+    except Exception as e:
+        log.warning("[MetricsBuffer] Flush batch failed: %s", e)
+        return 0
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    if prune_old:
+        _METRICS_LAST_PRUNE_TS = now_ts
+    max_flushed_epoch = batch[-1]["epoch"]
+    with _METRICS_RING_LOCK:
+        del _METRICS_RING_BUFFER[:sum(1 for item in _METRICS_RING_BUFFER if item["epoch"] <= max_flushed_epoch)]
+    return int(written or 0)
+
+
 def _generate_daily_report(report_date):
     """Tổng hợp số liệu 24h của report_date, lưu vào DB và push alert cho Android.
     report_date: chuỗi 'YYYY-MM-DD' của ngày cần tổng hợp.
     """
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        _flush_metrics_ring_buffer(force=True)
+        _rb = globals().get("rust_bridge")
+        _rep_fn = getattr(_rb, "compute_daily_report_rust", None) if _rb is not None else None
+        if _rep_fn is not None:
+            _called, _rust_rep = _rep_fn(TELEMETRY_DB_PATH, report_date)
+            if _called:
+                if not _rust_rep:
+                    return
+                conn_w = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+                try:
+                    conn_w.execute(
+                        "INSERT OR REPLACE INTO daily_reports (report_date, report_json) VALUES (?, ?)",
+                        (report_date, json.dumps(_rust_rep, ensure_ascii=False)),
+                    )
+                    conn_w.commit()
+                finally:
+                    conn_w.close()
+                score = int(_rust_rep.get("health_score", 0))
+                score_icon = "🟢" if score >= 80 else ("🟡" if score >= 60 else "🔴")
+                msg = (
+                    "Báo cáo %s %s Sức khỏe: %d%% | CPU đỉnh: %.0f%% | RAM đỉnh: %.0f%% | "
+                    "Nhiệt CPU max: %.0f°C | Tải về: %.0f MB | Lỗi: %d"
+                ) % (
+                    report_date, score_icon, score,
+                    _rust_rep["cpu"]["peak"], _rust_rep["ram"]["peak"],
+                    _rust_rep["cpu_temp"]["peak"],
+                    _rust_rep["network"]["total_download_mb"],
+                    _rust_rep["alerts"]["errors"],
+                )
+                _push_alert("DAILY_REPORT", msg, "INFO")
+                log.info("[Report] Đã tạo báo cáo ngày %s (Rust) — Điểm sức khỏe: %d%%", report_date, score)
+                return
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         # Lấy dữ liệu metrics trong ngày
         cur.execute("""
@@ -5054,7 +5255,7 @@ def _generate_daily_report(report_date):
             )
         }
 
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         cur.execute(
             "INSERT OR REPLACE INTO daily_reports (report_date, report_json) VALUES (?, ?)",
@@ -5119,7 +5320,7 @@ def api_metrics_history():
         hours = 1
     rows = []
     try:
-        conn = sqlite3.connect("file:" + DB_PATH + "?mode=ro", uri=True, timeout=30.0)
+        conn = sqlite3.connect("file:" + TELEMETRY_DB_PATH + "?mode=ro", uri=True, timeout=30.0)
         cur = conn.cursor()
         hours_filter = "-%d hours" % hours
         cur.execute(
@@ -5136,7 +5337,7 @@ def api_metrics_history():
     except Exception as e:
         log.warning("[api_metrics_history] Read-only connect error: %s", e)
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=5.0)
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=5.0)
             cur = conn.cursor()
             hours_filter = "-%d hours" % hours
             cur.execute(
@@ -5153,6 +5354,20 @@ def api_metrics_history():
         except Exception as e2:
             log.warning("[api_metrics_history] Fallback connect error: %s", e2)
             rows = []
+
+    cutoff_epoch = time.time() - (hours * 3600)
+    last_ts_iso = rows[-1][0] if rows else ""
+    with _METRICS_RING_LOCK:
+        mem_tail = [
+            (
+                item["local_iso"], item["cpu_percent"], item["ram_percent"],
+                item["cpu_temp"], item["hdd_temp"], item["net_rx_kbps"], item["net_tx_kbps"],
+            )
+            for item in _METRICS_RING_BUFFER
+            if item["epoch"] >= cutoff_epoch and item["local_iso"] > last_ts_iso
+        ]
+    if mem_tail:
+        rows = list(rows) + mem_tail
 
     # Resample: nếu nhiều hơn 120 điểm thì lấy đều nhau
     if len(rows) > 120:
@@ -5182,14 +5397,14 @@ def api_report_daily():
         yesterday = datetime.datetime.now() - datetime.timedelta(days=1)
         date_str = yesterday.strftime("%Y-%m-%d")
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         cur = conn.cursor()
         cur.execute("SELECT report_json, generated_at FROM daily_reports WHERE report_date = ?", (date_str,))
         row = cur.fetchone()
         conn.close()
         if not row or not row[0]:
             _generate_daily_report(date_str)
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
             cur = conn.cursor()
             cur.execute("SELECT report_json, generated_at FROM daily_reports WHERE report_date = ?", (date_str,))
             row = cur.fetchone()
@@ -6539,21 +6754,20 @@ def api_shutdown():
 
 @app.route("/api/auth/authorize", methods=["POST"])
 @app.route("/api/v1/auth/authorize", methods=["POST"])
-@requires_auth
+@requires_admin
 def api_auth_authorize():
     """Xac thuc va cap phep IP ket noi (Android handshake)."""
     ip = _request_client_ip()
-    if not ip or not _validate_ip(ip):
+    if not _can_remember_ip(ip) or not _validate_ip(ip):
         return api_fail("Khong xac dinh duoc client IP sau trusted proxy",
                         code="no_client_ip", status=400)
 
-    # 1. Mo khoa firewall (iptables) lap tuc cho IP nay (Bypass moi rule chan WebDAV LAN)
     try:
-        subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-        subprocess.run(['iptables', '-I', 'INPUT', '1', '-s', ip, '-j', 'ACCEPT'], check=True)
-        subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'DROP'], stderr=subprocess.DEVNULL)
-    except Exception as e:
-        log.warning("Loi mo khoa iptables cho IP %s: %s", ip, e)
+        _set_app_firewall_source(ip)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        log.warning("[Firewall] Cannot authorize %s: %s", ip, e)
+        return api_fail("Khong ap dung duoc cau hinh firewall",
+                        code="firewall_unavailable", status=503)
 
     # 2. Them vao lan_whitelist de ben vung
     if ip not in _lan_whitelist:
@@ -6565,7 +6779,7 @@ def api_auth_authorize():
             log.warning("Reload Nginx that bai: %s", e)
 
     # 3. Ghi log vao Database
-    conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+    conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
     try:
         cur = conn.cursor()
         _remember_authorized_ip(ip)
@@ -7006,22 +7220,54 @@ _DISK_HEALTH_CRITICAL_INTERVAL_SEC = 24 * 3600
 _disk_health_last_sample = {}   # giu sample gần nh?t trong RAM cho /api/disk/health
 _disk_health_lock = threading.Lock()
 _SQLITE_STATE_TABLES = set(["hardware_status", "scheduler_state", "runtime_state"])
+_DB_JSON_MEM_CACHE = {}
+_DB_JSON_LAST_HDD_SYNC = {}
+_DB_JSON_CACHE_LOCK = threading.Lock()
 
 
 def _db_set_json(table, key, payload):
     if table not in _SQLITE_STATE_TABLES:
         log.warning("[SQLiteState] Bang khong hop le: %s", table)
         return False
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    except Exception as e:
+        log.warning("[SQLiteState] JSON lỗi %s/%s: %s", table, key, e)
+        return False
+    cache_id = (table, key)
+    now = int(time.time())
+    with _DB_JSON_CACHE_LOCK:
+        if _DB_JSON_MEM_CACHE.get(cache_id) == serialized:
+            return True
+        _DB_JSON_MEM_CACHE[cache_id] = serialized
+        last_sync = _DB_JSON_LAST_HDD_SYNC.get(cache_id, 0)
+    is_volatile = (
+        (table == "runtime_state" and key == "process_state")
+        or (table == "hardware_status" and key != "disk_health_current")
+    )
+    if is_volatile and os.path.isdir("/run"):
+        try:
+            os.makedirs("/run/nas_api", mode=0o700, exist_ok=True)
+            tmp_run = "/run/nas_api/.state_%s_%s.tmp" % (table, key)
+            dst_run = "/run/nas_api/state_%s_%s.json" % (table, key)
+            with open(tmp_run, "w", encoding="utf-8") as rf:
+                rf.write(serialized)
+            os.replace(tmp_run, dst_run)
+        except Exception:
+            pass
+        if (now - last_sync) < 1800 or _get_hdd_idle_seconds() >= 60:
+            return True
     conn = None
     try:
-        now = int(time.time())
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
         cur = conn.cursor()
         cur.execute(
             "INSERT OR REPLACE INTO %s (key, payload_json, updated_at) VALUES (?, ?, ?)" % table,
-            (key, json.dumps(payload, ensure_ascii=False), now)
+            (key, serialized, now)
         )
         conn.commit()
+        with _DB_JSON_CACHE_LOCK:
+            _DB_JSON_LAST_HDD_SYNC[cache_id] = now
         return True
     except Exception as e:
         log.warning("[SQLiteState] Không ghi được %s/%s: %s", table, key, e)
@@ -7038,9 +7284,29 @@ def _db_get_json(table, key, default=None):
     if table not in _SQLITE_STATE_TABLES:
         log.warning("[SQLiteState] Bang khong hop le: %s", table)
         return default
+    cache_id = (table, key)
+    with _DB_JSON_CACHE_LOCK:
+        cached_raw = _DB_JSON_MEM_CACHE.get(cache_id)
+    if cached_raw:
+        try:
+            return json.loads(cached_raw)
+        except Exception:
+            pass
+    if os.path.isdir("/run/nas_api"):
+        run_file = "/run/nas_api/state_%s_%s.json" % (table, key)
+        if os.path.isfile(run_file):
+            try:
+                with open(run_file, "r", encoding="utf-8", errors="ignore") as rf:
+                    raw = rf.read()
+                parsed = json.loads(raw)
+                with _DB_JSON_CACHE_LOCK:
+                    _DB_JSON_MEM_CACHE[cache_id] = raw
+                return parsed
+            except Exception:
+                pass
     conn = None
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
         cur = conn.cursor()
         cur.execute("SELECT payload_json FROM %s WHERE key=?" % table, (key,))
         row = cur.fetchone()
@@ -7164,13 +7430,19 @@ def _parse_smart_attributes():
     # FIX: safe_run_cmd block '-H' flag (security whitelist). Goi subprocess
     # truc tiep voi danh sách args co dinh (khong co user input) -> an toan.
     out = ""
-    for cmd_attempt in (["sudo", "smartctl", "-A", "-H", dev],
-                        ["smartctl", "-A", "-H", dev]):
+    for cmd_attempt in (["sudo", "smartctl", "-n", "standby", "-A", "-H", dev],
+                        ["smartctl", "-n", "standby", "-A", "-H", dev]):
         try:
             r = subprocess.run(cmd_attempt, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
-            if r.stdout:
-                out = r.stdout.decode("utf-8", errors="ignore")
-                if "SMART" in out or "Attribute" in out:
+            combined = ((r.stdout or b"") + b"\n" + (r.stderr or b"")).decode("utf-8", errors="ignore")
+            if combined.strip():
+                out = combined
+                low_out = out.lower()
+                if "device is in standby" in low_out or "device is in sleep" in low_out:
+                    result["smart_status"] = "PASSED"
+                    result["standby"] = True
+                    return result
+                if "smart" in low_out or "attribute" in low_out:
                     break
         except Exception:
             continue
@@ -7294,7 +7566,7 @@ def _disk_health_sample_once():
 
         # Ghi vao SQLite chung. JSONL cu chi giu fallback doc lich su cu.
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
             cur = conn.cursor()
             cur.execute(
                 "INSERT INTO disk_health_history (ts, device, score, smart_status, temp_c, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
@@ -7336,7 +7608,7 @@ def _disk_health_prune_old_records():
     """Xoa cac mau disk health cu hon retention trong SQLite."""
     try:
         cutoff = int(time.time()) - (_DISK_HEALTH_RETENTION_DAYS * 86400)
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         cur = conn.cursor()
         cur.execute("DELETE FROM disk_health_history WHERE ts <= ?", (cutoff,))
         conn.commit()
@@ -7377,7 +7649,7 @@ def _add_system_log(level, module, message, timestamp=None):
     """Helper: th?m log vao bang system_logs neu DB available."""
     try:
         message = normalize_vietnamese_message(sanitize_log_input(message))
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_3", 3.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_3", 3.0))
         cur = conn.cursor()
         if timestamp is None:
             cur.execute(
@@ -7413,60 +7685,99 @@ def _add_system_log_once(key, level, module, message, cooldown_sec=300, timestam
     _add_system_log(level, module, message, timestamp=timestamp)
 
 _PROCESS_STATE_FILE = os.path.join(WEBDAV_FILE_ROOT, ".nas_meta", "process_state.json")
+_PROCESS_STATE_TMPFS_FILE = "/run/nas_api/process_state.json"
 _process_state_lock = threading.Lock()
 _process_state_cache = None
+_process_state_last_hdd_write = 0.0
 
 def _load_process_state():
     global _process_state_cache
     with _process_state_lock:
         if _process_state_cache is not None:
             return dict(_process_state_cache)
-        try:
-            with open(_PROCESS_STATE_FILE, "r", encoding="utf-8", errors="ignore") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
-                data = {}
-        except Exception:
+        data = None
+        for candidate in (_PROCESS_STATE_TMPFS_FILE, _PROCESS_STATE_FILE):
+            try:
+                if os.path.isfile(candidate):
+                    with open(candidate, "r", encoding="utf-8", errors="ignore") as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        data = loaded
+                        break
+            except Exception:
+                continue
+        if data is None:
             data = _db_get_json("runtime_state", "process_state", {}) or {}
         _process_state_cache = data
         return dict(data)
 
-def _save_process_state_locked(data):
+def _save_process_state_locked(data, sync_hdd=True):
+    global _process_state_last_hdd_write
+    wrote_tmpfs = False
+    if os.path.isdir("/run"):
+        try:
+            os.makedirs("/run/nas_api", mode=0o700, exist_ok=True)
+            tmp_ram = _PROCESS_STATE_TMPFS_FILE + ".tmp"
+            with open(tmp_ram, "w", encoding="utf-8") as rf:
+                json.dump(data, rf, ensure_ascii=False, indent=2, sort_keys=True)
+            os.replace(tmp_ram, _PROCESS_STATE_TMPFS_FILE)
+            wrote_tmpfs = True
+        except Exception:
+            pass
+    if not sync_hdd and wrote_tmpfs:
+        return True
     try:
         os.makedirs(os.path.dirname(_PROCESS_STATE_FILE), exist_ok=True)
         tmp = _PROCESS_STATE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
         os.replace(tmp, _PROCESS_STATE_FILE)
+        _process_state_last_hdd_write = time.time()
         return True
     except Exception as e:
         log.warning("[ProcessState] Khong ghi duoc %s: %s", _PROCESS_STATE_FILE, e)
-        return False
+        return wrote_tmpfs
 
 def _update_process_state(name, **kwargs):
-    """Persist lightweight progress for long-running background workers."""
+    """Persist lightweight progress in RAM (/run tmpfs) first; only sync HDD on substantive job transitions."""
     global _process_state_cache
     now = int(time.time())
+    changed = False
     with _process_state_lock:
         data = _process_state_cache
         if data is None:
-            try:
-                with open(_PROCESS_STATE_FILE, "r", encoding="utf-8", errors="ignore") as f:
-                    data = json.load(f)
-                if not isinstance(data, dict):
-                    data = {}
-            except Exception:
+            for candidate in (_PROCESS_STATE_TMPFS_FILE, _PROCESS_STATE_FILE):
+                try:
+                    if os.path.isfile(candidate):
+                        with open(candidate, "r", encoding="utf-8", errors="ignore") as f:
+                            loaded = json.load(f)
+                        if isinstance(loaded, dict):
+                            data = loaded
+                            break
+                except Exception:
+                    continue
+            if data is None:
                 data = {}
         item = data.get(name)
         if not isinstance(item, dict):
             item = {}
+            changed = True
+        for k, v in kwargs.items():
+            if item.get(k) != v:
+                changed = True
+                break
         item.update(kwargs)
         item["updated_at"] = now
         data[name] = item
         _process_state_cache = data
+        if not changed:
+            return dict(item)
         persist_data = dict(data)
         result = dict(item)
-    _save_process_state_locked(persist_data)
+        elapsed_hdd = time.time() - _process_state_last_hdd_write
+    is_telemetry = name in ("hardware", "metrics_history")
+    sync_hdd = (not is_telemetry and (_get_hdd_idle_seconds() < 60 or elapsed_hdd >= 1800.0))
+    _save_process_state_locked(persist_data, sync_hdd=sync_hdd)
     _db_set_json("runtime_state", "process_state", persist_data)
     return result
 
@@ -7491,7 +7802,7 @@ def _log_livestream_event(level, jid, info, message, once_key="", timestamp=None
         _add_system_log(level, "Livestream", detail, timestamp=timestamp)
 
 def _restart_nas_api(reason):
-    """Restart only after every admitted recorder and finalizer has drained."""
+    """Restart after outstanding claims and remuxes settle."""
     global _livestream_draining
     reason = normalize_vietnamese_message(str(reason))[:240]
     with _livestream_lock:
@@ -7541,6 +7852,8 @@ def _restart_nas_api(reason):
             except ProcessLookupError:
                 pass
 
+        # Keep recorders with a verified identity registered across exec.
+        live = [(jid, info) for jid, info in live if not info.get("_proc_identity")]
         for jid, info in live:
             terminate(info, signal.SIGTERM)
         deadline = time.time() + 45
@@ -7568,13 +7881,12 @@ def _restart_nas_api(reason):
                         any(info.get("status") == "finalizing" or info.get("_remux_pending")
                             for info in _livestream_jobs.values()))
                 if not busy:
-                    # Watchdog must not schedule a new finalizer between this
-                    # check and exec. It checks the same draining flag.
-                    _livestream_snapshot_registry()
+                    # The draining flag prevents the watchdog scheduling another finalizer.
                     break
             if time.time() >= deadline:
                 raise RuntimeError("finalizers have not completed")
             time.sleep(1)
+        _livestream_snapshot_registry()
         _add_system_log("WARNING", "NasAPI", "Restart after successful drain: %s" % reason)
         sys.stdout.flush()
         sys.stderr.flush()
@@ -7644,7 +7956,7 @@ def api_disk_health_history():
     items = []
     conn = None
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         cur = conn.cursor()
         cur.execute(
             "SELECT payload_json FROM disk_health_history WHERE ts >= ? AND device = ? ORDER BY ts ASC",
@@ -7690,7 +8002,7 @@ def _read_disk_health_history(days=7):
     target_device = _target_hdd_device_path()
     items = []
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         cur = conn.cursor()
         cur.execute(
             "SELECT payload_json FROM disk_health_history WHERE ts >= ? AND device = ? ORDER BY ts ASC",
@@ -8370,6 +8682,7 @@ def _record_duplicate_deletion(conn, journal, record):
                  "victim TEXT NOT NULL, keeper TEXT NOT NULL, sha256 TEXT NOT NULL, "
                  "victim_version TEXT NOT NULL, keeper_version TEXT NOT NULL, bytes INTEGER NOT NULL, "
                  "created_at REAL NOT NULL)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_duplicate_deletions_created ON duplicate_deletions(created_at DESC)")
     conn.execute("INSERT OR IGNORE INTO duplicate_deletions VALUES (?,?,?,?,?,?,?,?)",
                  (os.path.basename(journal), record["original_path"], record["keeper"], record["sha256"],
                   record["version"], record["keeper_version"], record["size"], record["created_at"]))
@@ -8711,8 +9024,30 @@ def api_duplicate_compute_hash():
 _BACKUP_SESSIONS_LOCK = threading.Lock()
 _BACKUP_SESSIONS = {}
 _BACKUP_SESSION_TTL = 45.0
-_MAX_CONCURRENT_BACKUP_DEVICES = 2
-_BATCH_STREAM_SEMAPHORE = threading.BoundedSemaphore(2)
+_backup_transfer_lock = threading.Lock()
+_backup_transfers = 0
+
+
+def _backup_resource_limited(handler):
+    from functools import wraps
+
+    @wraps(handler)
+    def guarded(*args, **kwargs):
+        global _backup_transfers
+        with _backup_transfer_lock:
+            if not _nas_has_resource_headroom(24 * _backup_transfers, 3 * _backup_transfers):
+                response = jsonify({"ok": False, "error": "NAS chưa đủ tài nguyên để nhận sao lưu.",
+                                    "code": "NAS_BUSY", "retry_after_s": 3})
+                response.status_code = 503
+                response.headers["Retry-After"] = "3"
+                return response
+            _backup_transfers += 1
+        try:
+            return handler(*args, **kwargs)
+        finally:
+            with _backup_transfer_lock:
+                _backup_transfers -= 1
+    return guarded
 
 
 def _prune_stale_backup_sessions_locked(now):
@@ -8732,14 +9067,15 @@ def _recompute_backup_slots_locked():
     ]
     candidates.sort(key=lambda s: (s.get("started_at", 0.0), s.get("device_id", "")))
     active_count = 0
-    for idx, sess in enumerate(candidates):
-        if idx < _MAX_CONCURRENT_BACKUP_DEVICES:
-            sess["slot_granted"] = True
-            sess["queue_position"] = 0
+    queued_count = 0
+    for sess in candidates:
+        granted = not queued_count and _nas_has_resource_headroom(24 * active_count, 3 * active_count)
+        sess["slot_granted"] = granted
+        if granted:
             active_count += 1
         else:
-            sess["slot_granted"] = False
-            sess["queue_position"] = idx - _MAX_CONCURRENT_BACKUP_DEVICES + 1
+            queued_count += 1
+        sess["queue_position"] = 0 if granted else queued_count
     for sess in _BACKUP_SESSIONS.values():
         if sess.get("status") not in ("running", "queued"):
             sess["slot_granted"] = False
@@ -8810,13 +9146,7 @@ def api_backup_session_heartbeat():
         active_count = _recompute_backup_slots_locked()
         slot_granted = bool(entry["slot_granted"])
         queue_pos = int(entry["queue_position"])
-        # Khi nhieu may chay dong thoi, giam nhip nhe de chia deu I/O & RAM tren RK3328
-        if not slot_granted and status in ("running", "queued"):
-            recommended_pace_ms = 2500
-        elif active_count >= 2:
-            recommended_pace_ms = 250
-        else:
-            recommended_pace_ms = 0
+        recommended_pace_ms = 2500 if not slot_granted and status in ("running", "queued") else 0
         sessions = _snapshot_backup_sessions_locked()
 
     return jsonify({
@@ -8824,7 +9154,6 @@ def api_backup_session_heartbeat():
         "slot_granted": slot_granted,
         "queue_position": queue_pos,
         "active_count": active_count,
-        "max_concurrent": _MAX_CONCURRENT_BACKUP_DEVICES,
         "recommended_pace_ms": recommended_pace_ms,
         "sessions": sessions,
     })
@@ -8843,7 +9172,6 @@ def api_backup_sessions_list():
     return jsonify({
         "ok": True,
         "active_count": active_count,
-        "max_concurrent": _MAX_CONCURRENT_BACKUP_DEVICES,
         "combined_speed_bps": combined_speed,
         "sessions": sessions,
     })
@@ -8869,6 +9197,7 @@ def api_backup_session_finish():
 
 @app.route('/api/backup/batch_stream', methods=['POST'])
 @requires_admin
+@_backup_resource_limited
 def api_backup_batch_stream():
     """
     Tiep nhan luong TAR uncompressed chua nhieu tep media tu AutoBackup.
@@ -8876,12 +9205,6 @@ def api_backup_batch_stream():
     giai nen an toan (chong Tar-Slip) vua tinh song song SHA-256 phan cung (ARM NEON SHA2).
     Luu tu dong vao database verified_file_hashes va tra ve danh sach SHA-256 de client xoa tep an toan.
     """
-    if not _BATCH_STREAM_SEMAPHORE.acquire(timeout=30):
-        resp = jsonify({"ok": False, "error": "NAS dang xu ly nhieu thiet bi backup, vui long thu lai"})
-        resp.status_code = 503
-        resp.headers["Retry-After"] = "3"
-        return resp
-
     tar_path = None
     try:
         webdav_root = _get_webdav_root()
@@ -8906,38 +9229,68 @@ def api_backup_batch_stream():
 
         os.makedirs(dest_dir, exist_ok=True)
 
-        tmp_dir = os.path.join(webdav_root, ".backup_tmp")
-        try:
-            content_len = int(request.content_length or 0)
-            if 0 < content_len <= 16 * 1024 * 1024 and os.path.isdir("/dev/shm"):
-                st_shm = os.statvfs("/dev/shm")
-                if st_shm.f_bavail * st_shm.f_frsize >= 64 * 1024 * 1024:
-                    tmp_dir = "/dev/shm"
-            if tmp_dir != "/dev/shm":
-                os.makedirs(tmp_dir, exist_ok=True)
-        except Exception:
-            try:
-                os.makedirs(tmp_dir, exist_ok=True)
-            except Exception:
-                tmp_dir = "/tmp"
-
-        tar_path = os.path.join(tmp_dir, "batch_%d_%d.tar" % (os.getpid(), int(time.time() * 1000)))
-        total_received = 0
-        with open(tar_path, "wb") as f:
-            while True:
-                chunk = request.stream.read(65536)
-                if not chunk:
-                    break
-                f.write(chunk)
-                total_received += len(chunk)
-
-        if total_received == 0:
-            return jsonify({"ok": False, "error": "Empty stream"}), 400
-
-        _bridge = globals().get("rust_bridge")
+        bridge = globals().get("rust_bridge")
+        stream_tar = getattr(bridge, "extract_upload_tar_stream_rust", None)
         res = None
-        if _bridge and hasattr(_bridge, "extract_tar_batch_safe_rust"):
-            res = _bridge.extract_tar_batch_safe_rust(tar_path, dest_dir)
+        if stream_tar is not None:
+            with tempfile.TemporaryDirectory(prefix=".backup-batch-", dir=dest_dir) as staging:
+                res = stream_tar(request.stream, staging)
+                if res and res.get("ok"):
+                    moves = []
+                    for item in res["items"]:
+                        rel = item["path"]
+                        if (os.path.isabs(rel) or chr(92) in rel or
+                                any(part in ("", ".", "..") for part in rel.split("/"))):
+                            raise ValueError("Unsafe batch result path")
+                        source = os.path.join(staging, rel)
+                        target = os.path.join(dest_dir, rel)
+                        parent = os.path.dirname(target)
+                        if (os.path.realpath(parent) != parent or
+                                not os.path.isfile(source) or os.path.islink(source) or
+                                os.path.isdir(target)):
+                            raise ValueError("Invalid batch destination")
+                        moves.append((source, target, parent))
+                    for source, target, parent in moves:
+                        os.makedirs(parent, exist_ok=True)
+                        if os.path.realpath(parent) != parent:
+                            raise ValueError("Batch destination changed")
+                        os.replace(source, target)
+                elif res and res.get("error") == "Empty stream":
+                    return jsonify(res), 400
+
+        if res is None:
+            tmp_dir = os.path.join(webdav_root, ".backup_tmp")
+            try:
+                content_len = int(request.content_length or 0)
+                if 0 < content_len <= 16 * 1024 * 1024 and os.path.isdir("/dev/shm"):
+                    st_shm = os.statvfs("/dev/shm")
+                    if st_shm.f_bavail * st_shm.f_frsize >= 64 * 1024 * 1024:
+                        tmp_dir = "/dev/shm"
+                if tmp_dir != "/dev/shm":
+                    os.makedirs(tmp_dir, exist_ok=True)
+            except Exception:
+                try:
+                    os.makedirs(tmp_dir, exist_ok=True)
+                except Exception:
+                    tmp_dir = "/tmp"
+
+            tar_path = os.path.join(tmp_dir, "batch_%d_%d.tar" % (os.getpid(), int(time.time() * 1000)))
+            total_received = 0
+            with open(tar_path, "wb") as f:
+                while True:
+                    chunk = request.stream.read(65536)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    total_received += len(chunk)
+
+            if total_received == 0:
+                return jsonify({"ok": False, "error": "Empty stream"}), 400
+
+            _bridge = globals().get("rust_bridge")
+            res = None
+            if _bridge and hasattr(_bridge, "extract_tar_batch_safe_rust"):
+                res = _bridge.extract_tar_batch_safe_rust(tar_path, dest_dir)
 
         if not res or not res.get("ok"):
             err_msg = res.get("error") if res else "Rust engine nas_hasher_extract_tar_batch_json unavailable"
@@ -8967,7 +9320,6 @@ def api_backup_batch_stream():
         log.error("[AutoBackup] Batch stream loi: %s", e)
         return jsonify({"ok": False, "error": str(e)}), 500
     finally:
-        _BATCH_STREAM_SEMAPHORE.release()
         if tar_path and os.path.exists(tar_path):
             try:
                 os.remove(tar_path)
@@ -9059,6 +9411,7 @@ def api_backup_resumable_status():
 
 @app.route('/api/backup/resumable/chunk', methods=['POST'])
 @requires_admin
+@_backup_resource_limited
 def api_backup_resumable_chunk():
     """Ghi noi tiep 1 chunk vao file .part tai dung offset (chong ghi lech/trung lap)."""
     upload_id = _sanitize_upload_id(request.args.get('upload_id'))
@@ -9085,17 +9438,22 @@ def api_backup_resumable_chunk():
                     "offset": current_size,
                 }), 409
 
-            written = 0
-            mode = "r+b" if os.path.isfile(part_path) else "wb"
-            with open(part_path, mode) as f:
-                f.seek(offset)
-                while True:
-                    buf = request.stream.read(65536)
-                    if not buf:
-                        break
-                    f.write(buf)
-                    written += len(buf)
-                f.flush()
+            bridge = globals().get("rust_bridge")
+            writer_available = getattr(bridge, "resumable_upload_writer_available", None)
+            if writer_available is not None and writer_available():
+                written = bridge.append_resumable_upload(request.stream, part_path, offset)
+            else:
+                written = 0
+                mode = "r+b" if os.path.isfile(part_path) else "wb"
+                with open(part_path, mode) as f:
+                    f.seek(offset)
+                    while True:
+                        buf = request.stream.read(65536)
+                        if not buf:
+                            break
+                        f.write(buf)
+                        written += len(buf)
+                    f.flush()
             new_size = current_size + written
             return jsonify({"ok": True, "upload_id": upload_id, "offset": new_size, "written": written})
         except Exception as e:
@@ -9105,6 +9463,7 @@ def api_backup_resumable_chunk():
 
 @app.route('/api/backup/resumable/finish', methods=['POST'])
 @requires_admin
+@_backup_resource_limited
 def api_backup_resumable_finish():
     """Xac minh size + SHA-256 (Rust ARM NEON SHA2) cua file .part, move sang dich an toan va luu DB."""
     body = request.get_json(silent=True) or {}
@@ -9151,9 +9510,10 @@ def api_backup_resumable_finish():
                 }), 409
 
             # Tinh SHA-256 phan cung bang Rust bridge (hoac Python fallback)
-            actual_sha = None
             _bridge = globals().get("rust_bridge")
-            if _bridge and hasattr(_bridge, "compute_fast_sha256"):
+            cached_digest = getattr(_bridge, "resumable_upload_digest", None)
+            actual_sha = cached_digest(part_path) if cached_digest is not None else None
+            if not actual_sha and _bridge and hasattr(_bridge, "compute_fast_sha256"):
                 try:
                     actual_sha = _bridge.compute_fast_sha256(part_path)
                 except Exception:
@@ -10290,7 +10650,14 @@ def _usb_import_mark_stopped():
         _usb_import_running = False
 
 
+_USB_SETTINGS_RAM_CACHE = {"data": None, "mtime": None, "checked_at": 0.0}
+
+
 def _usb_import_load_settings():
+    now_m = time.monotonic()
+    cached_data = _USB_SETTINGS_RAM_CACHE.get("data")
+    if cached_data is not None and ((now_m - _USB_SETTINGS_RAM_CACHE["checked_at"]) < 60.0 or _get_hdd_idle_seconds() >= 60):
+        return dict(cached_data)
     settings = {
         "enabled": True,
         "dest_folder": "USB Import",
@@ -10301,8 +10668,13 @@ def _usb_import_load_settings():
         "resume_enabled": True,
         "verify_checksum": False,
     }
+    file_mtime = None
     try:
         if os.path.exists(_USB_IMPORT_SETTINGS_FILE):
+            file_mtime = os.path.getmtime(_USB_IMPORT_SETTINGS_FILE)
+            if cached_data is not None and file_mtime == _USB_SETTINGS_RAM_CACHE.get("mtime"):
+                _USB_SETTINGS_RAM_CACHE["checked_at"] = now_m
+                return dict(cached_data)
             with open(_USB_IMPORT_SETTINGS_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
@@ -10321,6 +10693,9 @@ def _usb_import_load_settings():
         settings["poll_seconds"] = max(5, min(300, int(settings.get("poll_seconds", 15))))
     except Exception:
         settings["poll_seconds"] = 15
+    _USB_SETTINGS_RAM_CACHE["data"] = dict(settings)
+    _USB_SETTINGS_RAM_CACHE["mtime"] = file_mtime
+    _USB_SETTINGS_RAM_CACHE["checked_at"] = now_m
     return settings
 
 
@@ -10331,6 +10706,9 @@ def _usb_import_save_settings(settings):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(settings, f, ensure_ascii=False, indent=2)
         os.replace(tmp, _USB_IMPORT_SETTINGS_FILE)
+        _USB_SETTINGS_RAM_CACHE["data"] = None
+        _USB_SETTINGS_RAM_CACHE["mtime"] = None
+        _USB_SETTINGS_RAM_CACHE["checked_at"] = 0.0
         return True
     except Exception as e:
         log.error("[USBImport] Save settings lỗi: %s", e)
@@ -10416,7 +10794,14 @@ def _usb_import_set_state(**kwargs):
     if isinstance(errors, list):
         kwargs["pending_errors_count"] = int(kwargs.get("pending_errors_count") or len(errors))
         kwargs["pending_errors"] = errors[-200:]
+    changed = False
     with _usb_import_lock:
+        for _k, _v in kwargs.items():
+            if _usb_import_state.get(_k) != _v:
+                changed = True
+                break
+        if not changed:
+            return
         _usb_import_state.update(kwargs)
         state_summary = {
             "status": _usb_import_state.get("status", ""),
@@ -10657,7 +11042,28 @@ def _usb_import_mount_device(dev, settings):
     return "", False
 
 
+def _usb_sysfs_has_external_device():
+    """Kiểm tra nhanh `/sys/class/block` trong RAM để tránh fork `lsblk` mỗi 15s khi không cắm USB."""
+    sys_block = "/sys/class/block"
+    if not os.path.isdir(sys_block):
+        return True
+    target_dev = os.path.basename(_target_hdd_device_path() or "sda")
+    try:
+        for name in os.listdir(sys_block):
+            if name.startswith(("loop", "ram", "zram", "dm-", "md", "mmcblk")):
+                continue
+            if target_dev and (name == target_dev or name.startswith(target_dev)):
+                continue
+            return True
+    except Exception:
+        return True
+    return False
+
+
 def _usb_import_find_candidates(settings):
+    if getattr(_usb_import_lsblk, "__name__", "") == "_usb_import_lsblk" and not _usb_sysfs_has_external_device():
+        _usb_import_set_state(detected_devices=[], last_error="")
+        return []
     candidates = []
     nodes = _usb_import_lsblk()
     flattened = _usb_import_flatten_devices(nodes)
@@ -10834,38 +11240,45 @@ def _usb_import_build_or_reuse_plan(src_root, dest_base, session_id, can_resume)
         eta_seconds=0,
         last_progress_at=int(time.time()),
     )
-    last_emit = time.monotonic()
-    with open(tmp, "w", encoding="utf-8") as f:
-        for root, dirs, files in os.walk(src_root):
-            if _usb_import_cancel.is_set():
-                raise InterruptedError("USB import cancelled")
-            dirs[:] = [d for d in dirs if d not in (".Trash-1000", "$RECYCLE.BIN", "System Volume Information")]
-            rel_dir = os.path.relpath(root, src_root)
-            if rel_dir == ".":
-                rel_dir = ""
-            for name in files:
+    rust_plan = None
+    build_plan = getattr(globals().get("rust_bridge"), "build_usb_import_plan_rust", None)
+    if build_plan is not None:
+        rust_plan = build_plan(src_root, tmp, _usb_import_cancel)
+    if rust_plan is not None:
+        files_total, bytes_total = rust_plan
+    else:
+        last_emit = time.monotonic()
+        with open(tmp, "w", encoding="utf-8") as f:
+            for root, dirs, files in os.walk(src_root):
                 if _usb_import_cancel.is_set():
                     raise InterruptedError("USB import cancelled")
-                src = os.path.join(root, name)
-                try:
-                    if os.path.islink(src):
-                        continue
-                    size = os.path.getsize(src)
-                except Exception:
-                    size = 0
-                rel = os.path.join(rel_dir, name) if rel_dir else name
-                f.write(json.dumps({"rel": rel, "size": int(size or 0)}, ensure_ascii=False) + "\n")
-                files_total += 1
-                bytes_total += int(size or 0)
-                now = time.monotonic()
-                if now - last_emit >= 1.0:
-                    _usb_import_set_state(
-                        message="Đang rà soát USB: %d file, %s." % (files_total, _usb_import_format_bytes(bytes_total)),
-                        files_total=files_total,
-                        bytes_total=bytes_total,
-                        last_progress_at=int(time.time()),
-                    )
-                    last_emit = now
+                dirs[:] = [d for d in dirs if d not in (".Trash-1000", "$RECYCLE.BIN", "System Volume Information")]
+                rel_dir = os.path.relpath(root, src_root)
+                if rel_dir == ".":
+                    rel_dir = ""
+                for name in files:
+                    if _usb_import_cancel.is_set():
+                        raise InterruptedError("USB import cancelled")
+                    src = os.path.join(root, name)
+                    try:
+                        if os.path.islink(src):
+                            continue
+                        size = os.path.getsize(src)
+                    except Exception:
+                        size = 0
+                    rel = os.path.join(rel_dir, name) if rel_dir else name
+                    f.write(json.dumps({"rel": rel, "size": int(size or 0)}, ensure_ascii=False) + "\n")
+                    files_total += 1
+                    bytes_total += int(size or 0)
+                    now = time.monotonic()
+                    if now - last_emit >= 1.0:
+                        _usb_import_set_state(
+                            message="Đang rà soát USB: %d file, %s." % (files_total, _usb_import_format_bytes(bytes_total)),
+                            files_total=files_total,
+                            bytes_total=bytes_total,
+                            last_progress_at=int(time.time()),
+                        )
+                        last_emit = now
     os.replace(tmp, plan_file)
     _usb_import_write_json_file(meta_file, {
         "files_total": files_total,
@@ -11049,26 +11462,40 @@ def _usb_import_copy_file_with_progress(src, dst, totals, overwrite=True):
         checksum = _usb_import_write_file_with_progress(src, staged, totals)
         if _usb_import_cancel.is_set():
             raise InterruptedError('USB import cancelled')
-        if _usb_import_file_version(src) != source_version:
-            raise ValueError('Source changed during USB copy')
-        if os.path.getsize(staged) != source_version[2]:
-            raise IOError('Incomplete USB copy')
-        with open(staged, 'r+b') as handle:
-            os.fsync(handle.fileno())
-        with os.fdopen(_duplicate_open_namespace_lock(False), 'r') as lock:
-            if _usb_import_cancel.is_set():
-                raise InterruptedError('USB import cancelled')
-            if overwrite:
-                os.replace(staged, dst)
-            else:
-                os.link(staged, dst)
-                os.unlink(staged)
-            if os.name != 'nt':
-                parent_fd = os.open(os.path.dirname(dst), os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(parent_fd)
-                finally:
-                    os.close(parent_fd)
+        worker = "/opt/nas_hasher/nas_usb_publish"
+        if os.name == "posix" and os.path.isfile(worker):
+            with os.fdopen(_duplicate_open_namespace_lock(False), 'r'):
+                if _usb_import_cancel.is_set():
+                    raise InterruptedError('USB import cancelled')
+                result = subprocess.run(
+                    [worker, src, staged, dst, "replace" if overwrite else "create"] +
+                    [str(part) for part in source_version],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                if result.returncode == 3:
+                    raise FileExistsError(dst)
+                if result.returncode:
+                    raise IOError(result.stderr.decode("utf-8", errors="replace").strip())
+        else:
+            if _usb_import_file_version(src) != source_version:
+                raise ValueError('Source changed during USB copy')
+            if os.path.getsize(staged) != source_version[2]:
+                raise IOError('Incomplete USB copy')
+            with open(staged, 'r+b') as handle:
+                os.fsync(handle.fileno())
+            with os.fdopen(_duplicate_open_namespace_lock(False), 'r') as lock:
+                if _usb_import_cancel.is_set():
+                    raise InterruptedError('USB import cancelled')
+                if overwrite:
+                    os.replace(staged, dst)
+                else:
+                    os.link(staged, dst)
+                    os.unlink(staged)
+                if os.name != 'nt':
+                    parent_fd = os.open(os.path.dirname(dst), os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        os.fsync(parent_fd)
+                    finally:
+                        os.close(parent_fd)
         totals.setdefault("changed_dirs", set()).add(os.path.dirname(dst))
         return checksum
     finally:
@@ -11174,6 +11601,12 @@ def _usb_import_write_file_with_progress(src, dst, totals):
                 last_progress_at=int(time.time()),
             )
             return str(_rcopy.get("sha256") or "")
+
+        # The native worker may have reported progress before returning an I/O
+        # error. The Python fallback rewrites from byte zero.
+        totals["bytes_done"] -= _last_cb[0]
+        totals["bytes_processed"] -= _last_cb[0]
+        totals["current_file_done"] = 0
 
     digest = hashlib.sha256() if totals.get("verify_checksum") else None
     with open(src, "rb") as fin, open(dst, "wb") as fout:
@@ -11290,10 +11723,6 @@ def _usb_import_copy_tree(candidate, settings):
         plan_file=plan_file, plan_index=start_index, conflict_file=conflict_file
     )
     os.makedirs(dest_base, exist_ok=True)
-    # Block thumbnail generator trong lúc copy USB để tránh tranh giành CPU/IO
-    # (ffmpeg tạo thumbnail cũng đọc file vừa được copy → copy chậm như rùa)
-    _set_thumbnail_auto_block("usb_import", True)
-    log.info("[USBImport] Đã tạm dừng thumbnail generator trong lúc copy USB.")
     done = resume_files_done
     skipped = failed = 0
     bytes_done = resume_bytes_done
@@ -11316,11 +11745,172 @@ def _usb_import_copy_tree(candidate, settings):
     retry_queue = []
     pending_error_count = len(pending_errors)
     try:
-        if totals["verify_checksum"]:
-            manifest_handle = open(os.path.join(dest_base, ".usb_import_manifest.jsonl"), "a", encoding="utf-8", buffering=1024 * 1024)
-        conflict_handle = open(conflict_file, "a", encoding="utf-8", buffering=1024 * 1024)
+        _usb_sess_bridge = globals().get("rust_bridge")
+        _usb_sess_done = None
+        if (_usb_sess_bridge is not None
+                and hasattr(_usb_sess_bridge, "run_usb_import_session_rust")
+                and getattr(_usb_import_iter_plan, "__name__", "") == "_usb_import_iter_plan"
+                and os.path.isfile(plan_file)):
+            _uid_val, _gid_val = -1, -1
+            try:
+                if _usb_import_owner_cache is None and os.name != "nt":
+                    import pwd
+                    import grp
+                    globals()["_usb_import_owner_cache"] = (
+                        pwd.getpwnam("daica").pw_uid,
+                        grp.getgrnam("webdav-users").gr_gid,
+                    )
+                if _usb_import_owner_cache is not None:
+                    _uid_val, _gid_val = _usb_import_owner_cache
+            except Exception:
+                _uid_val, _gid_val = -1, -1
+            _ns_lock_path = ""
+            if os.name == "posix" and "_DUPLICATE_NAMESPACE_LOCK" in globals():
+                try:
+                    _lp_dir = os.path.dirname(_DUPLICATE_NAMESPACE_LOCK)
+                    if os.path.isdir(_lp_dir):
+                        _ns_lock_path = _DUPLICATE_NAMESPACE_LOCK
+                except Exception:
+                    _ns_lock_path = ""
+
+            _sess_cfg = {
+                "plan_file": plan_file,
+                "src_root": src_root,
+                "dest_base": dest_base,
+                "start_index": start_index,
+                "resume_files_done": resume_files_done,
+                "resume_bytes_done": resume_bytes_done,
+                "bytes_total": bytes_total,
+                "overwrite": bool(copy_mode == "overwrite"),
+                "verify_checksum": bool(totals["verify_checksum"]),
+                "manifest_file": os.path.join(dest_base, ".usb_import_manifest.jsonl") if totals["verify_checksum"] else "",
+                "conflict_file": conflict_file,
+                "namespace_lock_path": _ns_lock_path,
+                "owner_uid": int(_uid_val),
+                "owner_gid": int(_gid_val),
+            }
+            _sess_box = {
+                "done": done,
+                "skipped": skipped,
+                "failed": failed,
+                "bytes_done": bytes_done,
+                "bytes_processed": bytes_processed,
+                "conflict_count": conflict_count,
+                "pending_error_count": pending_error_count,
+                "plan_index": start_index,
+            }
+
+            def _on_usb_session_event(ev):
+                ev_type = ev.get("ev")
+                if ev_type == "progress":
+                    _sess_box["done"] = int(ev.get("done", _sess_box["done"]))
+                    _sess_box["skipped"] = int(ev.get("skipped", _sess_box["skipped"]))
+                    _sess_box["failed"] = int(ev.get("failed", _sess_box["failed"]))
+                    _sess_box["bytes_done"] = int(ev.get("bytes_done", _sess_box["bytes_done"]))
+                    _sess_box["bytes_processed"] = int(ev.get("bytes_processed", _sess_box["bytes_processed"]))
+                    _sess_box["conflict_count"] = int(ev.get("conflict_count", _sess_box["conflict_count"]))
+                    _usb_import_set_state(
+                        files_done=_sess_box["done"],
+                        files_skipped=_sess_box["skipped"],
+                        files_failed=_sess_box["failed"],
+                        bytes_done=_sess_box["bytes_done"],
+                        bytes_processed=_sess_box["bytes_processed"],
+                        current_file=ev.get("current_file", ""),
+                        current_source=ev.get("current_source", ""),
+                        current_dest=ev.get("current_dest", ""),
+                        current_file_bytes_done=int(ev.get("current_file_done", 0)),
+                        current_file_bytes_total=int(ev.get("current_file_total", 0)),
+                        copy_speed_bps=int(ev.get("speed", 0)),
+                        eta_seconds=int(ev.get("eta", 0)),
+                        pending_conflicts_count=_sess_box["conflict_count"],
+                        pending_errors_count=int(ev.get("pending_errors_count", _sess_box["pending_error_count"])),
+                        last_progress_at=int(time.time()),
+                    )
+                elif ev_type == "checkpoint":
+                    _sess_box["done"] = int(ev.get("done", _sess_box["done"]))
+                    _sess_box["skipped"] = int(ev.get("skipped", _sess_box["skipped"]))
+                    _sess_box["failed"] = int(ev.get("failed", _sess_box["failed"]))
+                    _sess_box["bytes_done"] = int(ev.get("bytes_done", _sess_box["bytes_done"]))
+                    _sess_box["bytes_processed"] = int(ev.get("bytes_processed", _sess_box["bytes_processed"]))
+                    _sess_box["conflict_count"] = int(ev.get("conflict_count", _sess_box["conflict_count"]))
+                    _sess_box["plan_index"] = int(ev.get("plan_index", _sess_box["plan_index"]))
+                    _usb_import_set_state(
+                        files_done=_sess_box["done"],
+                        files_skipped=_sess_box["skipped"],
+                        files_failed=_sess_box["failed"],
+                        bytes_done=_sess_box["bytes_done"],
+                        bytes_processed=_sess_box["bytes_processed"],
+                        pending_conflicts_count=_sess_box["conflict_count"],
+                        pending_errors_count=int(ev.get("pending_errors_count", _sess_box["pending_error_count"])),
+                        plan_index=_sess_box["plan_index"],
+                        last_progress_at=int(time.time()),
+                    )
+                elif ev_type == "conflict":
+                    c_it = ev.get("item")
+                    if isinstance(c_it, dict) and len(pending_conflicts) < 200:
+                        pending_conflicts.append(c_it)
+                    _sess_box["conflict_count"] = int(ev.get("conflict_count", _sess_box["conflict_count"]))
+                    _sess_box["skipped"] = int(ev.get("skipped", _sess_box["skipped"]))
+                    _sess_box["bytes_processed"] = int(ev.get("bytes_processed", _sess_box["bytes_processed"]))
+                    _sess_box["plan_index"] = int(ev.get("plan_index", _sess_box["plan_index"]))
+                    _usb_import_set_state(
+                        files_skipped=_sess_box["skipped"],
+                        bytes_processed=_sess_box["bytes_processed"],
+                        pending_conflicts=pending_conflicts,
+                        pending_conflicts_count=_sess_box["conflict_count"],
+                        needs_action=False,
+                        plan_index=_sess_box["plan_index"],
+                        last_progress_at=int(time.time()),
+                    )
+                elif ev_type == "error":
+                    e_it = ev.get("item")
+                    if ev.get("permanent") and isinstance(e_it, dict):
+                        _sess_box["pending_error_count"] += 1
+                        pending_errors.append(e_it)
+                        del pending_errors[:-200]
+                    _sess_box["failed"] = int(ev.get("failed", _sess_box["failed"]))
+                    _sess_box["plan_index"] = int(ev.get("plan_index", _sess_box["plan_index"]))
+                    _usb_import_set_state(
+                        files_failed=_sess_box["failed"],
+                        last_error=str(ev.get("last_error") or "")[:240],
+                        pending_errors=pending_errors,
+                        pending_errors_count=int(ev.get("pending_errors_count", _sess_box["pending_error_count"])),
+                        plan_index=_sess_box["plan_index"],
+                    )
+                elif ev_type == "retry_start":
+                    _rcnt = int(ev.get("count", 0))
+                    _usb_import_set_state(
+                        message="Đang thử lại các file lỗi sau khi copy xong lượt đầu.",
+                        last_error="Đang thử lại %d file lỗi." % _rcnt,
+                    )
+
+            _usb_sess_done = _usb_sess_bridge.run_usb_import_session_rust(
+                _sess_cfg, _usb_import_cancel, _on_usb_session_event
+            )
+            if isinstance(_usb_sess_done, dict):
+                done = int(_usb_sess_done.get("done", _sess_box["done"]))
+                skipped = int(_usb_sess_done.get("skipped", _sess_box["skipped"]))
+                failed = int(_usb_sess_done.get("failed", _sess_box["failed"]))
+                bytes_done = int(_usb_sess_done.get("bytes_done", _sess_box["bytes_done"]))
+                bytes_processed = int(_usb_sess_done.get("bytes_processed", _sess_box["bytes_processed"]))
+                conflict_count = int(_usb_sess_done.get("conflict_count", _sess_box["conflict_count"]))
+                pending_error_count = _sess_box["pending_error_count"]
+                totals["done"] = done
+                totals["skipped"] = skipped
+                totals["failed"] = failed
+                totals["bytes_done"] = bytes_done
+                totals["bytes_processed"] = bytes_processed
+                totals.setdefault("changed_dirs", set()).update(_usb_sess_done.get("changed_dirs") or [])
+                if _usb_sess_done.get("cancelled") or _usb_import_cancel.is_set():
+                    _usb_import_set_state(plan_index=int(_usb_sess_done.get("plan_index", _sess_box["plan_index"])))
+                    raise InterruptedError("USB import cancelled")
+
+        if _usb_sess_done is None:
+            if totals["verify_checksum"]:
+                manifest_handle = open(os.path.join(dest_base, ".usb_import_manifest.jsonl"), "a", encoding="utf-8", buffering=1024 * 1024)
+            conflict_handle = open(conflict_file, "a", encoding="utf-8", buffering=1024 * 1024)
         last_conflict_emit = time.monotonic()
-        for plan_idx, src, dst, rel, src_size in _usb_import_iter_plan(plan_file, src_root, dest_base, start_index):
+        for plan_idx, src, dst, rel, src_size in ([] if _usb_sess_done is not None else _usb_import_iter_plan(plan_file, src_root, dest_base, start_index)):
             if _usb_import_cancel.is_set():
                 _usb_import_set_state(status="cancelled", message="Đã huỷ copy USB.", finished_at=int(time.time()))
                 return
@@ -11572,9 +12162,6 @@ def _usb_import_copy_tree(candidate, settings):
                 _usb_import_state["seen_devices"] = seen[-50:]
         _usb_import_mark_stopped()
         _usb_import_save_state()
-        # Mở khoá thumbnail generator sau khi copy USB xong
-        _set_thumbnail_auto_block("usb_import", False)
-        log.info("[USBImport] Đã mở khoá thumbnail generator sau khi copy USB.")
 
 
 def _usb_import_path_under(path, root):
@@ -11613,7 +12200,6 @@ def _usb_import_resolve_conflicts_worker(action, selected_keys):
         "verify_checksum": False,
     }
     try:
-        _set_thumbnail_auto_block("usb_import", True)
         _usb_import_set_state(status="copying", message="Đang xử lý file trùng tên.", last_error="")
         for item in conflicts:
             key = item.get("rel") or item.get("dest") or item.get("source")
@@ -11689,7 +12275,6 @@ def _usb_import_resolve_conflicts_worker(action, selected_keys):
     finally:
         _index_mutated_directories(totals.get("changed_dirs"))
         _usb_import_mark_stopped()
-        _set_thumbnail_auto_block("usb_import", False)
         _usb_import_save_state()
 
 
@@ -12949,20 +13534,9 @@ def api_social_download():
 
         job_id, err = _social_create_job(url, folder)
         if err:
-            if 'Max concurrent' in err:
-                # SPEC_LIVESTREAM_LIMITS §3.3: 429 co cau truc (client cu van doc error).
-                try:
-                    _soc_cap = _social_effective_max_concurrent()
-                except Exception:
-                    _soc_cap = 2
-                try:
-                    _soc_active = sum(1 for _j in _social_download_jobs.values()
-                                      if _j.get("status") in ("queued", "downloading"))
-                except Exception:
-                    _soc_active = _soc_cap
-                return jsonify({'error': err, 'reason': 'max_concurrent',
-                                'code': 'MAX_DOWNLOADS', 'cap': _soc_cap,
-                                'active': _soc_active, 'retry_after_s': 60}), 429
+            if err == "nas_busy":
+                return jsonify({"error": "NAS đang bận, hãy thử tải lại khi còn tài nguyên.",
+                                "code": "NAS_BUSY", "reason": "nas_busy", "retry_after_s": 60}), 429
             return jsonify({'error': err}), 400
 
         safe_folder = _social_get_job(job_id)['folder']
@@ -13202,21 +13776,23 @@ def api_zip():
 def api_approve_ip():
     try:
         data = request.get_json(force=True) or {}
-        ip = str(data.get("ip", "") or "").strip()
+        ip = _normalized_ip(data.get("ip"))
         approved = data.get("approved", True)
-        if not ip or not _validate_ip(ip):
+        if not _can_remember_ip(ip) or not _validate_ip(ip):
             return jsonify({"error": "IP không hợp lệ"}), 400
+        if approved:
+            try:
+                _set_app_firewall_source(ip)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                log.warning("[Firewall] Cannot approve %s: %s", ip, e)
+                return jsonify({"error": "Firewall unavailable"}), 503
         if ip:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
             cur = conn.cursor()
             if approved:
                 _remember_authorized_ip(ip)
                 cur.execute('INSERT OR REPLACE INTO authorized_ips VALUES (?, ?)', (ip, datetime.datetime.now()))
                 cur.execute('DELETE FROM auth_attempts WHERE ip=?', (ip,))
-                try:
-                    subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'DROP'], stderr=subprocess.DEVNULL)
-                except Exception:
-                    pass
                 cur.execute('DELETE FROM banned_ips WHERE ip=?', (ip,))
                 if ip not in _lan_whitelist:
                     _lan_whitelist.add(ip)
@@ -13244,7 +13820,7 @@ def api_approve_ip():
 @requires_auth
 def api_weekly_report():
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
         cur.execute("SELECT COUNT(*) FROM banned_ips WHERE banned_at >= date('now', '-7 days')")
         row = cur.fetchone()
@@ -13335,9 +13911,20 @@ def api_cron_status():
 def api_temperature_history():
     """L?y lich su nhi?t để (120 diem gần nh?t tuong duong khoang 2 tieng)."""
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
-        cur.execute("SELECT strftime('%H:%M', timestamp), cpu_temp, hdd_temp FROM system_temperature_history ORDER BY id DESC LIMIT 120")
+        cur.execute("""
+            SELECT strftime('%H:%M', timestamp), cpu_temp, hdd_temp FROM (
+                SELECT timestamp, cpu_temp, hdd_temp FROM system_metrics_history
+                WHERE (cpu_temp > 0 OR hdd_temp > 0) AND timestamp > datetime('now', '-30 days')
+                UNION ALL
+                SELECT timestamp, cpu_temp, hdd_temp FROM system_temperature_history
+                WHERE timestamp > datetime('now', '-30 days')
+                  AND timestamp < COALESCE((SELECT MIN(timestamp) FROM system_metrics_history),
+                                           datetime('now', '+1 day'))
+                ORDER BY timestamp DESC LIMIT 120
+            )
+        """)
         rows = cur.fetchall()
         conn.close()
         
@@ -13367,7 +13954,7 @@ def api_cron_trash_clean():
 def api_system_logs():
     """Tr? v? danh sách nhat ky h? thỏng (AccessLog, DuplicateScan...) tu NAS."""
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         try:
             cur = conn.cursor()
             cur.execute("SELECT id, type, module, message, timestamp FROM system_logs ORDER BY id DESC LIMIT 50")
@@ -13383,7 +13970,7 @@ def api_system_logs():
 def api_system_logs_clear():
     """Xoa toan bo nhat ky he thong tren NAS."""
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
         try:
             cur = conn.cursor()
             cur.execute("DELETE FROM system_logs")
@@ -13499,44 +14086,31 @@ def api_ai_status():
 
 
 def _resolve_webdav_request_path(webdav_path):
-    """Map WebDAV URL path → filesystem path.
-
-    FIX-SMB-PLAYBACK: Thử cả WebDAV root lẫn SMB share root.
-    Vì sao: WebDAV root = /srv/.../New folder, SMB share = /srv/...
-    File upload qua SMB sẽ ở /srv/.../<path> nhưng get_webdav_root() trỏ vào
-    /srv/.../New folder/<path> → /api/media 404 → video "không phát".
-    Fallback: nếu WebDAV root không có file, thử resolve dưới các SMB share roots.
-    """
+    """Resolve paths only inside the configured WebDAV media root."""
     if not webdav_path:
         return None
     decoded = urllib.parse.unquote(webdav_path)
-    if decoded.startswith("/webdav"):
-        decoded = decoded[len("/webdav"):]
-    decoded = decoded.lstrip("/")
-
-    def _safe(base_dir, rel):
-        if not base_dir:
-            return None
-        real = os.path.realpath(os.path.join(base_dir, rel))
-        if real != base_dir and not real.startswith(base_dir + os.sep):
-            return None
-        return real
-
-    # 1. Thử WebDAV root trước
-    real_path = _safe(os.path.realpath(get_webdav_root()), decoded)
-    if real_path and os.path.isfile(real_path):
-        return real_path
-
-    # 2. FIX-SMB-PLAYBACK: fallback sang SMB share roots
-    smb_roots = ["/srv/dev-disk-by-label-data", "/sharedfolders/Data", "/var/www/webdav/public"]
-    for root in smb_roots:
-        if not os.path.isdir(root):
-            continue
-        cand = _safe(os.path.realpath(root), decoded)
-        if cand and os.path.isfile(cand):
-            return cand
-
-    return real_path  # trả về None hoặc path WebDAV gốc (để caller trả 404)
+    if decoded == "/webdav":
+        decoded = ""
+    elif decoded.startswith("/webdav/"):
+        decoded = decoded[len("/webdav/"):]
+    relative = decoded.lstrip("/")
+    protected = {".naswebdav", ".nas_meta", ".thumbs", ".thumbnails",
+                 "swapfile", "cookies.txt", "cookies.runtime.txt"}
+    components = relative.lower().split("/")
+    if (set(components) & protected or ".." in components
+            or chr(0) in relative or chr(92) in relative):
+        return None
+    public = get_webdav_root()
+    if not public:
+        return None
+    root = os.path.realpath(public)
+    real = os.path.realpath(os.path.join(root, relative))
+    if real != root and not real.startswith(root + os.sep):
+        return None
+    if set(os.path.relpath(real, root).lower().split(os.sep)) & protected:
+        return None
+    return real
 
 
 def _media_cache_headers(real_path, file_size, mime_type):
@@ -13587,6 +14161,22 @@ def _iter_file_range(real_path, start, end, chunk_size=128 * 1024):
         f.close()
 
 
+def _nginx_accel_file(path, prefix):
+    root = os.environ.get("NAS_NGINX_MEDIA_ROOT")
+    if (not root or request.remote_addr != "127.0.0.1"
+            or request.headers.get("X-Nas-Accel") != "1"):
+        return None
+    root = os.path.realpath(root)
+    real = os.path.realpath(path)
+    if not real.startswith(root + os.sep):
+        return None
+    relative = os.path.relpath(real, root)
+    response = Response(status=200)
+    response.headers.pop("Content-Type", None)
+    response.headers["X-Accel-Redirect"] = prefix + urllib.parse.quote(relative, safe="/")
+    return response
+
+
 @app.route("/api/media", methods=["GET", "HEAD"])
 @requires_auth
 def api_media_fast():
@@ -13594,6 +14184,9 @@ def api_media_fast():
     real_path = _resolve_webdav_request_path(request.args.get("path", ""))
     if not real_path or not os.path.exists(real_path) or not os.path.isfile(real_path):
         return jsonify({"error": "Tệp không tồn tại"}), 404
+    offload = _nginx_accel_file(real_path, "/__nas_media/")
+    if offload is not None:
+        return offload
     try:
         file_size = os.path.getsize(real_path)
     except Exception:
@@ -13650,7 +14243,7 @@ def api_media_fast():
 
 
 _SCREEN_RECORD_ROOT = os.path.join(WEBDAV_FILE_ROOT, "ScreenRecord")
-_SCREEN_RECORD_MAX_SESSIONS = 3
+_screen_record_admission_lock = threading.Lock()
 _SCREEN_RECORD_SEGMENT_MAX_BYTES = 64 * 1024 * 1024
 _screen_record_locks = {}
 _screen_record_global_lock = threading.Lock()
@@ -13733,18 +14326,20 @@ def _active_screen_record_count():
 def api_screen_record_start():
     try:
         body = request.get_json(silent=True) or {}
-        if _active_screen_record_count() >= _SCREEN_RECORD_MAX_SESSIONS:
-            return jsonify({"ok": False, "error": "NAS đang nhận tối đa phiên quay màn hình."}), 429
-        sid = _safe_screen_session_id(body.get("session_id") or ("screen_%s" % datetime.datetime.now().strftime("%Y%m%d_%H%M%S")))
+        sid = _safe_screen_session_id(body.get("session_id") or ("screen_" + uuid.uuid4().hex))
         session_dir = _screen_record_session_dir(sid)
         if not session_dir:
             return jsonify({"ok": False, "error": "Session không hợp lệ"}), 400
-        with _screen_record_lock(sid):
-            segments_dir = os.path.join(session_dir, "segments")
-            os.makedirs(segments_dir, exist_ok=True)
+        with _screen_record_admission_lock, _screen_record_lock(sid):
             manifest = _read_screen_manifest(session_dir)
             if manifest.get("status") in ("recording", "finishing"):
                 return jsonify({"ok": True, "session_id": sid, "resumed": True, "manifest": manifest})
+            active = _active_screen_record_count()
+            if not _nas_has_resource_headroom(8 * active, 2 * active):
+                return jsonify({"ok": False, "error": "NAS chưa đủ tài nguyên để bắt đầu ghi màn hình.",
+                                "code": "NAS_BUSY", "retry_after_s": 15}), 429
+            segments_dir = os.path.join(session_dir, "segments")
+            os.makedirs(segments_dir, exist_ok=True)
             manifest = {
                 "session_id": sid,
                 "status": "recording",
@@ -13761,10 +14356,6 @@ def api_screen_record_start():
                 "final_mp4": None,
             }
             _write_screen_manifest(session_dir, manifest)
-        # R6: block thumbnail co TTL (2h) thay vi vo han. Phien quay gui segment
-        # moi vai giay -> heartbeat refresh TTL o endpoint segment. Neu app chet
-        # / service loi khong finish/cancel, block tu het han thay vi ket vo han.
-        _set_thumbnail_auto_block("screen_record", True, ttl_seconds=7200)
         return jsonify({"ok": True, "session_id": sid, "path": "ScreenRecord/%s" % sid})
     except Exception as e:
         log.warning("[ScreenRecord] start lỗi: %s", e)
@@ -13832,7 +14423,6 @@ def api_screen_record_segment():
         manifest["status"] = "recording"
         _write_screen_manifest(session_dir, manifest)
         # R6: heartbeat — phien van quay thi refresh TTL block thumbnail.
-        _set_thumbnail_auto_block("screen_record", True, ttl_seconds=7200)
     return jsonify({"ok": True, "session_id": sid, "index": idx, "bytes": written})
 
 
@@ -13881,13 +14471,6 @@ def _screen_record_remux_worker(session_dir, sid, final_ts):
     except Exception as e:
         log.warning("[ScreenRecord] remux lỗi: %s", e)
     finally:
-        # Bắt buộc gỡ block thumbnail tại đây để đảm bảo tài nguyên được giải phóng hoàn toàn
-        try:
-            _set_thumbnail_auto_block("screen_record", False)
-        except Exception as e:
-            log.warning("[ScreenRecord] Lỗi unblock thumbnail: %s", e)
-
-
         _screen_record_drop_lock(sid)
 
 
@@ -13936,10 +14519,6 @@ def _screen_record_finish_worker(session_dir, sid, total):
             manifest["error"] = str(e)[:160]
             manifest["finished_at"] = int(time.time())
             _write_screen_manifest(session_dir, manifest)
-        try:
-            _set_thumbnail_auto_block("screen_record", False)
-        except Exception:
-            pass
         _screen_record_drop_lock(sid)
 
 
@@ -14039,7 +14618,6 @@ def api_screen_record_cancel():
             except Exception as e:
                 log.warning("[ScreenRecord] Không thể xóa thư mục segments khi hủy phiên: %s", e)
 
-    _set_thumbnail_auto_block("screen_record", False)
     _screen_record_drop_lock(sid)
     return jsonify({"ok": True, "session_id": sid})
 
@@ -14051,12 +14629,7 @@ def api_screen_record_cancel():
 
 _transcode_sessions = {}  # session_id -> { "file_path": ..., "duration": ..., "process": Popen, "lock": Lock }
 _transcode_sessions_lock = threading.Lock()
-_transcode_sessions_ip = {}  # CC-005 P1: dem session theo IP de cap per-client
-_transcode_sessions_ip_lock = threading.Lock()
 _TRANSCODE_SESSION_TTL_SEC = 2 * 3600
-# HW-BUDGET (rk3328 4xA53/1GB): mỗi session giữ 1 ffmpeg HLS — cap 2.
-_TRANSCODE_SESSION_MAX = 2
-_TRANSCODE_SESSION_PER_IP = 1
 try:
     _TRANSCODE_SALT = open("/etc/nas/transcode_salt", "rb").read(16).hex()
 except Exception:
@@ -14064,7 +14637,7 @@ except Exception:
     _TRANSCODE_SALT = _uuid_salt.uuid4().hex
 
 
-def _cleanup_transcode_sessions(force_limit=False):
+def _cleanup_transcode_sessions():
     now = time.time()
     stale = []
     procs_to_kill = []
@@ -14076,12 +14649,6 @@ def _cleanup_transcode_sessions(force_limit=False):
                 stale.append(sid)
             elif proc is not None and proc.poll() is not None:
                 session["process"] = None
-        if force_limit and len(_transcode_sessions) - len(stale) > _TRANSCODE_SESSION_MAX:
-            ordered = sorted(
-                _transcode_sessions.items(),
-                key=lambda item: float(item[1].get("last_access", item[1].get("created_at", 0)) or 0)
-            )
-            stale.extend([sid for sid, _session in ordered[:max(0, len(_transcode_sessions) - _TRANSCODE_SESSION_MAX)]])
         for sid in set(stale):
             session = _transcode_sessions.pop(sid, None)
             if not session:
@@ -14135,7 +14702,7 @@ def _get_video_duration(file_path):
 def api_stream_transcode():
     """Khoi tao session JIT HLS"""
     import hashlib
-    _cleanup_transcode_sessions(force_limit=True)
+    _cleanup_transcode_sessions()
     relative_path = request.args.get("path", "")
     if not relative_path:
         return jsonify({"error": "Thiếu tham số 'path'"}), 400
@@ -14145,28 +14712,12 @@ def api_stream_transcode():
         return jsonify({"error": "Không tìm thấy tệp"}), 404
 
     # CC-005 P1: session_id = md5(salt + path + mtime + size) — het predict;
-    # cap 2 global + 1/IP (ffmpeg HLS tren rk3328 1GB).
     try:
         _stx = os.stat(file_path)
         _sid_src = "%s|%s|%d|%d" % (_TRANSCODE_SALT, file_path, _stx.st_size, int(_stx.st_mtime))
     except Exception:
         _sid_src = "%s|%s" % (_TRANSCODE_SALT, file_path)
     session_id = hashlib.md5(_sid_src.encode()).hexdigest()[:12]
-    _cip = _request_client_ip()
-    with _transcode_sessions_lock:
-        if session_id not in _transcode_sessions and len(_transcode_sessions) >= _TRANSCODE_SESSION_MAX:
-            return jsonify({"error": "NAS dang transcode toi da, thu lai sau",
-                            "reason": "MAX_TRANSCODE", "cap": _TRANSCODE_SESSION_MAX,
-                            "retry_after_s": 30}), 429
-    if _cip:
-        with _transcode_sessions_ip_lock:
-            _now_ip = time.time()
-            _lst = [t for t in _transcode_sessions_ip.get(_cip, []) if _now_ip - t < 7200]
-            if session_id not in _transcode_sessions and len(_lst) >= _TRANSCODE_SESSION_PER_IP:
-                return jsonify({"error": "Moi IP 1 session transcode/lan",
-                                "reason": "MAX_TRANSCODE_IP", "retry_after_s": 30}), 429
-            _lst.append(_now_ip)
-            _transcode_sessions_ip[_cip] = _lst[-4:]
     hls_dir = os.path.join(WEBDAV_FILE_ROOT, ".nas_meta", "nas_transcode", session_id)
 
     # Tu dong don dep rac HLS cu (>2h)
@@ -14193,6 +14744,11 @@ def api_stream_transcode():
             session["last_access"] = time.time()
             session.setdefault("lock", threading.Lock())
         else:
+            active = sum(1 for current in _transcode_sessions.values()
+                         if current.get("process") is not None and current["process"].poll() is None)
+            if not _nas_has_resource_headroom(40 * active, 6 * active):
+                return jsonify({"error": "NAS chưa đủ tài nguyên để chuyển mã video.",
+                                "code": "NAS_BUSY", "reason": "nas_busy", "retry_after_s": 30}), 429
             _transcode_sessions[session_id] = {
                 "file_path": file_path,
                 "duration": duration,
@@ -14303,7 +14859,15 @@ def api_stream_hls_file(session_id, filename):
                 os.path.join(hls_dir, "dummy.m3u8")
             ]
             log.info("[JIT HLS] %s | Bat dau transcode tu giay %ds...", filename, start_time)
-            session["process"] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with _transcode_sessions_lock:
+                if _transcode_sessions.get(session_id) is not session:
+                    return "", 404
+                active = sum(1 for current in _transcode_sessions.values()
+                             if current.get("process") is not None and current["process"].poll() is None)
+                if not _nas_has_resource_headroom(40 * active, 6 * active):
+                    return jsonify({"error": "NAS chưa đủ tài nguyên để chuyển mã video.",
+                                    "code": "NAS_BUSY", "retry_after_s": 30}), 429
+                session["process"] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
             next_seg = os.path.join(hls_dir, "seg%05d.ts" % (seg_idx + 1))
             wait_count = 0
@@ -14354,46 +14918,69 @@ def api_organize_legacy_videos():
     _org_scanned = [0]
     _org_truncated = [False]
     
-    # Quet tất c? thư mục trong WEBDAV_FILE_ROOT
-    for root, dirs, files in os.walk(WEBDAV_FILE_ROOT):
-        dirs[:] = [d for d in dirs if not d.startswith('.') and d != '#recycle']
-        if time.time() > _ORG_DEADLINE or _org_scanned[0] > _ORG_MAX_FILES:
+    def candidates():
+        root_real = os.path.realpath(WEBDAV_FILE_ROOT)
+        read_plan = getattr(globals().get("rust_bridge"), "query_legacy_videos_rust", None)
+        plan = read_plan(INDEX_DB_PATH, root_real, _ORG_MAX_FILES) if read_plan else None
+        if plan and plan.get("catalogue_revision") is not None:
+            conn = None
+            try:
+                conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+                _, revision = _duplicate_catalogue_state(conn, root_real, require_fresh=True)
+            except (DuplicateCataloguePending, sqlite3.Error):
+                revision = None
+            finally:
+                if conn is not None:
+                    conn.close()
+            if revision == plan["catalogue_revision"]:
+                _org_scanned[0] = plan["scanned"]
+                _org_truncated[0] = bool(plan["truncated"])
+                for rel in plan["paths"]:
+                    if (not rel or os.path.isabs(rel) or "\\" in rel or
+                            any(part in ("", ".", "..") for part in rel.split("/"))):
+                        continue
+                    path = os.path.join(root_real, rel)
+                    real = os.path.realpath(path)
+                    if real.startswith(root_real + os.sep) and real == path and os.path.isfile(path):
+                        yield path
+                return
+
+        for root, dirs, files in os.walk(WEBDAV_FILE_ROOT):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "#recycle"]
+            if os.path.abspath(root).startswith(os.path.abspath(other_video_dir)):
+                continue
+            for name in files:
+                if _org_scanned[0] >= _ORG_MAX_FILES or time.time() > _ORG_DEADLINE:
+                    _org_truncated[0] = True
+                    return
+                _org_scanned[0] += 1
+                if os.path.splitext(name)[1].lower() in target_exts:
+                    yield os.path.join(root, name)
+
+    for old_path in candidates():
+        if time.time() > _ORG_DEADLINE or len(errors) > 100:
             _org_truncated[0] = True
             break
-        # B? qua thư mục Other Video de không di chuy?n vong lap
-        if os.path.abspath(root).startswith(os.path.abspath(other_video_dir)):
+        file = os.path.basename(old_path)
+        ext = os.path.splitext(file)[1].lower()
+        if ext not in target_exts:
             continue
-            
-        for file in files:
-            _org_scanned[0] += 1
-            if _org_scanned[0] > _ORG_MAX_FILES or time.time() > _ORG_DEADLINE:
-                _org_truncated[0] = True
-                break
-            if len(errors) > 100:
-                break
-            ext = os.path.splitext(file)[1].lower()
-            if ext in target_exts:
-                old_path = os.path.join(root, file)
-                
-                # T?o thư mục Other Video/<ext>
-                ext_name = ext.lstrip(".")
-                target_dir = os.path.join(other_video_dir, ext_name)
-                os.makedirs(target_dir, exist_ok=True)
-                
-                # Trảnh trung ten file
-                new_path = os.path.join(target_dir, file)
-                if os.path.exists(new_path):
-                    base, ex = os.path.splitext(file)
-                    new_path = os.path.join(target_dir, "%s_%d%s" % (base, int(time.time()), ex))
-                    
-                try:
-                    shutil.move(old_path, new_path)
-                    changed_dirs.update((os.path.dirname(old_path), os.path.dirname(new_path)))
-                    moved_count += 1
-                    log.info("[Organize] Moved: %s -> %s", file, target_dir)
-                except Exception as e:
-                    errors.append(str(e))
-                    
+        target_dir = os.path.join(other_video_dir, ext.lstrip("."))
+        os.makedirs(target_dir, exist_ok=True)
+        new_path = os.path.join(target_dir, file)
+        if os.path.lexists(new_path):
+            base, suffix = os.path.splitext(file)
+            new_path = os.path.join(target_dir, "%s_%d%s" % (base, int(time.time()), suffix))
+            if os.path.lexists(new_path):
+                new_path = os.path.join(target_dir, "%s_%s%s" % (base, uuid.uuid4().hex, suffix))
+        try:
+            shutil.move(old_path, new_path)
+            changed_dirs.update((os.path.dirname(old_path), os.path.dirname(new_path)))
+            moved_count += 1
+            log.info("[Organize] Moved: %s -> %s", file, target_dir)
+        except Exception as err:
+            errors.append(str(err))
+
     # Fix quyen truy cap cho thư mục WebDAV vi script nay chay duoi quyen root
     # OpenMediaVault yeu cau ACL can ban (getfacl) va SGID (2775) de WebDAV nhin thay được
     if moved_count > 0:
@@ -16007,6 +16594,7 @@ def api_disk_scan_duplicates_status():
     with _DUP_SCAN_LOCK:
         snap = _snapshot_dup_scan_state_locked()
     snap["schedule"] = _load_dup_schedule()
+    snap["poll_after_ms"] = 1000 if snap.get("status") == "cancelling" else 3000
     with _DUP_AUTO_CLEAN_LOCK:
         if snap.get("job_id") == _DUP_AUTO_CLEAN_STATE.get("job_id"):
             snap["cleanup"] = dict(_DUP_AUTO_CLEAN_STATE)
@@ -16873,6 +17461,8 @@ THUMB_UNSUPPORTED_EXTS = {".heic", ".heif"}
 
 _thumb_stats = {"generated": 0, "total_media": 0, "running": False, "last_file": "", "errors": 0, "paused": False, "block_reasons": []}
 _thumb_stats_lock = threading.Lock()
+_thumb_request_lock = threading.Lock()
+_thumb_requests = set()
 _thumb_paused = threading.Event()  # Set = dang chay, Clear = t?m dùng
 _thumb_paused.set()  # Mac dinh: CHAY
 _thumb_gate_lock = threading.Lock()
@@ -16899,21 +17489,19 @@ def _apply_thumbnail_gate_locked():
         _thumb_auto_block_reasons.discard(reason)
         _thumb_block_timestamps.pop(reason, None)
         log.warning("[Thumbnail] Auto-cleared stale activity gate: %s", reason)
-    should_pause = _thumb_manual_paused or bool(_thumb_auto_block_reasons)
+    should_pause = _thumb_manual_paused
     if should_pause:
         _thumb_paused.clear()
     else:
         _thumb_paused.set()
     with _thumb_stats_lock:
         _thumb_stats["paused"] = should_pause
-        _thumb_stats["block_reasons"] = sorted(_thumb_auto_block_reasons)
+        _thumb_stats["block_reasons"] = []
         if should_pause:
             _thumb_stats["running"] = False
-            if _thumb_auto_block_reasons:
-                _thumb_stats["last_file"] = "Tạm dừng: " + ", ".join(sorted(_thumb_auto_block_reasons))
 
 def _set_thumbnail_auto_block(reason, active, ttl_seconds=None):
-    """Chan thumbnail khi livestream/ytdlp/sync dang chay; bo chan khi da xong.
+    """Record NAS-side activity for diagnostics.
     ttl_seconds: if set, block auto-expires after this many seconds.
     Internal callers (livestream, USB, screen record) pass ttl=None (no expiry).
     External callers (/api/thumb/activity) pass ttl_seconds=600 (10 min) so that
@@ -16975,6 +17563,38 @@ def _delete_thumb_for_file(physical_path):
     return False
 
 
+def _apply_orphan_hash_sweep(conn, plan):
+    deleted_hashes = 0
+    deleted_thumbs = 0
+    groups = (
+        (plan["hashes"], "DELETE FROM file_hashes WHERE path=? AND scanned_at=?", 0),
+        (plan["verified"], "DELETE FROM verified_file_hashes WHERE file_id=? AND path=? AND version=?", 1),
+    )
+    for rows, sql, path_index in groups:
+        for offset in range(0, len(rows), 32):
+            if not _background_heavy_work_allowed():
+                return deleted_hashes, deleted_thumbs
+            candidates = []
+            for row in rows[offset:offset + 32]:
+                real = _resolve_webdav_request_path(row[path_index])
+                if not real or not os.path.isfile(real):
+                    candidates.append((row, real))
+            deleted_paths = []
+            try:
+                for row, real in candidates:
+                    if conn.execute(sql, row).rowcount > 0:
+                        deleted_paths.append(real)
+                conn.commit()
+            except sqlite3.Error:
+                conn.rollback()
+                raise
+            deleted_hashes += len(deleted_paths)
+            for real in deleted_paths:
+                if real and not os.path.isfile(real) and _delete_thumb_for_file(real):
+                    deleted_thumbs += 1
+    return deleted_hashes, deleted_thumbs
+
+
 def _prune_orphaned_hashes_and_thumbs():
     """Don cac dong mo coi trong file_hashes/verified_file_hashes va file .thumbs mo coi khi file goc da bi xoa."""
     pruned_hashes = 0
@@ -16985,48 +17605,83 @@ def _prune_orphaned_hashes_and_thumbs():
     base_real = os.path.realpath(base)
     conn = _hash_db()
     try:
-        # 1. Don orphan trong file_hashes (theo trang 500 dong, khong ngam RAM)
-        orphan_fh = []
-        cursor = conn.execute("SELECT path FROM file_hashes")
-        while True:
-            rows = cursor.fetchmany(500)
-            if not rows:
-                break
-            for (p,) in rows:
-                real = _resolve_webdav_request_path(p)
-                if not real or not os.path.isfile(real):
-                    orphan_fh.append((p, real))
-        if orphan_fh:
-            conn.executemany("DELETE FROM file_hashes WHERE path = ?", [(p,) for p, _ in orphan_fh])
-            pruned_hashes += len(orphan_fh)
-            for _p, real in orphan_fh:
-                if real and _delete_thumb_for_file(real):
-                    pruned_thumbs += 1
-
-        # 2. Don orphan trong verified_file_hashes
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='verified_file_hashes'").fetchone():
-            orphan_vh = []
-            cursor2 = conn.execute("SELECT file_id, path FROM verified_file_hashes WHERE path != ''")
+        plan_hashes = getattr(globals().get("rust_bridge"), "plan_orphan_hash_sweep_rust", None)
+        plan = None
+        if plan_hashes is not None and _background_heavy_work_allowed():
+            plan = plan_hashes(INDEX_DB_PATH, os.path.realpath(get_webdav_root()), (
+                "/srv/dev-disk-by-label-data", "/sharedfolders/Data", "/var/www/webdav/public"))
+        if plan is not None:
+            pruned_hashes, pruned_thumbs = _apply_orphan_hash_sweep(conn, plan)
+        else:
+            # 1. Don orphan trong file_hashes (theo trang 500 dong, khong ngam RAM)
+            orphan_fh = []
+            cursor = conn.execute("SELECT path FROM file_hashes")
             while True:
-                rows = cursor2.fetchmany(500)
+                rows = cursor.fetchmany(500)
                 if not rows:
                     break
-                for fid, p in rows:
+                for (p,) in rows:
                     real = _resolve_webdav_request_path(p)
                     if not real or not os.path.isfile(real):
-                        orphan_vh.append((fid, real))
-            if orphan_vh:
-                conn.executemany("DELETE FROM verified_file_hashes WHERE file_id = ?", [(fid,) for fid, _ in orphan_vh])
-                pruned_hashes += len(orphan_vh)
-                for _fid, real in orphan_vh:
+                        orphan_fh.append((p, real))
+            if orphan_fh:
+                conn.executemany("DELETE FROM file_hashes WHERE path = ?", [(p,) for p, _ in orphan_fh])
+                pruned_hashes += len(orphan_fh)
+                for _p, real in orphan_fh:
                     if real and _delete_thumb_for_file(real):
                         pruned_thumbs += 1
 
-        if pruned_hashes > 0:
-            conn.commit()
+            # 2. Don orphan trong verified_file_hashes
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='verified_file_hashes'").fetchone():
+                orphan_vh = []
+                cursor2 = conn.execute("SELECT file_id, path FROM verified_file_hashes WHERE path != ''")
+                while True:
+                    rows = cursor2.fetchmany(500)
+                    if not rows:
+                        break
+                    for fid, p in rows:
+                        real = _resolve_webdav_request_path(p)
+                        if not real or not os.path.isfile(real):
+                            orphan_vh.append((fid, real))
+                if orphan_vh:
+                    conn.executemany("DELETE FROM verified_file_hashes WHERE file_id = ?", [(fid,) for fid, _ in orphan_vh])
+                    pruned_hashes += len(orphan_vh)
+                    for _fid, real in orphan_vh:
+                        if real and _delete_thumb_for_file(real):
+                            pruned_thumbs += 1
+
+            if pruned_hashes > 0:
+                conn.commit()
 
         # 3. Don file .thumbs/*.jpg mo coi (chi chay khi file_index da ready=1 de dam bao an toan tuyet doi)
         thumb_dir = os.path.join(base_real, THUMB_DIR_NAME)
+        plan_sweep = getattr(globals().get("rust_bridge"), "plan_orphan_thumbnail_sweep_rust", None)
+        if (plan_sweep is not None and THUMB_DIR_NAME == ".thumbs" and os.path.isdir(thumb_dir)
+                and not os.path.islink(thumb_dir) and _background_heavy_work_allowed()):
+            plan = plan_sweep(INDEX_DB_PATH, base_real)
+            if plan is not None:
+                cutoff = time.time() - 3600.0
+                for offset in range(0, len(plan["names"]), 32):
+                    if not _background_heavy_work_allowed():
+                        break
+                    try:
+                        _, revision = _duplicate_catalogue_state(conn, base_real)
+                    except DuplicateCataloguePending:
+                        break
+                    if revision != plan.get("catalogue_revision"):
+                        break
+                    for name in plan["names"][offset:offset + 32]:
+                        if not isinstance(name, str) or not _re_module.fullmatch(r"[0-9a-f]{32}\.jpg", name):
+                            continue
+                        path = os.path.join(thumb_dir, name)
+                        try:
+                            attrs = os.lstat(path)
+                            if stat.S_ISREG(attrs.st_mode) and attrs.st_mtime < cutoff:
+                                os.unlink(path)
+                                pruned_thumbs += 1
+                        except OSError:
+                            continue
+                return pruned_hashes, pruned_thumbs
         if os.path.isdir(thumb_dir) and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_state'").fetchone():
             st_row = conn.execute("SELECT ready FROM index_state WHERE id=1").fetchone()
             if st_row and int(st_row[0] or 0) == 1:
@@ -17292,23 +17947,30 @@ def _generate_video_thumb(src_path, dst_path):
         os.makedirs(os.path.dirname(dst_path), exist_ok=True)
 
         with _ffmpeg_semaphore:
-            # Buoc 1 + 1.5 fast path: Rust MP4 atom parser (<0.1ms, loai bo ca 2 lan fork ffprobe)
             duration = 0.0
             codec = "unknown"
             _rust_probed = False
-            if src_path and str(src_path).lower().endswith((".mp4", ".m4v", ".mov")):
-                _mp4_bridge = globals().get("rust_bridge")
-                if _mp4_bridge and hasattr(_mp4_bridge, "parse_mp4_header"):
+            if src_path and str(src_path).lower().endswith((".mp4", ".m4v", ".mov", ".mkv", ".webm", ".flv", ".ts", ".mts", ".m2ts")):
+                bridge = globals().get("rust_bridge")
+                read_header = getattr(bridge, "parse_media_header", None)
+                if read_header is not None:
                     try:
-                        _mp4_info = _mp4_bridge.parse_mp4_header(src_path)
-                        if _mp4_info and _mp4_info.get("valid") and _mp4_info.get("video_codec"):
-                            duration = float(_mp4_info.get("duration_secs", 0) or 0)
-                            codec = str(_mp4_info.get("video_codec"))
-                            _rust_probed = True
+                        header = read_header(src_path)
+                        if header and header.get("valid"):
+                            video_codec = header.get("video_codec")
+                            if video_codec:
+                                duration = float(header.get("duration_secs") or 0)
+                                codec = str(video_codec)
+                                _rust_probed = True
+                            elif (header.get("container") in ("mp4", "m4v", "mov") and
+                                  header.get("has_moov") and header.get("audio_codec")):
+                                log.warning("[ThumbVideo] Audio-only container: %s", os.path.basename(src_path))
+                                _thumb_neg_mark(src_path)
+                                return False
                     except Exception:
                         pass
 
-            # Fallback ffprobe cho non-MP4 hoac file loi header
+            # Let ffprobe handle incomplete headers and formats the Rust library cannot identify.
             if not _rust_probed:
                 try:
                     probe = subprocess.run(
@@ -17500,7 +18162,7 @@ _THUMB_NEG_CACHE = {}
 _THUMB_NEG_CACHE_LOCK = threading.Lock()
 _THUMB_NEG_CACHE_TTL = 7 * 24 * 3600
 # FIX-PERSIST-NEG: cache memory-only mat khi restart -> rescan dau spam lai.
-# Persist xuong SQLite (DB_PATH), load luc start, prune TTL.
+# Persist xuong SQLite (TELEMETRY_DB_PATH), load luc start, prune TTL.
 _THUMB_NEG_CACHE_LOADED = False
 
 def _thumb_neg_db():
@@ -17513,7 +18175,7 @@ def _thumb_neg_db():
         conn.commit()
         migrated = cur.execute("SELECT 1 FROM thumbnail_cache_migrations WHERE name='legacy_thumb_neg_cache'").fetchone()
         if not migrated:
-            legacy_path = DB_PATH
+            legacy_path = globals().get("DB_PATH", INDEX_DB_PATH)
             if legacy_path and os.path.isfile(legacy_path) and os.path.realpath(legacy_path) != os.path.realpath(INDEX_DB_PATH):
                 conn.execute("ATTACH DATABASE ? AS legacy_thumbnail", (legacy_path,))
                 try:
@@ -17612,6 +18274,24 @@ def _process_one_thumb(args):
         return False
     try:
         if ext in MEDIA_IMAGE_EXTS:
+            _pub_bridge = globals().get("rust_bridge")
+            if (_pub_bridge is not None
+                    and hasattr(_pub_bridge, "publish_image_thumb_rust")
+                    and getattr(_publish_thumb, "__name__", "") == "_publish_thumb"):
+                _pub_res = _pub_bridge.publish_image_thumb_rust(
+                    full_path, thumb_path, THUMB_MAX_SIZE, THUMB_QUALITY
+                )
+                if isinstance(_pub_res, dict):
+                    if _pub_res.get("ok"):
+                        return True
+                    if _pub_res.get("neg_cache"):
+                        try:
+                            _thumb_neg_mark(full_path)
+                        except Exception:
+                            pass
+                        return False
+                    if not _pub_res.get("fallback_pil"):
+                        return False
             if _publish_thumb(full_path, thumb_path, lambda staged: _generate_image_thumb(full_path, staged)):
                 return True
         elif ext in MEDIA_VIDEO_EXTS:
@@ -17665,6 +18345,61 @@ def _thumbnail_catalogue_page(after_path="", limit=512):
             conn.close()
 
 
+def _active_livestream_state():
+    """Return (recording_count, remux_busy) safely without blocking."""
+    rec_count = 0
+    remux_busy = False
+    lock = globals().get("_livestream_lock")
+    jobs = globals().get("_livestream_jobs", {})
+    if lock and isinstance(jobs, dict):
+        try:
+            with lock:
+                for j in jobs.values():
+                    if not isinstance(j, dict):
+                        continue
+                    if j.get("status") == "recording":
+                        rec_count += 1
+                    if j.get("_remux_pending"):
+                        remux_busy = True
+        except Exception:
+            pass
+    return (rec_count, remux_busy)
+
+
+def _wake_pending_index_job():
+    """Wake FileIndex watchdog immediately when a queued/paused index job is waiting for the lease."""
+    try:
+        idx_jobs = nas_work_coordinator.get_status(INDEX_DB_PATH, "index")
+        if idx_jobs and idx_jobs[0].get("state") in ("queued", "paused", "retry"):
+            _index_mutation_wake.set()
+    except Exception:
+        pass
+
+
+def _thumbnail_adaptive_pacing(is_manual=False, in_loop=False):
+    """Pace thumbnail work according to current load and foreground activity."""
+    if not _thumb_paused.is_set():
+        return (False, 5.0, "paused")
+    if not _hdd_maintenance_allowed():
+        return (False, 5.0, "paused:hdd_hot")
+    burst_cooled = False
+    if not _nas_has_resource_headroom():
+        # Inside an active scan loop, psutil.cpu_percent(interval=None) includes this
+        # worker's own just-finished PIL/ffmpeg burst. Re-sample over a 0.5s idle window
+        # so we only abort the pass when external load or RAM/loadavg is genuinely high.
+        if not in_loop or not _nas_has_resource_headroom(cpu_interval=0.5):
+            return (False, 5.0, "paused:overload")
+        burst_cooled = True
+
+    rec_count, remux_busy = _active_livestream_state()
+    user_recent = (time.time() - float(_LAST_USER_HIT.get("time", 0.0))) < _get_user_idle_s()
+    if rec_count or remux_busy or (user_recent and not is_manual):
+        return (True, 0.75, "scanning_eco")
+    if burst_cooled:
+        return (True, 0.25, "scanning_eco")
+    return (True, 0.05, "scanning")
+
+
 def _thumbnail_generator():
     """Background daemon: 24/7 bulk thumbnail generator for NAS.
 
@@ -17698,27 +18433,88 @@ def _thumbnail_generator():
     # CLIENT-FIRST: tat han quet dinh ky 30ph. Daemon chi quet khi:
     #  (1) app yeu cau tay (action=scan), (2) du 24h + that su idle.
     _RESCAN_INTERVAL_S = 86400  # 24h giua cac lan quet tu dong
+    _SORTED_MEDIA_EXTS = tuple(sorted(MEDIA_ALL_EXTS))
+    _MEDIA_EXT_SQL = " OR ".join(["lower(name) LIKE ?"] * len(_SORTED_MEDIA_EXTS))
+    _MEDIA_EXT_ARGS = ["%%%s" % ext for ext in _SORTED_MEDIA_EXTS]
 
     def _scan_roots(after_path=""):
-        """Read media candidates from the canonical file_index in bounded pages."""
+        """Read ONLY media candidates from file_index in bounded pages, allowing warm snapshots."""
         cursor_path = after_path
+        real_base = os.path.realpath(base_dir)
         while True:
-            page = _thumbnail_catalogue_page(cursor_path, 512)
-            if not page["ready"]:
-                yield (None, None, None)
-                break
-            if page["root"] != os.path.realpath(base_dir):
-                raise RuntimeError("catalogue_changed")
-            rows = page["rows"]
+            rows = None
+            if rust_bridge is not None:
+                query_media_page = getattr(rust_bridge, "query_media_page_rust", None)
+                if query_media_page is not None:
+                    page = query_media_page(INDEX_DB_PATH, cursor_path, 512)
+                    if page and page.get("warm_ok"):
+                        if page.get("root") != real_base:
+                            raise RuntimeError("catalogue_changed")
+                        rows = page["rows"]
+            if rows is None:
+                conn_p = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+                try:
+                    conn_p.execute("BEGIN")
+                    st_cols = [r[1] for r in conn_p.execute("PRAGMA table_info(index_state)")]
+                    if "built" in st_cols:
+                        st = conn_p.execute("SELECT root,ready,catalogue_revision,built FROM index_state WHERE id=1").fetchone()
+                        warm_ok = bool(st and st[0] and (st[1] or st[3]))
+                    else:
+                        st = conn_p.execute("SELECT root,ready,catalogue_revision FROM index_state WHERE id=1").fetchone()
+                        warm_ok = bool(st and st[0] and st[1])
+                    if not st or not st[0]:
+                        yield (None, None, None, None)
+                        break
+                    if st[0] != real_base:
+                        raise RuntimeError("catalogue_changed")
+                    if not warm_ok:
+                        has_any = conn_p.execute("SELECT 1 FROM file_index WHERE is_dir=0 LIMIT 1").fetchone()
+                        if not has_any:
+                            yield (None, None, None, None)
+                            break
+                    rows = conn_p.execute(
+                        "SELECT path,name FROM file_index WHERE +is_dir=0 AND path>? AND (" +
+                        _MEDIA_EXT_SQL + ") ORDER BY path LIMIT 512",
+                        [cursor_path] + _MEDIA_EXT_ARGS
+                    ).fetchall()
+                finally:
+                    conn_p.close()
             if not rows:
                 break
-            for rel_path, name in rows:
-                cursor_path = rel_path
-                if any(part.startswith(".") or part in ("_broken_quarantine",) for part in rel_path.split("/")):
-                    yield ("", "", rel_path)
-                    continue
-                ext = os.path.splitext(name)[1].lower()
-                yield (os.path.join(base_dir, *rel_path.split("/")), ext, rel_path)
+            check_batch = getattr(rust_bridge, "check_thumbs_exists_batch_rust", None)
+            for start in range(0, len(rows), 64):
+                batch = rows[start:start + 64]
+                candidates = []
+                visible = []
+                for rel_path, name in batch:
+                    cursor_path = rel_path
+                    parts = rel_path.split("/")
+                    if (os.path.isabs(rel_path) or chr(92) in rel_path or
+                            any(part in ("", ".", "..") for part in parts)):
+                        continue
+                    if any(part.startswith(".") or part == "_broken_quarantine" for part in parts):
+                        visible.append(("", "", rel_path))
+                        continue
+                    ext = os.path.splitext(name)[1].lower()
+                    full_candidate = os.path.join(base_dir, *parts)
+                    visible.append((full_candidate, ext, rel_path))
+                    if ext in MEDIA_ALL_EXTS and ext not in THUMB_UNSUPPORTED_EXTS:
+                        with _THUMB_NEG_CACHE_LOCK:
+                            _in_neg = (full_candidate in _THUMB_NEG_CACHE)
+                        if not _in_neg:
+                            candidates.append((rel_path, rel_path))
+                missing = None
+                checked_at = time.monotonic()
+                if check_batch is not None and candidates and _nas_has_resource_headroom():
+                    result = check_batch(real_base, THUMB_DIR_NAME, _PLACEHOLDER_MAX_SIZE,
+                                         candidates, workers=max(1, os.cpu_count() or 1))
+                    if isinstance(result, dict) and isinstance(result.get("missing"), list):
+                        missing = set(result["missing"])
+                for path, ext, rel in visible:
+                    cached = None
+                    if missing is not None and time.monotonic() - checked_at < 2.0:
+                        cached = rel not in missing
+                    yield (path, ext, rel, cached)
 
     # FIX-PLACEHOLDER-STALE: real thumbnails are >= 2KB; old error placeholders
     # created by _create_placeholder_thumb() are ~700 bytes (320x180 JPEG, quality 60,
@@ -17740,6 +18536,8 @@ def _thumbnail_generator():
     # The old code set last_full_scan = 0, then checked now - 0 < 300 (True)
     # which caused5 minutes of dead sleep before the first scan could run.
     last_full_scan = 0.0
+    media_count_snapshot = None
+    created_since_start = 0
     _last_gate_closed_log_sig = None
     while True:
         thumb_lease = None
@@ -17753,32 +18551,33 @@ def _thumbnail_generator():
             with _thumb_gate_lock:
                 _apply_thumbnail_gate_locked()
                 requested_in_memory = bool(globals().get("_thumb_scan_requested", False))
-            saved_jobs = nas_work_coordinator.get_status(INDEX_DB_PATH, "thumbnail")
+            _get_work_status = getattr(nas_work_coordinator, "get_status_cached", nas_work_coordinator.get_status)
+            saved_jobs = _get_work_status(INDEX_DB_PATH, "thumbnail")
             saved_job = saved_jobs[0] if saved_jobs else None
             expired_run = bool(saved_job and saved_job["state"] == "running" and not saved_job.get("owner"))
-            manual_scan = requested_in_memory or bool(saved_job and saved_job["state"] in ("queued", "paused", "retry")) or expired_run
+            incomplete_job = bool(saved_job and saved_job["state"] in ("queued", "paused", "retry")) or expired_run
+            manual_scan = requested_in_memory or incomplete_job
             due_daily = (not saved_job or saved_job["state"] == "failed" or
                          (saved_job["state"] == "complete" and
                           now - float(saved_job["updated_at"]) >= _RESCAN_INTERVAL_S))
-            # Gate check FIRST (so pause takes effect immediately, not 5 min later).
-            _heavy_ok = _background_heavy_work_allowed()
-            if not _thumb_paused.is_set() or not _heavy_ok:
+            # Adaptive 3-tier gate: allows Eco coexistence during light Livestream when CPU/RAM are cool.
+            _can_run, _item_sleep_s, _run_mode = _thumbnail_adaptive_pacing(is_manual=requested_in_memory)
+            if not _can_run:
                 with _thumb_stats_lock:
                     _thumb_stats["running"] = False
+                    _thumb_stats["eco_mode"] = False
                     _thumb_stats["paused"] = True
+                    _thumb_stats["pacing_reason"] = _run_mode
                 if manual_scan or due_daily:
-                    _gate_sig = (_thumb_paused.is_set(), _heavy_ok, tuple(sorted(_thumb_auto_block_reasons)))
+                    _gate_sig = (_thumb_paused.is_set(), _run_mode, tuple(sorted(_thumb_auto_block_reasons)))
                     if _gate_sig != _last_gate_closed_log_sig:
                         _last_gate_closed_log_sig = _gate_sig
-                        log.info("[Thumbnail] Gate closed — paused_event=%s heavy_ok=%s block_reasons=%s — sleeping 5s.",
-                                 _thumb_paused.is_set(), _heavy_ok, sorted(_thumb_auto_block_reasons))
+                        log.info("[Thumbnail] Gate closed — paused_event=%s mode=%s block_reasons=%s — sleeping 5s.",
+                                 _thumb_paused.is_set(), _run_mode, sorted(_thumb_auto_block_reasons))
                 time.sleep(5)
                 continue
             _last_gate_closed_log_sig = None
 
-            # CLIENT-FIRST: khong quet dinh ky nua. Chi quet khi app yeu cau tay
-            # (dat _thumb_scan_requested) hoac du 24h ke tu lan truoc.
-            # May tu render + upload thumb, daemon chi lap cho trong luc idle.
             if not manual_scan and not due_daily:
                 time.sleep(5)
                 continue
@@ -17788,44 +18587,96 @@ def _thumbnail_generator():
                 continue
             nas_work_coordinator.request_job(INDEX_DB_PATH, "thumbnail", os.path.realpath(root), priority=30)
             thumb_lease = nas_work_coordinator.claim_next(
-                INDEX_DB_PATH, "nas:thumbnail", True, lease_seconds=3600, job_name="thumbnail")
+                INDEX_DB_PATH, "nas:thumbnail", True, lease_seconds=3600, job_name="thumbnail",
+                defer_index=_run_mode == "scanning_eco" and any(_active_livestream_state()))
             if not thumb_lease:
+                _wake_pending_index_job()
                 time.sleep(5)
                 continue
+            was_explicit_manual = requested_in_memory
             if manual_scan:
                 with _thumb_gate_lock:
                     globals()["_thumb_scan_requested"] = False
             last_full_scan = now
-            log.info("[Thumbnail] Starting scan pass (manual=%s) ...", manual_scan)
+            log.info("[Thumbnail] Starting scan pass (manual=%s, mode=%s) ...", manual_scan, _run_mode)
 
             base_dir = thumb_lease["root"]
             conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
             try:
                 conn.execute("BEGIN")
                 state = conn.execute("SELECT root,ready,catalogue_revision FROM index_state WHERE id=1").fetchone()
-                if not state or state[0] != os.path.realpath(base_dir) or not state[1]:
+                media_total = 0
+                if state and state[0] == os.path.realpath(base_dir):
+                    count_key = (state[0], int(state[2] or 0))
+                    if media_count_snapshot is not None and media_count_snapshot[0] == count_key:
+                        media_total = media_count_snapshot[1]
+                    else:
+                        _cnt_bridge = globals().get("rust_bridge")
+                        _top_counts = (
+                            _cnt_bridge.query_top_dirs_usage_rust(INDEX_DB_PATH, os.path.realpath(base_dir))
+                            if _cnt_bridge is not None and hasattr(_cnt_bridge, "query_top_dirs_usage_rust")
+                            else None
+                        )
+                        if isinstance(_top_counts, dict) and int(_top_counts.get("all_files", 0) or 0) > 0:
+                            media_total = int(_top_counts.get("media_files", 0) or 0)
+                        else:
+                            media_total = conn.execute(
+                                "SELECT COUNT(*) FROM file_index WHERE is_dir=0 AND (" + _MEDIA_EXT_SQL + ")",
+                                tuple(_MEDIA_EXT_ARGS)).fetchone()[0]
+                        if state[1]:
+                            media_count_snapshot = (count_key, media_total)
+                if state and state[0] == os.path.realpath(base_dir) and not state[1]:
+                    # Trigger non-blocking background directory reconcile without discarding warm catalogue!
+                    try:
+                        _refresh_file_index_for_search()
+                    except Exception:
+                        pass
+                if not state or state[0] != os.path.realpath(base_dir) or (not state[1] and media_total == 0):
+                    # Preserve existing cursor & completed count instead of wiping checkpoint to 0!
+                    prev_cur = thumb_lease.get("cursor", "") or ""
+                    prev_done = int(thumb_lease.get("completed", 0) or 0)
+                    prev_tot = int(thumb_lease.get("total", 0) or 0)
                     nas_work_coordinator.checkpoint(
-                        INDEX_DB_PATH, "thumbnail", thumb_lease["owner"], thumb_lease["token"], "",
-                        0, 0, state="paused", error="catalogue_not_ready")
+                        INDEX_DB_PATH, "thumbnail", thumb_lease["owner"], thumb_lease["token"], prev_cur,
+                        prev_done, prev_tot, state="paused", error="catalogue_not_ready")
                     thumb_lease = None
+                    _wake_pending_index_job()
                     time.sleep(5)
                     continue
                 catalogue_revision = int(state[2] or 0)
-                ext_predicate = " OR ".join(["lower(name) LIKE ?"] * len(MEDIA_ALL_EXTS))
-                media_total = conn.execute(
-                    "SELECT COUNT(*) FROM file_index WHERE is_dir=0 AND (" + ext_predicate + ")",
-                    tuple("%%%s" % ext for ext in sorted(MEDIA_ALL_EXTS))).fetchone()[0]
             finally:
                 conn.close()
             saved_cursor = thumb_lease.get("cursor", "")
+            # If previous pass already reached 100% and user triggered a fresh scan (or 24h elapsed), sweep from start.
+            if int(thumb_lease.get("completed", 0) or 0) >= media_total and media_total > 0 and (was_explicit_manual or due_daily):
+                saved_cursor = ""
             saved_revision, separator, after_path = saved_cursor.partition("\n")
-            if separator:
-                thumb_checkpoint_cursor = str(catalogue_revision) + "\n" + after_path
-                thumb_completed = min(thumb_lease.get("completed", 0), media_total)
-            elif saved_cursor:
+            if not separator and saved_cursor:
                 after_path = saved_cursor
+            if after_path:
                 thumb_checkpoint_cursor = str(catalogue_revision) + "\n" + after_path
-                thumb_completed = min(thumb_lease.get("completed", 0), media_total)
+                saved_completed = int(thumb_lease.get("completed", 0) or 0)
+                if separator and saved_revision == str(catalogue_revision) and saved_completed > 0:
+                    thumb_completed = min(saved_completed, media_total)
+                else:
+                    _upto_bridge = globals().get("rust_bridge")
+                    _upto_cnt = (
+                        _upto_bridge.count_media_up_to_rust(INDEX_DB_PATH, after_path)
+                        if _upto_bridge is not None and hasattr(_upto_bridge, "count_media_up_to_rust")
+                        else None
+                    )
+                    if _upto_cnt is not None:
+                        thumb_completed = min(int(_upto_cnt), media_total)
+                    else:
+                        conn_cur = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+                        try:
+                            thumb_completed = conn_cur.execute(
+                                "SELECT COUNT(*) FROM file_index WHERE is_dir=0 AND path<=? AND (" + _MEDIA_EXT_SQL + ")",
+                                [after_path] + _MEDIA_EXT_ARGS
+                            ).fetchone()[0]
+                        finally:
+                            conn_cur.close()
+                        thumb_completed = min(int(thumb_completed or 0), media_total)
             else:
                 after_path = ""
                 thumb_completed = 0
@@ -17837,42 +18688,76 @@ def _thumbnail_generator():
             except Exception:
                 pass
 
-            # One bounded file_index pass replaces separate WebDAV and SMB tree walks.
-            generated_count = 0
+            # One bounded media-only file_index pass.
+            generated_count = thumb_completed
             error_count = 0
             interrupted = False
             with _thumb_stats_lock:
-                _thumb_stats["generated"] = thumb_completed
+                _thumb_stats["generated"] = generated_count
+                _thumb_stats["scan_progress"] = thumb_completed
+                _thumb_stats["scan_total"] = media_total
+                _thumb_stats["_base_done"] = thumb_completed
                 _thumb_stats["errors"] = 0
                 _thumb_stats["running"] = True
+                _thumb_stats["eco_mode"] = (_run_mode == "scanning_eco")
+                _thumb_stats["pacing_reason"] = _run_mode
                 _thumb_stats["paused"] = False
                 _thumb_stats["start_time"] = now
                 _thumb_stats["last_file"] = ""
                 _thumb_stats["total_media"] = media_total
 
-            for real_path, ext, rel_path in _scan_roots(after_path):
+            _last_pace_check_ts = time.time()
+            _force_pace_check = False
+            _step_sleep_s = _item_sleep_s
+            _step_mode = _run_mode
+            for real_path, ext, rel_path, cached in _scan_roots(after_path):
                 if real_path is None:
                     with _thumb_stats_lock:
                         _thumb_stats["running"] = False
+                        _thumb_stats["eco_mode"] = False
                         _thumb_stats["paused"] = True
                     interrupted = True
                     break
-                # Re-check gates each iteration — pause may flip mid-scan
-                if not _thumb_paused.is_set() or not _background_heavy_work_allowed():
-                    with _thumb_stats_lock:
-                        _thumb_stats["running"] = False
-                        _thumb_stats["paused"] = True
-                    log.info("[Thumbnail] Gate closed mid-scan — processed %d/%d so far.", total, _thumb_stats["total_media"])
-                    interrupted = True
-                    break
+                # Re-evaluate adaptive pacing periodically or after heavy generation so we yield only on real load or manual pause
+                _now_step = time.time()
+                if not _thumb_paused.is_set() or _force_pace_check or (_now_step - _last_pace_check_ts >= 1.0):
+                    _can_step, _step_sleep_s, _step_mode = _thumbnail_adaptive_pacing(is_manual=was_explicit_manual, in_loop=True)
+                    _last_pace_check_ts = time.time()
+                    _force_pace_check = False
+                    if not _can_step:
+                        with _thumb_stats_lock:
+                            _thumb_stats["running"] = False
+                            _thumb_stats["eco_mode"] = False
+                            _thumb_stats["paused"] = True
+                            _thumb_stats["pacing_reason"] = _step_mode
+                        log.info("[Thumbnail] Paused mid-scan (%s) — processed %d/%d media files.", _step_mode, total, media_total)
+                        interrupted = True
+                        break
                 total += 1
                 thumb_checkpoint_cursor = str(catalogue_revision) + "\n" + rel_path
-                thumb_completed = total
+                thumb_completed = min(total, media_total)
+                with _thumb_stats_lock:
+                    _thumb_stats["scan_progress"] = thumb_completed
+                    _thumb_stats["last_progress_at"] = int(time.time())
+                    _thumb_stats["scan_total"] = media_total
+                    _thumb_stats["eco_mode"] = (_step_mode == "scanning_eco")
+                    _thumb_stats["pacing_reason"] = _step_mode
                 if total % 25 == 0:
                     if not nas_work_coordinator.checkpoint(
                         INDEX_DB_PATH, "thumbnail", thumb_lease["owner"], thumb_lease["token"],
-                        thumb_checkpoint_cursor, min(total, media_total), media_total, state="running"):
+                        thumb_checkpoint_cursor, thumb_completed, media_total, state="running"):
                         raise RuntimeError("thumbnail_work_lease_lost")
+                    if not (_step_mode == "scanning_eco" and any(_active_livestream_state())):
+                        _idx_pending = nas_work_coordinator.get_status(INDEX_DB_PATH, "index")
+                        if _idx_pending and _idx_pending[0].get("state") in ("queued", "retry") and _background_heavy_work_allowed():
+                            with _thumb_stats_lock:
+                                _thumb_stats["running"] = False
+                                _thumb_stats["eco_mode"] = False
+                                _thumb_stats["paused"] = True
+                                _thumb_stats["pacing_reason"] = "yield:index"
+                            log.info("[Thumbnail] Yielding lease at %d/%d so queued FileIndex can reconcile.", total, media_total)
+                            interrupted = True
+                            break
                 if not real_path or ext not in MEDIA_ALL_EXTS:
                     continue
 
@@ -17885,15 +18770,22 @@ def _thumbnail_generator():
                 if _thumb_neg_cached(real_path):
                     continue
 
-                if not _needs_thumb(real_path, base_dir):
-                    generated_count += 1
+                if cached is True or (cached is None and not _needs_thumb(real_path, base_dir)):
+                    generated_count = min(media_total, generated_count + 1)
+                    with _thumb_stats_lock:
+                        _thumb_stats["generated"] = generated_count
                     continue
 
+                did_heavy_video = (ext in MEDIA_VIDEO_EXTS)
+                _force_pace_check = True
                 try:
                     thumb_path = _get_thumb_path(base_dir, real_path)
                     ok = _process_one_thumb((real_path, thumb_path, ext))
-                    generated_count += 1
+                    if ok:
+                        generated_count = min(media_total, generated_count + 1)
+                        created_since_start += 1
                     with _thumb_stats_lock:
+                        _thumb_stats["created_since_start"] = created_since_start
                         _thumb_stats["generated"] = generated_count
                         _thumb_stats["last_file"] = os.path.basename(real_path)
                     if not ok:
@@ -17907,17 +18799,26 @@ def _thumbnail_generator():
                     error_count += 1
                     with _thumb_stats_lock:
                         _thumb_stats["errors"] = error_count
-                time.sleep(0.1)
+                if _step_mode == "scanning_eco":
+                    time.sleep(1.6 if did_heavy_video else max(0.6, _step_sleep_s))
+                else:
+                    time.sleep(_step_sleep_s)
 
-            # Walk finished — set final total
+            # Walk finished — persist accurate media total & progress
+            final_done = min(total, media_total) if interrupted else media_total
             with _thumb_stats_lock:
-                _thumb_stats["total_media"] = total
+                _thumb_stats["total_media"] = media_total
+                _thumb_stats["scan_progress"] = final_done
+                _thumb_stats["scan_total"] = media_total
                 _thumb_stats["running"] = False
+                _thumb_stats["eco_mode"] = False
             nas_work_coordinator.checkpoint(
-                INDEX_DB_PATH, "thumbnail", thumb_lease["owner"], thumb_lease["token"], thumb_checkpoint_cursor,
-                min(total, media_total), media_total, state="paused" if interrupted else "complete",
+                INDEX_DB_PATH, "thumbnail", thumb_lease["owner"], thumb_lease["token"],
+                thumb_checkpoint_cursor if interrupted else "",
+                final_done, media_total, state="paused" if interrupted else "complete",
                 error="nas_busy" if interrupted else "")
             thumb_lease = None
+            _wake_pending_index_job()
             log.info("[Thumbnail] Scan pass done: generated=%d errors=%d total=%d",
                      generated_count, error_count, total)
         except KeyboardInterrupt:
@@ -17932,6 +18833,7 @@ def _thumbnail_generator():
                         state="retry", error=str(e))
                 except Exception:
                     pass
+                _wake_pending_index_job()
             log.error("[Thumbnail] Daemon loop error: %s — restarting in 10s", e)
             time.sleep(10)
 
@@ -17961,54 +18863,52 @@ def api_thumb():
     
     thumb_path = _get_thumb_path(base_dir, real_path)
     
-    if not _thumb_current(real_path, thumb_path):
+    current = _thumb_current(real_path, thumb_path)
+    if not current:
         ext = os.path.splitext(real_path)[1].lower()
         if ext in THUMB_UNSUPPORTED_EXTS:
             return jsonify({"error": "NAS không hỗ trợ giải mã HEIC/HEIF"}), 415
         if ext not in MEDIA_IMAGE_EXTS and ext not in MEDIA_VIDEO_EXTS:
             return jsonify({"error": "Không hỗ trợ"}), 415
-        # CLIENT-FIRST: on-demand user request KHONG duoc chan boi gate livestream/USB/screen_record.
-        # Gate chi chan background worker. Yeu cua nguoi dung mo thu muc duoc render luon neu co tren dia.
-        root = _get_webdav_public_dir()
-        if not root:
-            return jsonify({"error": "Thư mục WebDAV chưa sẵn sàng"}), 503
-        nas_work_coordinator.request_job(INDEX_DB_PATH, "thumbnail_on_demand", os.path.realpath(root), priority=50)
-        lease = nas_work_coordinator.claim_next(
-            INDEX_DB_PATH, "nas:thumb-on-demand", True, lease_seconds=300,
-            job_name="thumbnail_on_demand")
-        if not lease:
-            return jsonify({"error": "NAS đang xử lý tác vụ nền khác", "retry_later": True}), 503
-        thumb_dir = os.path.join(base_dir, THUMB_DIR_NAME)
-        os.makedirs(thumb_dir, exist_ok=True)
+        with _thumb_request_lock:
+            pending = len(_thumb_requests)
+            if thumb_path in _thumb_requests or not _hdd_maintenance_allowed() or not _nas_has_resource_headroom(
+                    32 * pending, 4 * pending):
+                response = jsonify({"error": "NAS đang bận tạo hình thu nhỏ.", "retry_later": True})
+                response.status_code = 503
+                response.headers["Retry-After"] = "3"
+                return response
+            _thumb_requests.add(thumb_path)
         try:
-            ready = _process_one_thumb((real_path, thumb_path, ext))
-            nas_work_coordinator.checkpoint(
-                INDEX_DB_PATH, "thumbnail_on_demand", lease["owner"], lease["token"],
-                "", 1 if ready else 0, 1,
-                state="complete" if ready else "failed", error="" if ready else "generation_failed")
-        except Exception as error:
-            nas_work_coordinator.checkpoint(
-                INDEX_DB_PATH, "thumbnail_on_demand", lease["owner"], lease["token"],
-                "", 0, 1, state="failed", error=str(error))
-            raise
-    
-    if _thumb_current(real_path, thumb_path):
+            _process_one_thumb((real_path, thumb_path, ext))
+        finally:
+            with _thumb_request_lock:
+                _thumb_requests.discard(thumb_path)
+
+        current = _thumb_current(real_path, thumb_path)
+
+    if current:
         # CC-005 P1: send_file + ETag/304 + cap 5MB (truoc day .read() full -> OOM)
         try:
             _tst = os.stat(thumb_path)
             if _tst.st_size > 5 * 1024 * 1024:
                 return jsonify({"error": "Thumbnail loi (>5MB)"}), 500
+            cache_control = "private, max-age=86400, stale-while-revalidate=604800"
+            offload = _nginx_accel_file(thumb_path, "/__nas_thumb/")
+            if offload is not None:
+                return offload
             _tetag = '"%x-%x-%x"' % (getattr(_tst, "st_ino", 0), _tst.st_size, int(_tst.st_mtime))
             _inm = request.headers.get("If-None-Match", "")
             if _inm and _re_module.sub(r'^W/\s*', '', _inm.strip()).strip() == _tetag:
-                return Response(status=304)
+                return Response(status=304, headers={"ETag": _tetag, "Cache-Control": cache_control, "Vary": "Authorization"})
             from flask import send_file as _send_thumb
             try:
                 _resp = _send_thumb(thumb_path, mimetype="image/jpeg", cache_timeout=86400)
             except TypeError:
                 _resp = _send_thumb(thumb_path, mimetype="image/jpeg")
             _resp.headers["ETag"] = _tetag
-            _resp.headers["Cache-Control"] = "private, no-cache"
+            _resp.headers["Cache-Control"] = cache_control
+            _resp.headers["Vary"] = "Authorization"
             return _resp
         except Exception as e:
             log.warning("[Thumbnail] Serve loi: %s", e)
@@ -18109,6 +19009,17 @@ def api_thumb_exists():
     missing = []
     versions = {}
     root = os.path.realpath(root)
+    check_batch = getattr(globals().get("rust_bridge"), "check_thumbs_exists_batch_rust", None)
+    if check_batch is not None and indexed and _nas_has_resource_headroom():
+        indexed_paths = [(path, rel) for path, rel in zip(paths, rel_paths) if rel in indexed]
+        batch = check_batch(root, THUMB_DIR_NAME, 1200, indexed_paths, workers=max(1, os.cpu_count() or 1))
+        if isinstance(batch, dict) and isinstance(batch.get("missing"), list):
+            missing_indexed = set(batch["missing"])
+            return jsonify({
+                "missing": [path for path, rel in zip(paths, rel_paths)
+                            if rel not in indexed or path in missing_indexed],
+                "source_versions": batch.get("source_versions") or {},
+            })
     for path, rel in zip(paths, rel_paths):
         if rel not in indexed:
             missing.append(path)
@@ -18130,102 +19041,123 @@ def api_thumb_status():
     durable_jobs = nas_work_coordinator.get_status(INDEX_DB_PATH, "thumbnail")
     with _thumb_stats_lock:
         data = dict(_thumb_stats)
-        st = data.get("start_time", 0)
-        if data["running"] and st > 0:
-            elapsed = int(time.time() - st)
-            data["elapsed_seconds"] = elapsed
-            base = data.get("_base_done", data["generated"])
-            done = data["generated"] - base
-            pending = data["total_media"] - data["generated"]
+        manually_paused = _thumb_manual_paused
+    st = data.get("start_time", 0)
+    if data["running"] and st > 0:
+        elapsed = int(time.time() - st)
+        data["elapsed_seconds"] = elapsed
+        base = data.get("_base_done", data["generated"])
+        done = data["generated"] - base
+        pending = data["total_media"] - data["generated"]
 
-            if done > 0 and elapsed > 0:
-                rate = done / elapsed
-                data["eta_seconds"] = int(pending / rate) if rate > 0 else -1
-            else:
-                data["eta_seconds"] = -1
+        if done > 0 and elapsed > 0:
+            rate = done / elapsed
+            data["eta_seconds"] = int(pending / rate) if rate > 0 else -1
         else:
-            data["elapsed_seconds"] = 0
             data["eta_seconds"] = -1
+    else:
+        data["elapsed_seconds"] = 0
+        data["eta_seconds"] = -1
 
-        data.pop("start_time", None)
-        data.pop("_base_done", None)
-        if durable_jobs:
-            job = durable_jobs[0]
-            data["work"] = {key: job[key] for key in (
-                "state", "completed", "total", "updated_at", "error", "owner", "lease_expires_at")}
+    data.pop("start_time", None)
+    data.pop("_base_done", None)
+    if durable_jobs:
+        job = durable_jobs[0]
+        data["work"] = {key: job[key] for key in (
+            "state", "completed", "total", "updated_at", "error", "owner", "lease_expires_at")}
 
-        # --- actual_status: tieng viet ro rang, phan biet scan_cursor/scan_total ---
-        # Luu luon so lieu gan nhat (khong tra total_media=0, generated=0 khi paused).
-        conn = None
-        state_row = None
-        scan_total = int(data.get("total_media") or 0)
-        try:
-            conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
-            state_row = conn.execute(
-                "SELECT root,ready,incomplete_reason,catalogue_revision,scanned_at,built FROM index_state WHERE id=1"
+    # --- actual_status & consistent media-unit scan_completed / scan_total ---
+    work_job = durable_jobs[0] if durable_jobs else {}
+    conn = None
+    state_row = None
+    catalogue_all_files = 0
+    media_total_db = int(work_job.get("total", 0) or data.get("scan_total", 0) or data.get("total_media", 0) or 0)
+    try:
+        conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+        state_row = conn.execute(
+            "SELECT root,ready,incomplete_reason,catalogue_revision,scanned_at,built FROM index_state WHERE id=1"
+        ).fetchone()
+        cnt = conn.execute("SELECT count(*) FROM file_index WHERE is_dir=0").fetchone()
+        if cnt is not None:
+            catalogue_all_files = int(cnt[0] or 0)
+        if media_total_db <= 0 and catalogue_all_files > 0:
+            _s_exts = tuple(sorted(MEDIA_ALL_EXTS))
+            _ext_sql = " OR ".join(["lower(name) LIKE ?"] * len(_s_exts))
+            mc = conn.execute(
+                "SELECT count(*) FROM file_index WHERE is_dir=0 AND (" + _ext_sql + ")",
+                tuple("%%%s" % ext for ext in _s_exts)
             ).fetchone()
-            cnt = conn.execute("SELECT count(*) FROM file_index WHERE is_dir=0").fetchone()
-            if cnt is not None:
-                scan_total = int(cnt[0] or 0)
-        except sqlite3.Error:
-            pass
-        finally:
-            if conn is not None:
-                conn.close()
+            if mc is not None:
+                media_total_db = int(mc[0] or 0)
+    except sqlite3.Error:
+        pass
+    finally:
+        if conn is not None:
+            conn.close()
 
-        scan_cursor = ""
+    scan_cursor = ""
+    if state_row:
+        scan_cursor = data.get("last_file", "") or ""
 
-        if state_row:
-            # state_row[5] = built (so nguyen), khong phai con trow file.
-            # Con trow quet thuc su lay tu _thumb_stats last_file (file cuoi cung da xu ly).
-            scan_cursor = data.get("last_file", "") or ""
+    paused = bool(data.get("paused"))
+    block_reasons = sorted(data.get("block_reasons", []))
+    running = bool(data.get("running"))
+    eco_mode = bool(data.get("eco_mode", False))
+    pacing_reason = str(data.get("pacing_reason", "") or "")
+    job_state = str(work_job.get("state", "") or "")
 
-        # Xac dinh trang thai gate/thuc te.
-        paused = bool(data.get("paused"))
-        block_reasons = sorted(data.get("block_reasons", []))
-        running = bool(data.get("running"))
-        job_state = ""
-        if durable_jobs:
-            job_state = durable_jobs[0].get("state", "")
+    has_warm_catalogue = bool(
+        (state_row and (state_row[1] or state_row[5])) or media_total_db > 0 or catalogue_all_files > 0
+    )
 
-        if not state_row or not state_row[1]:
-            actual_status = "index_not_ready"
-        elif paused and block_reasons:
-            actual_status = "paused:" + ",".join(block_reasons)
-        elif paused:
-            actual_status = "paused"
-        elif running and job_state == "running":
-            actual_status = "scanning"
-        elif job_state == "complete":
-            actual_status = "idle"
-        else:
-            actual_status = "idle"
+    if not has_warm_catalogue:
+        actual_status = "index_not_ready"
+    elif running:
+        actual_status = "scanning_eco" if eco_mode else "scanning"
+    elif job_state == "complete" and not manually_paused:
+        actual_status = "complete"
+    elif paused and block_reasons:
+        actual_status = "paused:" + ",".join(block_reasons)
+    elif paused and pacing_reason.startswith("paused:"):
+        actual_status = pacing_reason
+    elif paused:
+        actual_status = "paused"
+    else:
+        actual_status = "idle"
 
-        data["actual_status"] = actual_status
-        data["scan_cursor"] = scan_cursor
-        data["scan_total"] = scan_total
+    scan_total = media_total_db
+    if running and int(data.get("scan_progress", 0) or 0) > 0:
+        scan_completed = min(scan_total, int(data.get("scan_progress", 0) or 0)) if scan_total > 0 else int(data.get("scan_progress", 0) or 0)
+    else:
+        scan_completed = int(work_job.get("completed", 0) or 0)
+        if scan_total > 0 and scan_completed > scan_total:
+            scan_completed = scan_total
 
-        # Thong tin thuc te: so thumbnail thuc co tren dia (khong lay tu con tro quet).
-        # work.completed/con tro quet la so file da duyet qua, KHONG PHAI so thumbnail da tao.
-        work_job = durable_jobs[0] if durable_jobs else {}
-        actual_generated = int(data.get("generated", 0) or 0)
-        actual_total = int(data.get("total_media", 0) or 0)
-        if actual_total == 0:
-            actual_total = int(work_job.get("total", 0) or 0)
-        actual_missing = actual_total - actual_generated
-        if actual_missing < 0:
-            actual_missing = 0
-        data["actual_generated"] = actual_generated
-        data["actual_total"] = actual_total
-        data["actual_missing"] = actual_missing
+    data["actual_status"] = actual_status
+    data["work_state"] = job_state
+    data["scan_cursor"] = scan_cursor
+    data["scan_completed"] = scan_completed
+    data["scan_total"] = scan_total
+    data["catalogue_all_files"] = catalogue_all_files
 
-        # Format thoi gian thah "hh:mm"
-        el = data.get("elapsed_seconds", 0)
-        data["elapsed_fmt"] = "%02d:%02d" % (el // 3600, (el % 3600) // 60)
-        et = data.get("eta_seconds", -1)
-        data["eta_fmt"] = "%02d:%02d" % (et // 3600, (et % 3600) // 60) if et > 0 else "--:--"
+    actual_generated = int(data.get("generated", 0) or 0)
+    actual_total = media_total_db
+    if actual_generated == 0 and job_state == "complete" and actual_total > 0:
+        actual_generated = scan_completed
+    actual_missing = actual_total - actual_generated
+    if actual_missing < 0:
+        actual_missing = 0
+    data["actual_generated"] = actual_generated
+    data["actual_total"] = actual_total
+    data["actual_missing"] = actual_missing
 
-        return jsonify(data)
+    # Format thoi gian thah "hh:mm"
+    el = data.get("elapsed_seconds", 0)
+    data["elapsed_fmt"] = "%02d:%02d" % (el // 3600, (el % 3600) // 60)
+    et = data.get("eta_seconds", -1)
+    data["eta_fmt"] = "%02d:%02d" % (et // 3600, (et % 3600) // 60) if et > 0 else "--:--"
+
+    return jsonify(data)
 
 @app.route("/api/work/status")
 @requires_auth
@@ -18372,16 +19304,34 @@ def api_nas_work_files():
     if cursor and (os.path.isabs(cursor) or "\\" in cursor or
                    any(part in ("", ".", "..") for part in cursor.split("/"))):
         return jsonify({"error": "Invalid page cursor"}), 400
+    expected_revision = body.get("catalogue_revision")
+    include_total = body.get("include_total") is not False
+    root = _get_webdav_public_dir()
+    query_work_page = getattr(globals().get("rust_bridge"), "query_work_files_page_rust", None)
+    if (root and query_work_page is not None and not _index_scan_lock.locked() and
+            (expected_revision is None or type(expected_revision) is int)):
+        page = query_work_page(
+            INDEX_DB_PATH, os.path.realpath(root), name, cursor, limit, include_total,
+            expected_revision, time.time(), FILE_INDEX_FRESHNESS_SECONDS)
+        if page and not _index_scan_lock.locked():
+            if page.get("status") == 200:
+                return jsonify({key: page[key] for key in (
+                    "source", "catalogue_revision", "index_generation", "total",
+                    "files", "next_cursor", "eof")})
+            if page.get("error") == "catalogue_not_ready":
+                _refresh_file_index_for_search()
+                return jsonify({"error": "catalogue_not_ready", "retry_after": 30}), 409
+            if page.get("error") == "catalogue_changed":
+                return jsonify({"error": "catalogue_changed",
+                                "catalogue_revision": page["catalogue_revision"]}), 409
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
     try:
         conn.execute("BEGIN")
         state = conn.execute("SELECT root,generation,ready,catalogue_revision,scanned_at FROM index_state WHERE id=1").fetchone()
-        root = _get_webdav_public_dir()
         if (not state or not root or state[0] != os.path.realpath(root) or not state[2] or
                 time.time() - float(state[4] or 0) > FILE_INDEX_FRESHNESS_SECONDS or _index_scan_lock.locked()):
             _refresh_file_index_for_search()
             return jsonify({"error": "catalogue_not_ready", "retry_after": 30}), 409
-        expected_revision = body.get("catalogue_revision")
         if expected_revision is not None and expected_revision != state[3]:
             return jsonify({"error": "catalogue_changed", "catalogue_revision": state[3]}), 409
         predicate = ""
@@ -18393,10 +19343,10 @@ def api_nas_work_files():
             predicate = (" AND EXISTS (SELECT 1 FROM file_index AS other WHERE other.is_dir=0"
                          " AND other.size=file_index.size AND other.path<>file_index.path)")
         total = None
-        if body.get("include_total") is not False:
+        if include_total:
             total = conn.execute("SELECT COUNT(*) FROM file_index WHERE is_dir=0" + predicate, tuple(params)).fetchone()[0]
         rows = conn.execute(
-            "SELECT path,name,size,mtime,mime FROM file_index WHERE is_dir=0 AND path>?" + predicate +
+            "SELECT path,name,size,mtime,mime FROM file_index WHERE +is_dir=0 AND path>?" + predicate +
             " ORDER BY path LIMIT ?", tuple([cursor] + params + [limit])).fetchall()
         files = [{"path": "/webdav/" + row[0], "name": row[1], "size": row[2],
                   "mtime": row[3], "mime": row[4]} for row in rows]
@@ -18809,44 +19759,38 @@ def api_thumb_control():
         with _thumb_gate_lock:
             _thumb_manual_paused = True
             _apply_thumbnail_gate_locked()
-        return jsonify({"result": "ok", "paused": True, "block_reasons": sorted(_thumb_auto_block_reasons)})
+        return jsonify({"result": "ok", "paused": True, "block_reasons": []})
     elif action == "resume":
         with _thumb_gate_lock:
             _thumb_manual_paused = False
             _apply_thumbnail_gate_locked()
             paused = not _thumb_paused.is_set()
-        return jsonify({"result": "ok", "paused": paused, "block_reasons": sorted(_thumb_auto_block_reasons)})
-    elif action == "scan":
+        return jsonify({"result": "ok", "paused": paused, "block_reasons": []})
+    elif action in ("scan", "rescan"):
         root = _get_webdav_public_dir()
         if not root:
             return jsonify({"error": "Không tìm thấy thư mục WebDAV đã cấu hình"}), 503
         nas_work_coordinator.request_job(INDEX_DB_PATH, "thumbnail", os.path.realpath(root), priority=30)
         with _thumb_gate_lock:
+            _thumb_manual_paused = False
             _thumb_scan_requested = True
-        return jsonify({"result": "ok", "scan_requested": True})
+            _apply_thumbnail_gate_locked()
+            paused_after = not _thumb_paused.is_set()
+        try:
+            _refresh_file_index_for_search()
+        except Exception:
+            pass
+        return jsonify({"result": "ok", "scan_requested": True, "paused": paused_after, "block_reasons": []})
     else:
         return jsonify({"error": "Hành động phải là 'pause', 'resume' hoặc 'scan'"}), 400
 
 @app.route("/api/thumb/activity", methods=["POST"])
 @requires_auth
 def api_thumb_activity():
-    """App/worker bao cho NAS biet tac vu n?ng dang chay de t?m dùng thumbnail.
-    Body: {"source": "sync", "active": true|false}"""
-    body = request.get_json(force=True, silent=True) or {}
-    source = _re_module.sub(r"[^a-zA-Z0-9_.-]+", "_", str(body.get("source", "sync"))).strip("_") or "sync"
-    active = bool(body.get("active", False))
-    if len(source) > 48:
-        source = source[:48]
-    # CC-005 P1: whitelist source + TTL 180s (truoc day bat ky string nao cung
-    # block + TTL 600s — app chet giua chung giu NAS pause thumb lau)
-    if source not in ("sync", "backup", "upload", "social", "livestream", "scan"):
-        source = "sync"
-    _set_thumbnail_auto_block(source, active, ttl_seconds=180)
-    return jsonify({
-        "result": "ok",
-        "paused": not _thumb_paused.is_set(),
-        "block_reasons": sorted(_thumb_auto_block_reasons)
-    })
+    """Compatibility endpoint for clients that still report activity."""
+    return jsonify({"result": "ok", "paused": not _thumb_paused.is_set(),
+                    "block_reasons": []})
+
 
 # ============ DOCKER POWER CONTROL ============
 
@@ -18877,7 +19821,7 @@ def api_docker_power_post():
         if _all_ids:
             subprocess.run(["docker", "start"] + _all_ids.split(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
             conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)",
                 ("INFO", "Docker", "Đã bật Docker + qBittorrent"))
             conn.commit()
@@ -18893,7 +19837,7 @@ def api_docker_power_post():
         subprocess.run(["systemctl", "stop", "docker"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
         subprocess.run(["systemctl", "stop", "containerd"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
             conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)",
                 ("INFO", "Docker", "Đã tắt Docker để tiết kiệm RAM"))
             conn.commit()
@@ -18934,25 +19878,25 @@ def api_lan_whitelist_add():
         if not _validate_cidr(subnet):
             return jsonify({"error": "Subnet không hợp lệ (mong đợi CIDR, vd 192.168.1.0/24)"}), 400
 
+        try:
+            _set_app_firewall_source(subnet, allowed=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("[Firewall] Cannot update app rule for %s: %s", subnet, e)
+            return jsonify({"error": "Firewall unavailable"}), 503
         if subnet not in _lan_subnets:
             _lan_subnets.append(subnet)
             _save_lan_whitelist()
-        # ?p dùng iptables ACCEPT ngay lap tuc cho subnet
-        try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', subnet, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-            subprocess.run(['iptables', '-I', 'INPUT', '1', '-s', subnet, '-j', 'ACCEPT'])
-        except Exception as e: log.debug("[M4] Ignored exception: %s", e)
         return jsonify({"result": "ok", "added_subnet": subnet})
     elif ip:
         if not _validate_ip(ip):
             return jsonify({"error": "IP không hợp lệ (mong đợi IPv4, vd 192.168.1.100)"}), 400
+        try:
+            _set_app_firewall_source(ip, allowed=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("[Firewall] Cannot update app rule for %s: %s", ip, e)
+            return jsonify({"error": "Firewall unavailable"}), 503
         _lan_whitelist.add(ip)
         _save_lan_whitelist()
-        # ?p dùng iptables ACCEPT ngay lap tuc cho IP
-        try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-            subprocess.run(['iptables', '-I', 'INPUT', '1', '-s', ip, '-j', 'ACCEPT'])
-        except Exception as e: log.debug("[M4] Ignored exception: %s", e)
         return jsonify({"result": "ok", "added_ip": ip})
     else:
         return jsonify({"error": "Thiếu IP hoặc subnet"}), 400
@@ -18967,20 +19911,22 @@ def api_lan_whitelist_remove():
     subnet = data.get("subnet", "").strip()
     
     if subnet and subnet in _lan_subnets:
+        try:
+            _set_app_firewall_source(subnet, allowed=False)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("[Firewall] Cannot update app rule for %s: %s", subnet, e)
+            return jsonify({"error": "Firewall unavailable"}), 503
         _lan_subnets.remove(subnet)
         _save_lan_whitelist()
-        # Go iptables rule cua subnet
-        try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', subnet, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-        except Exception as e: log.debug("[M4] Ignored exception: %s", e)
         return jsonify({"result": "ok", "removed_subnet": subnet})
     elif ip and ip in _lan_whitelist:
+        try:
+            _set_app_firewall_source(ip, allowed=False)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log.warning("[Firewall] Cannot update app rule for %s: %s", ip, e)
+            return jsonify({"error": "Firewall unavailable"}), 503
         _lan_whitelist.discard(ip)
         _save_lan_whitelist()
-        # Go iptables rule cua IP
-        try:
-            subprocess.run(['iptables', '-D', 'INPUT', '-s', ip, '-j', 'ACCEPT'], stderr=subprocess.DEVNULL)
-        except Exception as e: log.debug("[M4] Ignored exception: %s", e)
         return jsonify({"result": "ok", "removed_ip": ip})
     else:
         return jsonify({"error": "IP/subnet không tồn tại trong whitelist"}), 404
@@ -19009,7 +19955,7 @@ def _system_health_watchdog():
             log.critical("[Watchdog] Thực thi reboot NAS: %s", reason)
             # Ghi log DB truoc khi ngat
             try:
-                conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+                conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
                 conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)",
                     ("CRITICAL", "Hardware", "Tự động reboot NAS do: %s" % reason))
                 conn.commit()
@@ -19046,7 +19992,7 @@ def _system_health_watchdog():
                     time.sleep(3)
                     subprocess.run(["tailscale", "up"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
                     try:
-                        conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+                        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
                         conn.execute("INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)",
                             ("WARNING", "Network", "Tailscale bị ngắt, hệ thống RK3328 đã tự động khởi động lại lần %d" % _tailscale_restart_count))
                         conn.commit()
@@ -19502,7 +20448,7 @@ def api_share_download(token):
 #   POST /api/livestream/stop     { job_id }
 
 _livestream_jobs = {}  # {job_id: {url, platform, pid, output_file, started_at, status}}
-_livestream_lock = threading.Lock()
+_livestream_lock = threading.RLock()
 _livestream_starting_claims = {}
 # FIX-REVIEW-24/09-#4: co drain — record tu choi start moi trong luc drain.
 _livestream_draining = False
@@ -19510,56 +20456,106 @@ _livestream_draining = False
 # {job_id: {"thread": Thread, "done": Event, "result": str, "started": float}}
 _livestream_finalizers = {}
 # FIX-AUDIT-L5: snapshot registry truoc restart de reconcile sau exec.
-_LIVESTREAM_REGISTRY_SNAPSHOT = "/var/tmp/nas_api_livestream_registry.json"
+_LIVESTREAM_REGISTRY_SNAPSHOT = os.path.join(SYSTEM_DB_DIR, "livestream_registry.json")
+_LIVESTREAM_RESTART_STATES = ("recording", "stopping", "timeout", "finalizing")
+_livestream_saved_registry = None
+
+
+def _write_private_runtime_file(path, data):
+    directory = os.path.dirname(path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=directory, prefix=".nas-runtime-", delete=False) as handle:
+            tmp = handle.name
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _livestream_proc_identity(pid):
+    if not pid or pid < 2:
+        return None
+    try:
+        with open("/proc/%d/stat" % pid) as handle:
+            raw = handle.read()
+        fields = raw[raw.rfind(")") + 2:].split()
+        if fields[0] in ("Z", "X") or int(fields[2]) != pid or int(fields[3]) != pid:
+            return None
+        with open("/proc/sys/kernel/random/boot_id") as handle:
+            return "%s:%s" % (handle.read().strip(), fields[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _livestream_has_leader(info):
+    identity = info.get("_proc_identity")
+    if identity:
+        pid = info.get("pid")
+        if _livestream_proc_identity(pid) == identity:
+            return True
+        # exec can leave us as the parent of an adopted recorder that exited.
+        if pid and info.get("_proc") is None:
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except OSError:
+                pass
+        return False
+    try:
+        proc = info.get("_proc")
+        return proc is not None and proc.poll() is None
+    except OSError:
+        return False
+
+
+def _livestream_snapshot_registry_locked():
+    global _livestream_saved_registry
+    jobs = {}
+    for jid, info in _livestream_jobs.items():
+        if info.get("status") in _LIVESTREAM_RESTART_STATES and info.get("_proc_identity"):
+            jobs[jid] = {key: value for key, value in info.items()
+                         if not key.startswith("_") or key in ("_proc_identity", "_generation", "_kill_ts")}
+    # Avoid writing observations such as file size on every watchdog tick.
+    state = {jid: (info["status"], info.get("pid"), info.get("_kill_ts")) for jid, info in jobs.items()}
+    if state != _livestream_saved_registry:
+        _write_private_runtime_file(_LIVESTREAM_REGISTRY_SNAPSHOT,
+                                    json.dumps({"jobs": jobs}).encode("utf-8"))
+        _livestream_saved_registry = state
 
 
 def _livestream_snapshot_registry():
-    """Ghi snapshot nhe (khong Popen) cua registry ra file truoc restart."""
-    try:
-        snap = {}
-        with _livestream_lock:
-            for jid, info in list(_livestream_jobs.items()):
-                snap[jid] = {k: v for k, v in info.items()
-                             if not k.startswith("_proc") and k != "_proc"}
-        with open(_LIVESTREAM_REGISTRY_SNAPSHOT, "w") as f:
-            json.dump({"ts": time.time(), "jobs": snap}, f)
-    except Exception as e:
-        log.warning("[Livestream] Snapshot registry that bai: %s", e)
+    with _livestream_lock:
+        _livestream_snapshot_registry_locked()
 
 
 def _livestream_reconcile_after_restart():
-    """Sau exec (registry rong), doc snapshot cu: job nao dang recording thi
-    danh dau interrupted (khong mat han), de watcher/UI biet ma xu ly lai."""
+    # Restore recording jobs before any cleanup, watcher or API accepts work.
     try:
-        if not os.path.exists(_LIVESTREAM_REGISTRY_SNAPSHOT):
-            return
-        with open(_LIVESTREAM_REGISTRY_SNAPSHOT) as f:
-            snap = json.load(f)
-        jobs = (snap or {}).get("jobs", {})
-        if not jobs:
-            return
+        with open(_LIVESTREAM_REGISTRY_SNAPSHOT, encoding="utf-8") as handle:
+            jobs = json.load(handle)["jobs"]
+        adopted = 0
         with _livestream_lock:
-            for jid, old in jobs.items():
-                if jid in _livestream_jobs:
+            for jid, info in jobs.items():
+                if info.get("status") not in _LIVESTREAM_RESTART_STATES:
                     continue
-                if old.get("status") in ("recording", "starting", "stopping", "timeout"):
-                    _livestream_jobs[jid] = {
-                        "url": old.get("url", ""),
-                        "platform": old.get("platform", ""),
-                        "recording_key": old.get("recording_key", ""),
-                        "status": "error",
-                        "error_reason": "Service restart giua chung ghi — can kiem tra file output.",
-                        "output_file": old.get("output_file", ""),
-                        "output_dir": old.get("output_dir", _LIVESTREAM_DIR),
-                        "file_stem": old.get("file_stem", ""),
-                        "direct_output_path": old.get("direct_output_path", ""),
-                        "log_file": old.get("log_file", ""),
-                        "started_ts": old.get("started_ts", 0),
-                        "interrupted_by_restart": True,
-                    }
-        log.info("[Livestream] Reconcile sau restart: %d job cu danh dau interrupted.", len(jobs))
-    except Exception as e:
+                if info.get("_proc_identity") and _livestream_has_leader(info):
+                    adopted += 1
+                else:
+                    # Let the watchdog recover the output without probing a reused PID.
+                    info["status"] = "recording"
+                    info["pid"] = 0
+                    info["interrupted_by_restart"] = True
+                _livestream_jobs[jid] = info
+        log.info("[Livestream] Da nhan lai %d tien trinh ghi trong %d tac vu.", adopted, len(jobs))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError, KeyError) as e:
         log.warning("[Livestream] Reconcile registry that bai: %s", e)
+
+
 _livestream_recent_error_cooldown_sec = 300
 # FIX-STALL-BACKOFF: stall kill dat cooldown dai rieng (2h). Cooldown chung 5p
 # khien watcher ghi lai ngay stream dang dung -> vong lap kill-ghi-kill spam
@@ -19720,6 +20716,11 @@ def _livestream_group_owned_by_job(pgid, info):
                 return True, False
     except Exception:
         pass
+    identity = info.get("_proc_identity")
+    if identity:
+        leader = _livestream_proc_identity(pgid)
+        if leader is not None:
+            return leader == identity, False
     members = _livestream_pids_in_group(pgid)
     if not members:
         return False, True
@@ -19758,6 +20759,8 @@ def _livestream_orphan_group_cleanup(jid, info, pid):
     try:
         pgid = int(pid)
     except Exception:
+        return True
+    if pgid < 2:
         return True
     owned, empty = _livestream_group_owned_by_job(pgid, info)
     if empty:
@@ -20171,7 +21174,7 @@ def _livestream_watchdog():
     while True:
         try:
             time.sleep(60)  # Kiểm tra mới ph?t
-            ytdlp_active = False
+
             _cleanup_stale_job_tmp(max_age_hours=24)
             _cleanup_runtime_tmp_artifacts(max_age_minutes=30)
             _cleanup_livestream_junk()
@@ -20226,7 +21229,7 @@ def _livestream_watchdog():
             # do not stay 'running' forever if client never polls /api/ytdlp/status.
             try:
                 with _ytdlp_lock:
-                    _ydl_changed = False
+
                     for _yjid, _yinfo in list(_ytdlp_jobs.items()):
                         _yproc = _yinfo.get("_proc")
                         _ypid = _yinfo.get("pid")
@@ -20249,9 +21252,7 @@ def _livestream_watchdog():
                         if _ydead:
                             _cleanup_job_tmp(_yinfo.get("tmp_dir", ""))
                             _ytdlp_jobs.pop(_yjid, None)
-                            _ydl_changed = True
-                    if _ydl_changed:
-                        _set_thumbnail_auto_block("ytdlp", len(_ytdlp_jobs) > 0)
+
             except Exception as _ye:
                 log.warning("[Livestream] Reap ytdlp jobs lỗi: %s", _ye)
             # FIX-AUDIT-L5: danh sach remux thu thap trong vong lock, xu ly NGOAI
@@ -20278,12 +21279,7 @@ def _livestream_watchdog():
                         pass
                     pid = info.get("pid")
                     # Kiểm tra process con song khong
-                    is_running = False
-                    try:
-                        os.kill(pid, 0)
-                        is_running = True
-                    except Exception:
-                        pass
+                    is_running = _livestream_has_leader(info)
 
                     if not is_running:
                         # FIX-AUDIT-L2/L3: cha chet nhung group con song -> graceful
@@ -20347,13 +21343,13 @@ def _livestream_watchdog():
                                 if candidate and os.path.exists(candidate):
                                     final_path = candidate
                                     break
-                            if final_path and final_path.lower().endswith(".mp4") and not _livestream_video_is_playable(final_path):
-                                broken_path = _quarantine_broken_livestream_file(final_path)
-                                info["output_file"] = os.path.basename(broken_path) if broken_path else os.path.basename(final_path) + ".broken"
-                                info["direct_output_path"] = broken_path
-                                info["file_size"] = 0
-                                info["error_reason"] = "Tệp MP4 thiếu metadata moov atom hoặc ffprobe không đọc được."
-                                log.error("[Livestream] Job %s: MP4 không hợp lệ, đã chuyển sang .broken: %s", jid, info["output_file"])
+                            if final_path and final_path.lower().endswith(".mp4") and not info.get("_remux_pending"):
+                                generation = info.get("_generation", 0)
+                                info["_remux_pending"] = final_path
+                                info["_remux_generation"] = generation
+                                pending_remux.append((jid, final_path, generation))
+                                info["status"] = "finalizing"
+                                continue
                         except Exception as e:
                             log.warning("[Livestream] Job %s: không kiểm tra được MP4 sau ghi: %s", jid, e)
 
@@ -20402,7 +21398,7 @@ def _livestream_watchdog():
 
                         # Ghi log
                         try:
-                            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+                            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
                             cur = conn.cursor()
                             file_size_str = format_bytes(info.get("file_size", 0))
                             msg = "Livestream %s đã ghi xong: %s (%s)" % (
@@ -20509,6 +21505,10 @@ def _livestream_watchdog():
                             except Exception:
                                 pass
 
+                try:
+                    _livestream_snapshot_registry_locked()
+                except OSError as e:
+                    log.warning("[Livestream] Không lưu được registry: %s", e)
                 active = any(j.get("status") == "recording" for j in _livestream_jobs.values())
             _index_mutated_directories(finished_directories)
             # FIX-AUDIT-L5: remux NGOAI lock (ffmpeg toi 600s). Commit co kiem
@@ -20531,7 +21531,13 @@ def _livestream_watchdog():
 
                     def _fx_run(_flv=_rflv, _box=_fx_box, _ev=_fx_done):
                         try:
-                            _box["result"] = _remux_flv_to_mp4(_flv)
+                            if _flv.lower().endswith(".mp4"):
+                                if _livestream_video_is_playable(_flv):
+                                    _box["result"] = _flv
+                                else:
+                                    _quarantine_broken_livestream_file(_flv)
+                            else:
+                                _box["result"] = _remux_flv_to_mp4(_flv)
                         except Exception as _rx:
                             log.warning("[Livestream] Job remux ngoai lock that bai: %s", _rx)
                             _box["result"] = ""
@@ -20565,29 +21571,20 @@ def _livestream_watchdog():
                             # cuoi: thanh cong + playable -> finished/SUCCESS;
                             # that bai/.broken -> error (khong giu finished cu).
                             if _mp4:
+                                _ri["output_file"] = os.path.basename(_mp4)
                                 try:
-                                    _ok_play = _livestream_video_is_playable(_mp4)
+                                    _ri["file_size"] = os.path.getsize(_mp4)
                                 except Exception:
-                                    _ok_play = False
-                                if _ok_play:
-                                    _ri["output_file"] = os.path.basename(_mp4)
-                                    try:
-                                        _ri["file_size"] = os.path.getsize(_mp4)
-                                    except Exception:
-                                        pass
-                                    _ri["direct_output_path"] = _mp4
-                                    _ri["status"] = "finished"
-                                    _ri["finished_at"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-                                    log.info("[Livestream] Job %s: remux FLV -> MP4 OK (%s)",
-                                             _rjid, os.path.basename(_mp4))
-                                    _log_livestream_event(
-                                        "SUCCESS", _rjid, _ri,
-                                        "Đã lưu thành công (%s)." % format_bytes(int(_ri.get("file_size", 0) or 0)),
-                                        "finished")
-                                else:
-                                    _ri["status"] = "error"
-                                    _ri["error_reason"] = "Tep MP4 sau remux khong playable."
-                                    _ri["finished_at"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                                    pass
+                                _ri["direct_output_path"] = _mp4
+                                _ri["status"] = "finished"
+                                _ri["finished_at"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                                log.info("[Livestream] Job %s: tệp MP4 sẵn sàng (%s)",
+                                         _rjid, os.path.basename(_mp4))
+                                _log_livestream_event(
+                                    "SUCCESS", _rjid, _ri,
+                                    "Đã lưu thành công (%s)." % format_bytes(int(_ri.get("file_size", 0) or 0)),
+                                    "finished")
                             else:
                                 _broken = _rflv + ".broken"
                                 if os.path.exists(_broken):
@@ -20607,6 +21604,8 @@ def _livestream_watchdog():
                                     _ri["error_reason"] = "Tep nguon da bien mat truoc khi remux hoan tat."
                                 _ri["status"] = "error"
                                 _ri["finished_at"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                            _cleanup_job_tmp(_ri.get("tmp_dir", ""))
+                            _cleanup_job_tmp(_ri.get("wrapper_dir", ""))
                             _ri.pop("_remux_pending", None)
                             _ri.pop("_remux_generation", None)
                     except Exception as _rc:
@@ -20628,14 +21627,10 @@ def _livestream_watchdog():
                             _cleanup_job_tmp(info.get("tmp_dir", ""))
                             _ydl_dirs.add(info.get("folder", ""))
                             del _ytdlp_jobs[jid]
-                        else:
-                            ytdlp_active = True
                     if _ydl_dirs:
                         _index_mutated_directories([d for d in _ydl_dirs if d])
             except NameError:
-                ytdlp_active = False
-            _set_thumbnail_auto_block("livestream", active)
-            _set_thumbnail_auto_block("ytdlp", ytdlp_active)
+                pass
         except Exception as e:
             log.error("[Livestream] Lỗi watchdog: %s", e)
             _add_system_log_once("livestream_watchdog_exception", "ERROR", "Livestream", "Watchdog livestream loi: %s" % normalize_vietnamese_message(str(e))[:240], 120)
@@ -20917,25 +21912,28 @@ def _load_tiktok_watch_state():
 # nhat theo mtime giua hai noi.
 _TIKTOK_WATCH_MIRROR = "/etc/nas/state/tiktok_live_watch.json"
 
+_tiktok_watch_saved_state = None
+
 def _save_tiktok_watch_state():
-    primary_ok = False
-    mirror_ok = False
-    payload = json.dumps(_tiktok_watch_state, ensure_ascii=False)
-    # Primary (HDD) disabled to reduce I/O
-    primary_ok = True
-    # Mirror (eMMC, luon ghi de state khong mat khi HDD chet)
+    global _tiktok_watch_saved_state
+    durable = dict(_tiktok_watch_state)
+    observations = ("last_check", "last_live", "live_session_last_live")
+    durable["users"] = [
+        {key: value for key, value in user.items() if key not in observations}
+        for user in durable.get("users", [])
+    ]
+    signature = json.dumps(durable, ensure_ascii=False, sort_keys=True)
+    if signature == _tiktok_watch_saved_state:
+        return True
     try:
         os.makedirs(os.path.dirname(_TIKTOK_WATCH_MIRROR), exist_ok=True)
-        tmp = _TIKTOK_WATCH_MIRROR + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(payload)
-        os.replace(tmp, _TIKTOK_WATCH_MIRROR)
-        mirror_ok = True
-    except Exception as e:
-        log.error("[TikTokWatch] Không lưu được mirror (eMMC): %s", e)
-    if not primary_ok and not mirror_ok:
-        log.error("[TikTokWatch] LUU THAT BAI O CA HAI NOI — state se mat khi reboot")
-    return primary_ok or mirror_ok
+        payload = json.dumps(_tiktok_watch_state, ensure_ascii=False).encode("utf-8")
+        _write_private_runtime_file(_TIKTOK_WATCH_MIRROR, payload)
+        _tiktok_watch_saved_state = signature
+        return True
+    except OSError as e:
+        log.error("[TikTokWatch] Không lưu được trạng thái: %s", e)
+        return False
 
 def _normalize_tiktok_username(username):
     username = (username or "").strip()
@@ -21040,8 +22038,57 @@ def _audit_cookie_access(action, path, ok, reason=""):
 
 
 def _tiktok_cookies_path():
-    return os.path.join(WEBDAV_FILE_ROOT, "cookies.txt")
+    global _tiktok_cookie_sync_at, _tiktok_cookie_source_version
+    runtime = _TIKTOK_RUNTIME_COOKIES
+    source = os.path.join(WEBDAV_FILE_ROOT, "cookies.txt")
+    with _tiktok_cookie_sync_lock:
+        now = time.monotonic()
+        directory = os.path.dirname(runtime)
+        if os.path.realpath(directory) != directory:
+            return ""
+        if now >= _tiktok_cookie_sync_at:
+            try:
+                os.makedirs(directory, mode=0o700, exist_ok=True)
+                if not _cookie_path_is_confined(source):
+                    _audit_cookie_access("read", source, False, "watcher_runtime_sync")
+                    raise ValueError("cookie source outside allowed directories")
+                source_stat = os.stat(source, follow_symlinks=False)
+                version = (source_stat.st_dev, source_stat.st_ino, source_stat.st_size,
+                           source_stat.st_mtime_ns, source_stat.st_ctime_ns)
+                if version != _tiktok_cookie_source_version or not os.path.isfile(runtime):
+                    if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size > 4 * 1024 * 1024:
+                        raise ValueError("invalid cookie source file")
+                    _audit_cookie_access("read", source, True, "watcher_runtime_sync")
+                    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd, "rb") as handle:
+                        opened = os.fstat(handle.fileno())
+                        if (opened.st_dev, opened.st_ino) != version[:2]:
+                            raise ValueError("cookie source changed during open")
+                        data = handle.read(4 * 1024 * 1024 + 1)
+                    if len(data) > 4 * 1024 * 1024:
+                        raise ValueError("cookie source exceeds size limit")
+                    _write_private_runtime_file(runtime, data)
+                    _tiktok_cookie_source_version = version
+            except (OSError, ValueError):
+                _tiktok_cookie_source_version = None
+                try:
+                    os.unlink(runtime)
+                except OSError:
+                    pass
+            _tiktok_cookie_sync_at = now + _TIKTOK_COOKIES_CHECK_INTERVAL
+        try:
+            info = os.lstat(runtime)
+            allowed = (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                       and info.st_uid == os.geteuid() and _cookie_path_is_confined(runtime))
+        except OSError:
+            allowed = False
+        return runtime if allowed else ""
 
+
+_tiktok_cookie_sync_lock = threading.Lock()
+_TIKTOK_RUNTIME_COOKIES = "/etc/nas/cookies.runtime.txt"
+_tiktok_cookie_sync_at = 0.0
+_tiktok_cookie_source_version = None
 def _parse_cookies_sessionid_expiry(path):
     """Đọc cookies.txt (Netscape format), trả về (epoch_expiry, sessionid_value) cho sessionid TikTok.
     Chỉ đọc file trong phạm vi được phép (_cookie_path_is_confined) và ghi nhật ký kiểm toán."""
@@ -21114,7 +22161,7 @@ def _check_cookies_status(force=False):
     và khi phục hồi về valid — để user biết ngay cả khi không mở app (xem /api/system_logs)."""
     path = _tiktok_cookies_path()
     now = time.time()
-    if not os.path.exists(path):
+    if not path:
         _tiktok_cookies_cache.update({"status": "missing", "message": "Chưa có cookies.txt ở thư mục gốc WebDAV", "checked_at": now, "file_mtime": 0, "expiry": 0, "expiry_str": "", "days_left": -1.0})
         _add_system_log_once("tiktok_cookies_missing", "ERROR", "TikTokWatch", "Chưa có cookies.txt ở thư mục gốc WebDAV — watcher không phát hiện được live.", 86400)
         return dict(_tiktok_cookies_cache)
@@ -21343,6 +22390,11 @@ def _parse_tiktok_live_room_state(html):
     """
     if not html:
         return False, "", -1, "empty html"
+    read_room = getattr(globals().get("rust_bridge"), "parse_tiktok_live_room_rust", None)
+    if read_room is not None:
+        room = read_room(html)
+        if room is not None:
+            return room
     lowered = html.lower()
     try:
         # FIX-REVIEW-193369e-#12: CHI helper slice an toan — xoa loop cu.
@@ -21454,6 +22506,12 @@ def _extract_tiktok_live_media_urls_scoped(html, room_id):
         return []
 
     # 1. Trích xuất trực tiếp từ cấu trúc LiveRoom trong SIGI_STATE (chính xác 100%, đúng phòng đích)
+    read_urls = getattr(globals().get("rust_bridge"), "extract_tiktok_live_urls_rust", None)
+    if room_id and read_urls is not None:
+        urls = read_urls(html, room_id, _tiktok_effective_html_cap())
+        if urls is not None:
+            return urls
+
     sigi_json = _tiktok_sigi_object_slice(html)
     if sigi_json:
         try:
@@ -21793,47 +22851,54 @@ def _tiktok_stream_url_seems_live(stream_url, cookies_path="", user_agent=""):
     except Exception as e:
         return False, "Không kiểm tra được URL stream: %s" % normalize_vietnamese_message(str(e))[:100]
 
-def _check_tiktok_user_live(username):
-    # yt-dlp --simulate hay bi TikTok bot-block tu IP datacenter/NAS nen tin hieu
-    # khong dang tin cay. Dung cung phuong phap nhu /api/livestream/record:
-    # curl trang HTML live cua user (vi browser UA + cookies neu co) roi tim
-    # pattern FLV trong embedded JSON — neu co thi user dang live.
-    live_url = "https://www.tiktok.com/@%s/live" % username
-    cookies_path = os.path.join(WEBDAV_FILE_ROOT, "cookies.txt")
-    tiktok_user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    # In HTTP status code o cuoi response qua --write-out de phan biet bi block (403/429)
-    # voi "page tr? v? nhung khong co stream" (200 nhung empty / not-live).
-    sentinel = "\n__HTTP_STATUS__:"
+def _check_tiktok_users_live(usernames):
+    cookies_path = _tiktok_cookies_path()
+    user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    html_cap = _tiktok_effective_html_cap()
     curl_cmd = [
-        "curl", "-4", "-s", "-L",
-        "--max-time", "6",
-        "--connect-timeout", "4",
-        "-A", tiktok_user_agent,
+        "curl", "-q", "-4", "-s", "-L", "--max-time", "6", "--connect-timeout", "4",
+        "--max-filesize", str(4 * 1024 * 1024),
+        "-A", user_agent,
         "-H", "Referer: https://www.tiktok.com/",
         "-H", "Accept-Language: en-US,en;q=0.9,vi;q=0.8",
         "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "-w", "%s%%{http_code}" % sentinel,
+        "-w", "%{http_code}\n",
     ]
-    if os.path.exists(cookies_path):
+    if cookies_path:
+        _audit_cookie_access("read", cookies_path, True, "watcher_batch")
         curl_cmd.extend(["-b", cookies_path])
-    curl_cmd.append(live_url)
     try:
-        proc = subprocess.run(curl_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
-        raw = (proc.stdout or b"").decode("utf-8", errors="ignore")
-        # Tach body va http_code
-        idx = raw.rfind(sentinel)
-        if idx >= 0:
-            html = raw[:idx]
-            http_code = raw[idx + len(sentinel):].strip()
-        else:
-            html = raw
-            http_code = "?"
-        try:
-            _html_cap_chk = _tiktok_effective_html_cap()
-        except Exception:
-            _html_cap_chk = 786432
-        if len(html) > _html_cap_chk:
-            html = html[:_html_cap_chk]
+        with tempfile.TemporaryDirectory() as directory:
+            outputs = [os.path.join(directory, str(i)) for i in range(len(usernames))]
+            for username, output in zip(usernames, outputs):
+                url = "https://www.tiktok.com/@%s/live" % urllib.parse.quote(username, safe="")
+                curl_cmd.extend(["-o", output, url])
+            proc = subprocess.run(curl_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  timeout=6 * len(usernames) + 4)
+            codes = (proc.stdout or b"").decode("ascii", errors="ignore").splitlines()
+            if len(codes) != len(usernames):
+                raise ValueError("missing per-account HTTP status")
+            results = {}
+            for username, output, code in zip(usernames, outputs, codes):
+                html = ""
+                if code != "000":
+                    try:
+                        with open(output, "rb") as handle:
+                            html = handle.read(html_cap).decode("utf-8", errors="ignore")
+                    except OSError:
+                        pass
+                results[username.lower()] = _parse_tiktok_watch_response(
+                    html, code, cookies_path, user_agent)
+            return results
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {username.lower(): (False, "unknown: không nhận được phản hồi TikTok")
+                for username in usernames}
+
+
+def _parse_tiktok_watch_response(html, http_code, cookies_path, tiktok_user_agent):
+    if http_code in ("401", "403", "429"):
+        return False, "unknown: TikTok chặn tạm thời HTTP %s" % http_code
+    try:
         if not html.strip():
             # Trang trong thuong la TikTok bot-block tam thoi — không ph?i lỗi that su.
             # Coi la offline de watcher tiep tuc kiểm tra lan sau (không l?u last_error).
@@ -21871,8 +22936,6 @@ def _check_tiktok_user_live(username):
         for sig in challenge_signals:
             if sig in lowered and not media_urls:
                 return False, "unknown: TikTok yêu cầu xác minh/captcha tạm thời"
-        if http_code in ("401", "403", "429"):
-            return False, "unknown: TikTok chặn tạm thời HTTP %s" % http_code
         offline_signals = (
             "live has ended",
             "this live has ended",
@@ -21893,7 +22956,6 @@ def _check_tiktok_user_live(username):
         return False, "unknown: chưa thấy URL stream, chưa xác nhận user đã dừng live"
     except Exception as e:
         return False, "Không kiểm tra được livestream: %s" % normalize_vietnamese_message(str(e))[:120]
-
 def _start_tiktok_watch_record(username):
     """Goi record trong cung process, tra (job_id, message, outcome).
 
@@ -21952,7 +23014,9 @@ def _start_tiktok_watch_record(username):
                 except Exception:
                     pass
             return jid, data.get("message", ""), outcome
-        return "", normalize_vietnamese_message(data.get("error") or data.get("detail") or ("HTTP %d" % status_code))[:200], "failed"
+        message = normalize_vietnamese_message(
+            data.get("error") or data.get("detail") or ("HTTP %d" % status_code))[:200]
+        return "", message, "busy" if data.get("code") == "NAS_BUSY" else "failed"
     except Exception as e:
         return "", "NAS không khởi tạo được tác vụ ghi livestream: %s" % normalize_vietnamese_message(str(e))[:120], "failed"
 
@@ -22002,44 +23066,18 @@ def _tiktok_live_watchdog():
                     continue
                 pending_checks.append((user, username, now_str))
 
-            # TikTok checks are network/HTML heavy on this ARM NAS. Keep concurrency low
-            # so a 30+ user watch list cannot starve API/status requests.
-            max_workers = 1 if pending_checks else 0
+            # Bound temporary HTML and refresh the watchdog heartbeat between batches.
             check_results = {}
-            if pending_checks:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-                    future_map = {
-                        executor.submit(_check_tiktok_user_live, username): (user, username, now_str)
-                        for user, username, now_str in pending_checks
-                    }
-                    for future in concurrent.futures.as_completed(future_map):
-                        _tiktok_watch_runtime["last_heartbeat"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-                        user, username, now_str = future_map[future]
-                        try:
-                            check_results[username.lower()] = future.result()
-                        except Exception as e:
-                            check_results[username.lower()] = (False, "Không kiểm tra được livestream: %s" % normalize_vietnamese_message(str(e))[:120])
+            for offset in range(0, len(pending_checks), 6):
+                batch = pending_checks[offset:offset + 6]
+                check_results.update(_check_tiktok_users_live([username for _, username, _ in batch]))
+                _tiktok_watch_runtime["last_heartbeat"] = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
 
             for user, username, now_str in pending_checks:
                 is_live, err = check_results.get(username.lower(), (False, "offline"))
                 checked_count += 1
                 user["last_check"] = now_str
                 if is_live:
-                    # SPEC_LIVESTREAM_LIMITS §3.1: watcher ton trong cap dong
-                    # (env > conf > default 2, clamp 1-8) thay vi cung 2.
-                    try:
-                        _watch_cap = int(globals().get("_get_livestream_max_concurrent", lambda: 2)())
-                    except Exception:
-                        _watch_cap = 2
-                    if _watch_cap < 1:
-                        _watch_cap = 1
-                    if _watch_cap > 8:
-                        _watch_cap = 8
-                    if started_count >= _watch_cap:
-                        user["status"] = "queued"
-                        user["last_error"] = "Dang xep hang, watcher se bat o vong ke tiep."
-                        changed = True
-                        continue
                     # FIX-AUDIT-L8: chi danh dau recording/session_recorded khi
                     # outcome la accepted/already_running CO process song.
                     # cooldown/failed -> giu watching + ly do, khong danh dau ghi.
@@ -22052,6 +23090,10 @@ def _tiktok_live_watchdog():
                         recording_count += 1
                         _tiktok_watch_mark_session_recorded(user, job_id, now_str)
                         log.info("[TikTokWatch] @%s đang live, NAS đã tự bắt đầu ghi job %s.", username, job_id)
+                    elif outcome == "busy":
+                        user["status"] = "queued"
+                        user["last_error"] = msg
+                        changed = True
                     else:
                         log.warning("[TikTokWatch] @%s đang live nhưng không bắt đầu ghi được: %s", username, msg)
                         if "User đã kết thúc live" not in msg and "offline" not in msg.lower():
@@ -22072,7 +23114,7 @@ def _tiktok_live_watchdog():
                         if offline_count < max_confirm:
                             user["status"] = "rechecking" if is_offline else "reconnecting"
                             user["job_id"] = user.get("live_session_job_id", "")
-                            can_reconnect = is_offline
+                            can_reconnect = is_unknown
                             if is_offline:
                                 user["last_error"] = "Chờ xác nhận user đã dừng live (%d/%d)" % (offline_count, max_confirm)
                             else:
@@ -22090,7 +23132,7 @@ def _tiktok_live_watchdog():
                                     started_count += 1
                                     recording_count += 1
                                     _tiktok_watch_mark_session_recorded(user, job_id, now_str)
-                                    log.info("[TikTokWatch] @%s nối lại ghi %s, job %s.", username, "trong lúc xác nhận offline" if is_offline else "sau lỗi tạm thời", job_id)
+                                    log.info("[TikTokWatch] @%s nối lại ghi %s, job %s.", username, "sau lỗi tạm thời", job_id)
                                 else:
                                     user["last_error"] = "Chưa nối lại được (%d/%d): %s" % (offline_count, max_confirm, normalize_vietnamese_message(msg))
                             changed = True
@@ -22419,72 +23461,8 @@ def api_livestream_record():
         # Chi check cho URL TikTok co @user/live; cac URL khac (FB/YT/Shopee) van di
         # qua flow cu vi format URL khac va probe nhanh hon.
         # Removed pre-flight check due to false negatives. Let yt-dlp try its best.
-        # Không gi?i h?n so luồng ghi cung; thay vao do check phan cung de
-        # bao ve NAS khoi tinh trang treo. Chap nhan luồng moi neu:
-        #   - CPU dang dung < 85%
-        #   - RAM con trong > 200MB
-        #   - Load average 1-phut < so core * 1.5
-        # Neu vuot bat ky nguong nao -> tu choi voi 429 + chi tiet so do.
-        with _livestream_lock:
-            active_count = sum(1 for j in _livestream_jobs.values() if j.get("status") == "recording")
-        try:
-            cpu_pct = psutil.cpu_percent(interval=0.4)
-        except Exception:
-            cpu_pct = 0.0
-        try:
-            mem = psutil.virtual_memory()
-            mem_free_mb = mem.available / (1024 * 1024)
-            mem_pct = mem.percent
-        except Exception:
-            mem_free_mb = 9999
-            mem_pct = 0.0
-        try:
-            cores = max(1, psutil.cpu_count(logical=True) or 1)
-            load1 = os.getloadavg()[0]
-        except Exception:
-            cores = 1
-            load1 = 0.0
-        hw_reason = ""
-        # CC-004 P0-5: ap cap config (admin, clamp 1-8) TRUOC HW-gate. Ban cu
-        # khong goi _get_livestream_max_concurrent() nen admin dat 2 van chay
-        # toi 16 ffmpeg+yt-dlp giet rk3328 1GB. 16 giu lam hard-ceiling.
-        try:
-            _cap_fn = globals().get("_get_livestream_max_concurrent")
-            cfg_cap = int(_cap_fn()) if callable(_cap_fn) else 2
-        except Exception:
-            cfg_cap = 2
-        _is_cap_limit = False
-        if active_count >= cfg_cap:
-            hw_reason = "Da dat gioi han %d luong ghi dong thoi (admin config)" % cfg_cap
-            _is_cap_limit = True
-        elif cpu_pct > 85:
-            hw_reason = "CPU %.0f%% quá cao" % cpu_pct
-        elif mem_free_mb < 200:
-            hw_reason = "RAM trống chỉ còn %.0f MB" % mem_free_mb
-        elif mem_pct > 90:
-            hw_reason = "RAM đang dùng %.0f%%" % mem_pct
-        elif load1 > cores * 1.5:
-            hw_reason = "Load average %.2f vượt %.1f (cores x 1.5)" % (load1, cores * 1.5)
-        # Cap an toan tuyet doi: 16 luồng song song, trảnh truong hop psutil tra
-        # so do sai khien NAS bi tham lam vo han.
-        if active_count >= 16:
-            hw_reason = "Đã có %d luồng ghi đồng thời (ngưỡng an toàn)" % active_count
-            _is_cap_limit = True
-        if hw_reason:
-            _err_payload = {
-                "error": "Không thể bắt đầu luồng mới: %s" % hw_reason,
-                "active_count": active_count,
-                "cpu_pct": round(cpu_pct, 1),
-                "mem_free_mb": int(mem_free_mb),
-                "load_avg_1min": round(load1, 2),
-            }
-            if _is_cap_limit:
-                _err_payload["code"] = "MAX_STREAMS"
-                _err_payload["reason"] = "max_concurrent"
-                _err_payload["cap"] = cfg_cap
-                _err_payload["active"] = active_count
-                _err_payload["retry_after_s"] = 60
-            return jsonify(_err_payload), 429
+        if not _livestream_has_parallel_headroom(cpu_interval=0.1):
+            return _livestream_busy_response()
 
         # Kiểm tra dung lượng HDD con lai
         try:
@@ -22588,6 +23566,7 @@ def api_livestream_record():
             )
         direct_tiktok_flv = False
         direct_output_file = ""
+        tiktok_room_id = ""
         _wrapper_dir = ""
         # FIX-P2-1: file_stem la prefix ten file THUC te cua job nay (khong
         # duoi, khong chua random cua job_id). Duy nhat theo gioi han cua
@@ -22681,12 +23660,10 @@ def api_livestream_record():
                 except Exception:
                     _rl, _rid, _rs, _rd = False, "", -1, "parse error"
                 if _rs == 4:
-                    log.info("[Livestream] TikTok HTML fallback: phong dich OFFLINE (status=4, room=%s) — bo qua media toan trang, dung yt-dlp path.", _rid)
-                    media_urls = []
-                else:
-                    # FIX-REVIEW-24/09-#9: room-bound — chi lay media cua phong dich.
-                    media_urls = _extract_tiktok_live_media_urls_scoped(html, _rid)
-                if not media_urls and _rs != 4:
+                    return jsonify({"error": "User đã kết thúc live.", "reason": "offline"}), 409
+                tiktok_room_id = _rid
+                media_urls = _extract_tiktok_live_media_urls_scoped(html, _rid)
+                if not media_urls:
                     log.warning("[Livestream] TikTok HTML fallback: HTML %d bytes nhưng không extract được URL media nào", len(html))
                     # Retry 1 lần với mobile UA
                     try:
@@ -22710,9 +23687,9 @@ def api_livestream_record():
                         except Exception:
                             _rl2, _rid2, _rs2, _rd2 = False, "", -1, "parse error"
                         if _rs2 == 4:
-                            media_urls = []
-                        else:
-                            media_urls = _extract_tiktok_live_media_urls_scoped(html2, _rid2 or _rid)
+                            return jsonify({"error": "User đã kết thúc live.", "reason": "offline"}), 409
+                        tiktok_room_id = _rid2 or _rid
+                        media_urls = _extract_tiktok_live_media_urls_scoped(html2, tiktok_room_id)
                         if media_urls:
                             html = html2
                             log.info("[Livestream] TikTok HTML retry: tìm được %d URL media", len(media_urls))
@@ -22881,6 +23858,7 @@ cookies = sys.argv[3]
 ua = sys.argv[4]
 initial_url = sys.argv[5] if len(sys.argv) > 5 else ""
 tried_urls = set()
+expected_room_id = sys.argv[6] if len(sys.argv) > 6 else ""
 
 def extract_media_urls(html):
     urls = []
@@ -22994,17 +23972,32 @@ def get_media_url():
     cmd.append("https://www.tiktok.com/@%s/live" % username)
     try:
         html = subprocess.check_output(cmd, timeout=15).decode('utf-8', errors='ignore')
-        # FIX-REVIEW-P1-#12: room-bound reconnect. Chi xem xet object JSON cua
-        # phong dich (uniqueId/username khop). Phong khac (offline hay co URL)
-        # khong anh huong den quyet dinh cua phong nay.
-        _scope = _room_object_text(html, username)
-        if not _scope:
-            return ""
-        _has_off = ('"liveroomstatus":4' in _scope or '"liveroom":null' in _scope
-                    or 'livehasended' in _scope or 'thislivehasended' in _scope)
-        if _has_off:
-            return ""
-        urls = extract_media_urls(_scope)
+        urls = None
+        # Rust is authoritative only for the room ID confirmed before launch.
+        # Keep the username-scoped fallback for older libraries and missing IDs.
+        room_id = globals().get("expected_room_id", "")
+        if room_id:
+            try:
+                import sys as _runtime_sys
+                if "/opt" not in _runtime_sys.path:
+                    _runtime_sys.path.insert(0, "/opt")
+                from rust_bridge import parse_tiktok_live_room_rust, extract_tiktok_live_urls_rust
+                parsed = parse_tiktok_live_room_rust(html)
+                if parsed and parsed[1] == room_id:
+                    if parsed[2] == 4:
+                        return None
+                    urls = extract_tiktok_live_urls_rust(html, room_id, 786432)
+            except (ImportError, OSError, AttributeError):
+                pass
+        if urls is None:
+            _scope = _room_object_text(html, username)
+            if not _scope:
+                return ""
+            _has_off = ('"liveroomstatus":4' in _scope or '"liveroom":null' in _scope
+                        or 'livehasended' in _scope or 'thislivehasended' in _scope)
+            if _has_off:
+                return None
+            urls = extract_media_urls(_scope)
         for url in urls[:6]:
             probe = ["curl", "-4", "-s", "-L", "--http1.1", "-r", "0-1", "--max-time", "6", "--connect-timeout", "4", "-A", ua, "-H", "Referer: https://www.tiktok.com/", "-o", "/dev/null", "-w", "%{http_code}"]
             if os.path.exists(cookies) and "tiktokcdn" not in url.lower():
@@ -23042,6 +24035,8 @@ while True:
             pass
         break
     media_url = get_media_url()
+    if media_url is None:
+        break
     if not media_url:
         fail_count += 1
         if fail_count > 2: break
@@ -23104,7 +24099,7 @@ while True:
                 direct_output_file,
                 cookies_path,
                 tiktok_user_agent,
-                live_url
+                live_url, tiktok_room_id
             ]
         else:
             # Truong hop fallback: live_url co the la URL FLV CDN da scrape ra,
@@ -23212,64 +24207,36 @@ while True:
                     "error": "Phiên ghi của user này đang được khởi tạo, vui lòng chờ trạng thái cập nhật.",
                     "reason": "recording_starting",
                 }), 409
-            # HW-BUDGET: cap tổng recording đồng thời (dedup trên chỉ chặn trùng
-            # cùng user). Vượt cap → 429, watcher retry sau.
-            # FIX-REVIEW-24/09-#11: tinh ca stopping/timeout/finalizing (con
-            # writer) vao capacity — khong giai phong som khi nhom cu flush.
-            # SPEC_LIVESTREAM_LIMITS §3.1+3.3: cap doc dong (env > conf > default 2).
-            _live_active = sum(
-                1 for _j in _livestream_jobs.values()
-                if _j.get("status") in ("recording", "starting", "stopping", "timeout", "finalizing"))
-            _live_starting = sum(
-                1 for _c in _livestream_starting_claims.values()
-                if time.time() - float(_c.get("ts", 0) or 0) < 180)
-            try:
-                _live_cap = int(globals().get("_get_livestream_max_concurrent", lambda: 2)())
-            except Exception:
-                _live_cap = 2
-            try:
-                if _live_cap < 1:
-                    _live_cap = 1
-                if _live_cap > 8:
-                    _live_cap = 8
-            except Exception:
-                _live_cap = 2
-            if _live_active + _live_starting >= _live_cap:
-                log.warning("[Livestream] Từ chối phiên mới (%s): đã %d recording (cap %d)",
-                            recording_key, _live_active, _live_cap)
-                return jsonify({
-                    "error": "NAS đang ghi tối đa %d luồng, thử lại sau." % _live_cap,
-                    "reason": "max_concurrent",
-                    "code": "MAX_STREAMS",
-                    "cap": _live_cap,
-                    "active": _live_active + _live_starting,
-                    "retry_after_s": 60,
-                }), 429
+            now = time.time()
+            starting_count = sum(
+                1 for claim_info in _livestream_starting_claims.values()
+                if now - float(claim_info.get("ts", 0) or 0) < 180)
+            if not _livestream_has_parallel_headroom(starting_count):
+                return _livestream_busy_response()
             _livestream_starting_claims[recording_key] = {"ts": time.time(), "url": original_record_url}
             claimed_recording_key = recording_key
 
-        with open(log_file, "w") as lf:
-            lf.write("CMD: %s\n\n" % " ".join(cmd))
-            if tmp_dir:
-                lf.write("TMPDIR: %s\n\n" % tmp_dir)
-            # FIX-P2-2: start_new_session=True -> Popen tao process group rieng
-            # (proc.pid == PGID). Khi do _livestream_kill_pid dung os.killpg()
-            # moi thuc su ket ca cay (yt-dlp -> ffmpeg con). Neu khong, killpg
-            # luon fail va chi kill duoc PID cha, ffmpeg con song sot giu file.
-            proc = subprocess.Popen(
-                cmd,
-                stdout=lf, stderr=lf,
-                close_fds=True,
-                start_new_session=True,
-                env=_job_env_with_tmp(tmp_dir)
-            )
-
-        # job_id da duoc tinh som o tren (FIX-P2-2) de dung lam dinh danh file;
-        # tai day chi reuse, khong tinh lai (tranh 2 gia tri khac nhau).
-        # job_id = "live_%d_%s" % (int(time.time() * 1000), uuid.uuid4().hex[:6])
-        now_str = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-
         with _livestream_lock:
+            if _livestream_draining:
+                _livestream_starting_claims.pop(recording_key, None)
+                return _livestream_busy_response()
+            now_str = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+            with open(log_file, "w") as lf:
+                lf.write("CMD: %s\n\n" % " ".join(cmd))
+                if tmp_dir:
+                    lf.write("TMPDIR: %s\n\n" % tmp_dir)
+                # FIX-P2-2: start_new_session=True -> Popen tao process group rieng
+                # (proc.pid == PGID). Khi do _livestream_kill_pid dung os.killpg()
+                # moi thuc su ket ca cay (yt-dlp -> ffmpeg con). Neu khong, killpg
+                # luon fail va chi kill duoc PID cha, ffmpeg con song sot giu file.
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=lf, stderr=lf,
+                    close_fds=True,
+                    start_new_session=True,
+                    env=_job_env_with_tmp(tmp_dir)
+                )
+
             # FIX-AUDIT-L4: giu Popen handle + generation trong registry, khong chi
             # so PID. Watchdog reap co chu dich qua poll()/wait (khong phu thuoc
             # lan tao subprocess tiep theo), kill(pid,0) khong phan biet zombie.
@@ -23281,6 +24248,7 @@ while True:
                 "platform": platform,
                 "pid": proc.pid,
                 "_proc": proc,
+                "_proc_identity": _livestream_proc_identity(proc.pid),
                 "_generation": int(time.time() * 1000),
                 "status": "recording",
                 "output_dir": _LIVESTREAM_DIR,
@@ -23299,20 +24267,26 @@ while True:
                 "tmp_dir": tmp_dir,
                 "wrapper_dir": _wrapper_dir,
             }
+            try:
+                if not _livestream_jobs[job_id]["_proc_identity"] and proc.poll() is None:
+                    raise OSError("Không xác minh được danh tính tiến trình ghi")
+                _livestream_snapshot_registry_locked()
+            except OSError:
+                _livestream_kill_pid(proc.pid, job_id)
+                _livestream_jobs[job_id]["status"] = "stopping"
+                _livestream_jobs[job_id]["_kill_ts"] = time.time()
+                raise
             _livestream_starting_claims.pop(recording_key, None)
             claimed_recording_key = ""
             start_info = {k: v for k, v in _livestream_jobs[job_id].items() if not k.startswith("_")}
 
-        # T?m dùng thumbnail generator de nhuong CPU/IO cho viec ghi livestream.
-        # Watchdog se tu dong bo chan khi không cần luồng nao dang ghi.
-        _set_thumbnail_auto_block("livestream", True)
         display_source = "@%s" % watch_username if watch_username else (stable_id or platform)
         # Khong log "Bat dau ghi..." ngay lap tuc de tranh spam neu file size = 0.
         # Viec log se duoc thuc hien khi file_size > 0.
 
         # Ghi log h? thỏng
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
             cur = conn.cursor()
             display_source = "@%s" % watch_username if watch_username else (stable_id or platform)
             if watch_username:
@@ -23434,12 +24408,7 @@ def api_livestream_status():
                 updates[jid]["stall_suspected"] = True
                 updates[jid]["stall_since"] = last_size_time
 
-            is_running = False
-            try:
-                os.kill(pid, 0)
-                is_running = True
-            except Exception:
-                pass
+            is_running = _livestream_has_leader(info)
 
             # FIX-REVIEW-193369e-#3: GET KHONG CAP NHAT TRANG THAI VONG DOI.
             # Ban cu: group sach -> gan finished/error + finished_at + log ket
@@ -23625,7 +24594,7 @@ def api_livestream_stop():
 
             # Ghi log
             try:
-                conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+                conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
                 cur = conn.cursor()
                 cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
                             ("INFO", "Livestream",
@@ -23700,26 +24669,6 @@ def api_ytdlp_download():
         # Output template: ten file goc cua video, trong dest_dir
         output_template = os.path.join(dest_dir, "%(title).100s.%(ext)s")
 
-        # CC-004 P2-5: gioi han yt-dlp chay dong thoi (mac dinh 2, toi da 4) —
-        # truoc day khong cap, bam tai hang loat -> N tien trinh yt-dlp + ffmpeg
-        # merge giet RK3328 1GB (giong loi livestream cap 16 cu).
-        try:
-            _ydl_cap = int(_get_ytdlp_max_concurrent())
-        except Exception:
-            _ydl_cap = 2
-        try:
-            with _ytdlp_lock:
-                _active_ydl = _reap_ytdlp_jobs_locked()
-                _ydl_running = len(_active_ydl)
-            if _ydl_running >= _ydl_cap:
-                return jsonify({
-                    "error": "NAS dang tai toi da %d video cung luc, vui long doi xong roi tai tiep." % _ydl_cap,
-                    "running": _ydl_running,
-                    "cap": _ydl_cap,
-                }), 429
-        except Exception:
-            pass
-
         # P1-8: ytdlp_bin CHUA duoc dinh nghia trong scope nay (NameError khi
         # dung lenh). Cac endpoint khac (social/livestream) goi _find_ytdlp_bin()
         # dung cach. Tra 503 ro rang neu chua cai dat.
@@ -23762,8 +24711,9 @@ def api_ytdlp_download():
             os.makedirs(log_dir, exist_ok=True)
         except Exception:
             pass
-        log_file = os.path.join(log_dir, "ytdlp_%s.log" % int(time.time()))
-        tmp_dir = _make_hdd_tmp_dir("ytdlp_%s" % int(time.time()))
+        job_id = "ytdlp_%d_%s" % (int(time.time() * 1000), uuid.uuid4().hex[:8])
+        log_file = os.path.join(log_dir, job_id + ".log")
+        tmp_dir = _make_hdd_tmp_dir(job_id)
         if tmp_dir and cmd:
             cmd[-1:-1] = ["--paths", "temp:%s" % tmp_dir]
         if cmd:
@@ -23780,24 +24730,26 @@ def api_ytdlp_download():
             }
             if os.name != "nt":
                 _popen_kwargs["start_new_session"] = True
-            proc = subprocess.Popen(cmd, **_popen_kwargs)
-
-        job_id = "ytdlp_%d_%s" % (int(time.time() * 1000), uuid.uuid4().hex[:8])
-        with _ytdlp_lock:
-            _ytdlp_jobs[job_id] = {
-                "url": video_url,
-                "folder": dest_dir,
-                "pid": proc.pid,
-                "_proc": proc,
-                "started_at": datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
-                "log_file": log_file,
-                "tmp_dir": tmp_dir
-            }
-        _set_thumbnail_auto_block("ytdlp", True)
+            with _ytdlp_lock:
+                active = len(_reap_ytdlp_jobs_locked())
+                if not _nas_has_resource_headroom(24 * active, 4 * active):
+                    _cleanup_job_tmp(tmp_dir)
+                    return jsonify({"error": "NAS chưa đủ tài nguyên để tải thêm video.",
+                                    "code": "NAS_BUSY", "retry_after_s": 60}), 429
+                proc = subprocess.Popen(cmd, **_popen_kwargs)
+                _ytdlp_jobs[job_id] = {
+                    "url": video_url,
+                    "folder": dest_dir,
+                    "pid": proc.pid,
+                    "_proc": proc,
+                    "started_at": datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+                    "log_file": log_file,
+                    "tmp_dir": tmp_dir
+                }
 
         # Ghi log h? thỏng
         try:
-            conn = sqlite3.connect(DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
+            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
             cur = conn.cursor()
             cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
                         ("INFO", "SocialExtract",
@@ -23868,7 +24820,6 @@ def _reap_ytdlp_jobs_locked():
             del _ytdlp_jobs[jid]
         else:
             active[jid] = {k: v for k, v in info.items() if not str(k).startswith("_")}
-    _set_thumbnail_auto_block("ytdlp", len(active) > 0)
     return active
 
 
@@ -23883,11 +24834,31 @@ def api_ytdlp_status():
 
 # ============ KHOI CHAY HELPER FUNCTIONS (TOP-LEVEL) ============
 def _graceful_shutdown(signum, frame):
-    """Dung server sach, không để lai zombie."""
+    """Stop API-owned workers while leaving registered recorder groups alive."""
+    global _livestream_draining
     log.info("[Shutdown] Nhận tín hiệu %s, đang dọn dẹp...", signum)
+    recorder_groups = set()
+    with _livestream_lock:
+        _livestream_draining = True
+        for info in _livestream_jobs.values():
+            if info.get("status") not in _LIVESTREAM_RESTART_STATES or not info.get("_proc_identity"):
+                continue
+            pid = info.get("pid")
+            if pid and (_livestream_has_leader(info) or _livestream_group_owned_by_job(pid, info)[0]):
+                recorder_groups.add(pid)
+        try:
+            _livestream_snapshot_registry_locked()
+        except OSError as e:
+            log.warning("[Shutdown] Không lưu được registry: %s", e)
     try:
         parent = psutil.Process(os.getpid())
-        children = parent.children(recursive=True)
+        children = []
+        for child in parent.children(recursive=True):
+            try:
+                if os.getpgid(child.pid) not in recorder_groups:
+                    children.append(child)
+            except ProcessLookupError:
+                pass
         for child in children:
             try:
                 child.terminate()
@@ -23907,7 +24878,8 @@ def _graceful_shutdown(signum, frame):
         pass
     try:
         for info in list(_livestream_jobs.values()) + list(_ytdlp_jobs.values()):
-            _cleanup_job_tmp(info.get("tmp_dir", ""))
+            if info.get("pid") not in recorder_groups:
+                _cleanup_job_tmp(info.get("tmp_dir", ""))
         _cleanup_runtime_tmp_artifacts(max_age_minutes=30)
     except Exception:
         pass
@@ -24006,14 +24978,18 @@ def _auto_resource_reclaimer_thread():
             except Exception:
                 pass
 
-            try:
-                mem = psutil.virtual_memory()
-                if getattr(mem, 'available', mem.free) < 250 * 1024 * 1024:
-                    with open("/proc/sys/vm/drop_caches", "w") as f:
-                        f.write("3\n")
-                    log.info("[ResourceReclaimer] Đã tự động giải phóng Kernel Page Cache VFS.")
-            except Exception:
-                pass
+            # Giữ nguyên Kernel VFS dentry/inode & SQLite page cache để không bắt HDD đọc lại liên tục 24/7.
+            _rb_rec = globals().get("rust_bridge")
+            _reclaim_fn = getattr(_rb_rec, "reclaim_resources_rust", None) if _rb_rec is not None else None
+            if _reclaim_fn is not None:
+                _rep = _reclaim_fn("/tmp", emergency_drop_mb=0)
+                if isinstance(_rep, dict):
+                    if _rep.get("killed_pids") or _rep.get("removed_tmp_files"):
+                        log.info(
+                            "[ResourceReclaimer] Rust dọn dẹp: killed=%s tmp_removed=%d",
+                            _rep.get("killed_pids"), int(_rep.get("removed_tmp_files", 0)),
+                        )
+                    continue
 
             now = time.time()
             current_pid = os.getpid()
@@ -24121,6 +25097,30 @@ def _make_ssl_context(cert, key):
         return None
 
 
+def _start_systemd_watchdog(loop):
+    address = os.environ.get("NOTIFY_SOCKET")
+    try:
+        interval = int(os.environ.get("WATCHDOG_USEC", "0")) / 3000000.0
+        watchdog_pid = int(os.environ.get("WATCHDOG_PID", str(os.getpid())))
+    except ValueError:
+        return
+    if not address or interval <= 0 or watchdog_pid != os.getpid():
+        return
+    if address.startswith("@"):
+        address = chr(0) + address[1:]
+
+    def heartbeat():
+        try:
+            with _socket.socket(_socket.AF_UNIX, _socket.SOCK_DGRAM) as notifier:
+                notifier.setblocking(False)
+                notifier.sendto(b"WATCHDOG=1", address)
+        except OSError:
+            pass
+        loop.call_later(interval, heartbeat)
+
+    loop.add_callback(heartbeat)
+
+
 def run_flask():
     cert, key = _get_ssl_config()
     ssl_ctx = _make_ssl_context(cert, key)
@@ -24141,7 +25141,7 @@ def run_flask():
 
     try:
         from waitress import serve
-        serve(app, host="0.0.0.0", port=5050, threads=6, connection_limit=50)
+        serve(app, host="0.0.0.0", port=5050, threads=16, connection_limit=50)
     except ImportError:
         log.warning("Thiếu thư viện Waitress. Vui lòng chạy: pip3 install waitress")
         app.run(host="0.0.0.0", port=5050, debug=False, threaded=True)
@@ -24236,6 +25236,7 @@ if __name__ == "__main__":
     ws_server = tornado.httpserver.HTTPServer(ws_app, ssl_options=ws_ssl_opts)
     ws_server.add_socket(_ws_sock)
     log.info("Server đã khởi động thành công!")
+    _start_systemd_watchdog(main_loop)
     main_loop.start()
 
 

@@ -112,6 +112,32 @@ class NasWorkCoordinatorTests(unittest.TestCase):
                                         "", 1, 1, state="complete", now=5))
         self.assertEqual("index", work.claim_next(self.db_path, "nas-index", True, now=6, job_name="index")["name"])
 
+    def test_eco_thumbnail_defers_pending_index_only_with_matching_warm_catalogue(self):
+        work.request_job(self.db_path, "index", "/webdav", priority=100, now=1)
+        work.request_job(self.db_path, "thumbnail", "/webdav", priority=30, now=1)
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("ALTER TABLE index_state ADD COLUMN built INTEGER DEFAULT 0")
+            conn.execute("UPDATE index_state SET ready=0")
+        self.assertIsNone(work.claim_next(self.db_path, "thumb", True, now=2,
+                                         job_name="thumbnail", defer_index=True))
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("UPDATE index_state SET built=1, root=?", ("/other",))
+        self.assertIsNone(work.claim_next(self.db_path, "thumb", True, now=2,
+                                         job_name="thumbnail", defer_index=True))
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("UPDATE index_state SET root=?", ("/webdav",))
+        index = work.claim_next(self.db_path, "index", True, now=2, job_name="index")
+        self.assertIsNone(work.claim_next(self.db_path, "thumb", True, now=3,
+                                         job_name="thumbnail", defer_index=True))
+        self.assertTrue(work.checkpoint(self.db_path, "index", "index", index["token"],
+                                        "", 0, 1, state="paused", now=4))
+        self.assertIsNone(work.claim_next(self.db_path, "thumb", True, now=5,
+                                         job_name="thumbnail"))
+        claimed = work.claim_next(self.db_path, "thumb", True, now=5,
+                                  job_name="thumbnail", defer_index=True)
+        self.assertEqual("thumbnail", claimed["name"])
+        self.assertEqual("paused", work.get_status(self.db_path, "index", now=5)[0]["state"])
+
     def test_root_change_restarts_checkpoint_but_not_running_job(self):
         work.request_job(self.db_path, "index", "/old", now=1)
         first = work.claim_next(self.db_path, "nas", True, now=2)
