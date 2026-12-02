@@ -30,3 +30,57 @@ APK kiểm thử mới nhất đã cài qua ADB là `NASWebDAV-upload-032-aligne
 - WebView chạy `node --check app/src/main/assets/html5/app.js` và kiểm tra bố cục 320 px.
 - Android chạy `:app:assembleDebug` với JDK 21. Dùng bản build local hoặc `pushd` qua cmd trên UNC và cache Gradle riêng khi cần.
 - Backend chạy `python -m pytest tests/ -v -rs`. Chỉ định `NAS_DUPLICATE_TEST_BINARY` nếu muốn chạy ca tích hợp Rust với binary tương ứng.
+
+## Bàn giao giao diện thông báo, tìm kiếm và nhật ký — 26/11/2026
+
+- Ba mẫu người dùng cung cấp là Toast notifications #435, Search autocomplete #429 và Notification bell dropdown #074. Yêu cầu cho #429 áp dụng trên tất cả các ô tìm kiếm và bỏ viền vuông bên trong. Khi nhiều agent cùng thiết kế trên checkout này, phối hợp phạm vi trước khi chỉnh phần giao nhau. Người dùng yêu cầu cài APK qua ADB, thử thao tác thực và chụp màn hình.
+- Nhật ký hệ thống tập trung ở nút chuông trên thanh đầu trang. Các điểm vào nhật ký mở cùng một bảng. Bảng sử dụng dữ liệu NAS thật và giữ các thao tác lọc mức độ, làm mới, chia sẻ crash log và xóa nhật ký.
+- Bảng gọn mở bằng dialog, làm mờ nền 5 px và phủ lớp tối. Chạm ngoài để đóng, thao tác không xuyên xuống màn hình dưới. Nút Toàn màn hình và Thu nhỏ đổi kích thước cùng một bảng, giữ bộ lọc và vị trí đọc. Back hoặc Escape thu nhỏ trước rồi đóng. Nút đóng hoạt động trực tiếp ở cả hai chế độ.
+- Chuông và tài khoản dùng chung đường kính hiển thị 34 CSS px và vùng chạm 42 CSS px. Thanh điều hướng ứng dụng Android ẩn khi mở nhật ký và trở lại khi đóng. Bridge riêng onSystemLogVisibilityChanged truyền trạng thái cho cả năm tab. Trên WebView của máy thử, đơn vị chiều cao vh/dvh từng trả về 0, nên bảng dùng visualViewport.height với innerHeight dự phòng.
+- Mã WebView nằm trong app/src/main/assets/html5 tại index.html, account-408.css, system-logs-074.css, system-logs-074.js và app.js. Phần Android nằm trong NasHtmlDashboard.kt và NasNavGraph.kt. [Đặc tả #074](.specify/specs/html5-system-logs-074.md) và [kế hoạch](.specify/plans/html5-system-logs-074.md).
+- Đã cài đè APK debug 1.3.216 (bb7c866 · 261126.0058) qua ADB trên Galaxy S21 Ultra SM-G998U1. Đo được hai vòng tròn cùng kích thước và cùng tâm theo chiều dọc. Bảng mở rộng đủ 384 × 811,2 CSS px. Đã thử chạm ngoài, nút đóng, hai lần Back và mở lại. Với 90 mục tạm trong WebView, lọc còn 30 cảnh báo và giữ đúng dòng đang đọc khi đổi kích thước. Dữ liệu thử chỉ tồn tại trong giao diện.
+- Chrome đã kiểm tra ba khung 320×568, 768×1024 và 812×375, gồm Tab, Escape, bộ lọc và toast làm mới. Gradle assembleDebug và testDebugUnitTest thành công, 187 test Android đạt. Python có 341 test đạt, 7 bỏ qua, cả 8 test audit đạt. Các kết quả tương tác ở lượt này áp dụng cho bảng nhật ký. TalkBack và pinch zoom vẫn chưa được xác minh trong lượt này.
+- Ảnh thiết bị: [chuông cạnh tài khoản](artifacts/device/naswebdav-system-logs-controls.png), [bảng gọn và nền mờ](artifacts/device/naswebdav-system-logs-focused.png), [toàn màn hình](artifacts/device/naswebdav-system-logs-fullscreen.png).
+
+## Bàn giao nâng cấp toàn diện Lucian UX/UI Nhóm 1, 2 & 3 — 26–27/11/2026
+
+- **Nhóm 1 (Tác động cao hằng ngày)**:
+  - `#013` Stretchy switch (`switch-013.css`): Đồng bộ toàn bộ 11 công tắc Bật/Tắt (`role="switch"`) giữ nguyên `id` và sự kiện `change`.
+  - `#039` Sliding pill tabs & `#047` Period segmented control (`tabs-039.css`, `tabs-039.js`): Nền viên thuốc trượt đàn hồi tự động trên cả tab tĩnh lẫn modal động (`GIÁM SÁT`, `1h/6h/24h`, `Auto Backup`, `S.M.A.R.T`, `Livestream`, `Lịch ngủ`, `Quét trùng`).
+  - `#178` Bulk selection dock (`bulk-dock-178.css`, `bulk-dock-178.js`): Thanh thao tác hàng loạt kính nổi căn giữa, badge nảy số và vừa gọn khung `320px`.
+  - `#308` Grid-to-list morph & `#258` Blur-up photo loading (`files-motion-308.css`, `files-motion-308.js`): Chuyển chế độ xem FLIP giới hạn 24 mục trong viewport và ảnh thumbnail mờ-sang-nét.
+  - `#088` Empty folder & `#092` Empty search (`empty-state-088.css`, `app.js`): Minh họa thư mục trống + chip nới lỏng nhanh từng bộ lọc.
+  - `#085` Pull to refresh & `#043` Stretching pagination (`pull-refresh-085.*`, `pagination-043.*`): Kéo làm mới ở Dashboard/Files (bổ sung `refreshDashboard()` trong `NasHtmlDashboard.kt`) và chấm phân trang co giãn.
+- **Nhóm 2 (Điều khiển phần cứng, chia sẻ QR & an toàn thao tác)**:
+  - `#017` Tilting value bubble slider (`slider-017.css`, `slider-017.js`): Bong bóng nhiệt độ quạt `#fanOnSlider` / `#fanOffSlider` nghiêng theo vận tốc kéo.
+  - `#018` Rolling quantity stepper (`stepper-018.css`, `stepper-018.js`): 3 bộ đếm cộng/trừ cuộn số mượt cho ngưỡng Cảnh báo thông minh (`HDD °C`, `CPU %`, `Ổ đĩa %`).
+  - `#254` Share dialog + `#478` SVG QR offline + `#008` Copy-to-check (`share-qr-254.css`, `share-qr-254.js`, `NasHtmlDashboard.kt`): Hộp chia sẻ `#shareModal` chọn hạn `1h/6h/24h/7 ngày`, tạo mã QR `<svg>` chuẩn ISO/IEC 18004 chạy 100% offline cho cả liên kết tệp và tài khoản FTP Khách, kèm nút sao chép biến thành `✓ Đã chép`.
+  - `#336` Bottom sheet 3 nấc (`bottom-sheet-336.css`, `bottom-sheet-336.js`): Nâng cấp `#fileActionModal` và `#toolboxModal` hỗ trợ `peek / half / full` và kéo vuốt đóng.
+  - `#459` Dynamic Island (`dynamic-island-459.css`, `dynamic-island-459.js`): Mặc định thu gọn `#bgTasksCard` thành viên thuốc động kèm sóng equalizer & vòng tiến độ, chạm để bung chi tiết.
+  - `#003` Hold to confirm (`hold-confirm-003.css`, `hold-confirm-003.js`): Bảo vệ nhấn-giữ `1.1–1.2s` chống bấm nhầm trên nút *Xóa vĩnh viễn*, *Tự động dọn toàn bộ* (`index.html`) và *Khởi động lại NAS* (`login.html`).
+- **Nhóm 3 (Quản trị chuyên sâu)**:
+  - `#152` Drill-down treemap (`treemap-152.css`, `treemap-152.js`, `NasHtmlDashboard.kt`): Bản đồ ô dung lượng dưới `#472` hỗ trợ soi sâu thư mục qua WebDAV (`fetchTreemapFolder` / `openTreemapFolder`) và chế độ phân loại tệp.
+  - `#060` Day–night compare slider (`compare-060.css`, `compare-060.js`): Thanh trượt đối chiếu trực tiếp ảnh gốc A và bản sao B ngay trong `#dupPreviewModal`.
+  - `#238` Status uptime bars & `#198` Network path diagnosis (`status-net-238.css`, `status-net-238.js`): Bảng 24 vạch uptime dịch vụ ở tab `HỆ THỐNG` và sơ đồ chẩn đoán 3 chặng `Điện thoại → LAN/Tailscale → NAS` ở cả `HỆ THỐNG` lẫn `HIỆU NĂNG & MẠNG`.
+  - `#046` Command palette (`command-palette-046.css`, `command-palette-046.js`): Tìm nhanh không dấu toàn bộ công cụ & màn hình qua `Ctrl+K`, huy hiệu `Ctrl K` hoặc nút `⌘ Tìm nhanh` trong Hộp công cụ.
+- **Sửa lỗi build & unit test Android**:
+  - Lưu trữ dự phòng và dọn 26 tệp Compose cũ đã xóa từ commit `74d844f` bị sót untracked gây xung đột overload với `ToolboxBottomSheets.kt` (giữ nguyên `NasToastHost.kt`).
+  - Sửa `GlobalUiViewModel.undoToast` đánh dấu `undone = true`, xóa `undo = null` và cấp ID tuần tự qua `AtomicLong` để khớp hợp đồng `GlobalUiToastTest`.
+  - Ảnh bằng chứng trình duyệt (`390×844` & `320×568`, 0 lỗi console): lưu tại `artifacts/ui-audit-20261126/`.
+
+## Hậu kiểm Sự cố Mất kết nối Tailscale & Quy tắc Bắt buộc cho Codex — 01–02/12/2026
+
+### 1. Nguyên nhân gốc rễ sự cố ngày 01/12/2026 (`14:52` → `23:15`)
+- **Quá tải RAM/ZRAM & đầy eMMC khi build Rust trên NAS**: Lúc `14:31`, phiên Codex tạo `/root/naswebdav-build-20261201.PrXN4F` chạy `cargo build` đa luồng trực tiếp trên eMMC `/` (7 GB). Tới bước link cuối (`14:51–14:52`), `rustc`/`ld` vắt kiệt `978 MB` RAM + `zram1`, đóng băng userland suốt **12 phút**, làm `tailscaled` đứt kết nối điều khiển (`control: map response long-poll timed out!`) và để sót **`814 MB`** rác làm đầy `/` lên **`85%`** (cùng `34 MB` `/tmp/test_export.tsv` trên RAM).
+- **Lỗi ABI `glibc` khi cross-compile**: Bản `libnas_hasher_core.so` do Codex cross-compile sau đó dùng `glibc >= 2.33`, gây lỗi `OSError: undefined symbol: fstat64` khi nạp `ctypes.CDLL` trên Debian 9 Stretch (`glibc 2.24`).
+- **Double-NAT + UFW chặn phản hồi UPnP**: NAS (`192.168.100.254`) nằm sau 2 lớp NAT (`192.168.1.0/24` → Router ZTE `WAN 192.168.1.253` / `LAN 192.168.100.1`). Khi đường quốc tế đi trạm `derp-3` (Singapore) chập chờn, `ufw` trên NAS lại đánh rớt toàn bộ gói UDP unicast phản hồi UPnP từ `192.168.100.1` (`[UFW BLOCK]` mỗi 20 giây), khiến máy tính ở lớp `192.168.1.x` không thể nối thẳng vào NAS.
+
+### 2. Biện pháp đã áp dụng trên NAS & Quy tắc CẤM TÁI PHẠM cho Codex
+1. **CẤM build Rust trên `/` (eMMC) hoặc `/tmp` (RAM)**; **CẤM chạy `cargo build` không giới hạn luồng trên NAS**.
+   - Ưu tiên cross-compile nhắm đúng **`aarch64-unknown-linux-gnu.2.24`** (`glibc 2.24`) và **bắt buộc thử `ctypes.CDLL` trong `/tmp`** trên NAS trước khi thay thế `/opt/nas_hasher/libnas_hasher_core.so`.
+   - Nếu buộc phải biên dịch trên NAS: đặt `CARGO_TARGET_DIR` trên HDD (`/srv/dev-disk-by-label-data/.nas_build_tmp`), ép `CARGO_BUILD_JOBS=1`, chạy với `nice -n 19 ionice -c 3`, và luôn có `trap` xóa sạch thư mục tạm ngay khi kết thúc.
+2. **Bảo vệ Tailscale & UPnP**:
+   - Đã thêm luật bền vững `lan-gw-upnp-reply` trong `ufw-before-input` & `/etc/iptables/rules.v4` (`-i eth0 -s 192.168.100.1/32 -d 192.168.100.254/32 -p udp --dport 32768:65535 -j ACCEPT`) — chấm dứt 100% spam `[UFW BLOCK]`.
+   - Đã thêm `/etc/systemd/system/tailscaled.service.d/10-nas-priority.conf` (`Nice=-5`, `OOMScoreAdjust=-500`, `IOSchedulingPriority=2`). **CẤM gỡ bỏ hai cấu hình này.**
+3. **Đồng bộ nguồn (`3/3` tệp backend khớp MD5)**:
+   - Commit `34e5c45` đã hợp nhất đầy đủ Rust `nas_indexer` 2-worker RPC, `nas_hasher` `advise_consumed`, bảo mật API/firewall và bản vá Android (`SmartNetworkManager` probe 1 lượt không gửi `Authorization` rõ). Luôn đối khớp MD5 giữa `D:\Android\NASWebDAV\backend\` và `/opt/` trước khi đóng phiên.
