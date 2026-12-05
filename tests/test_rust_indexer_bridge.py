@@ -10,6 +10,7 @@ import os
 import sys
 import json
 import sqlite3
+import subprocess
 import tempfile
 import time
 import pytest
@@ -85,6 +86,30 @@ def test_stream_fast_index_fallback_on_missing_db():
     fake_db = os.path.join(tempfile.gettempdir(), "non_existent_fast_index_9999.db")
     stream = rust_bridge.stream_fast_index(fake_db)
     assert stream is None, "stream_fast_index must return None on missing DB to trigger fallback"
+
+
+@pytest.mark.parametrize("path", ["a/../outside", "a\\outside", "a//bad", "/absolute", "a/./bad", "a/\0bad"])
+def test_fast_index_rust_rejects_invalid_catalogue_path(tmp_path, path):
+    binary = os.environ.get("NAS_INDEXER_TEST_BINARY")
+    if not binary:
+        pytest.skip("Set NAS_INDEXER_TEST_BINARY to the rebuilt Rust indexer CLI")
+    database = str(tmp_path / "catalogue.db")
+    _create_sample_db(database)
+    conn = sqlite3.connect(database)
+    try:
+        conn.execute("INSERT INTO file_index VALUES(?,?,0,1,0,'image/jpeg')", (path, "bad"))
+        conn.commit()
+    finally:
+        conn.close()
+    result = subprocess.run(
+        [binary, "stream", database],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert result.returncode != 0
+    assert b"Invalid indexed path" in result.stderr
+    assert b'"/webdav/' + json.dumps(path)[1:-1].encode("ascii") + b'"' not in result.stdout
 
 
 def test_stream_fast_index_early_close():

@@ -85,9 +85,102 @@ APK kiểm thử mới nhất đã cài qua ADB là `NASWebDAV-upload-032-aligne
 3. **Đồng bộ nguồn (`3/3` tệp backend khớp MD5)**:
    - Commit `34e5c45` đã hợp nhất đầy đủ Rust `nas_indexer` 2-worker RPC, `nas_hasher` `advise_consumed`, bảo mật API/firewall và bản vá Android (`SmartNetworkManager` probe 1 lượt không gửi `Authorization` rõ). Luôn đối khớp MD5 giữa `D:\Android\NASWebDAV\backend\` và `/opt/` trước khi đóng phiên.
 
+## Rà soát đường xử lý Python và Rust — 02/12/2026
+
+| Luồng | Kết quả rà soát |
+| --- | --- |
+| Catalogue, tìm kiếm, danh sách tệp | Rust quét và cập nhật catalogue, truy vấn SQLite/FTS và xuất fast index. Lệnh `stream` và `verify` dùng chung bộ xuất Rust với một snapshot SQLite. Lệnh `stream` ghi JSON qua bộ đệm 64 KiB. |
+| Quét trùng | Rust tạo manifest, quét ứng viên và băm ba tầng. Hai bước tạo manifest và trao đổi cache chạy theo từng dòng trong tiến trình riêng. Binary cũ dùng Python streaming. Manifest truy vấn phạm vi theo khoảng khóa `path`. Tệp tạm ưu tiên cùng ổ dữ liệu, với thư mục tạm hệ thống dự phòng khi vị trí đó không ghi được. |
+| Ảnh, video, tải lên, USB và archive | Rust đã xử lý thumbnail ảnh, aHash, EXIF, probe header, SHA-256 tải tiếp, sao chép USB và ZIP/TAR. FFmpeg vẫn thực hiện giải mã video và remux. Nginx truyền trực tiếp media/thumbnail khi cấu hình X-Accel khả dụng. |
+| Dashboard và giám sát | Rust lấy snapshot hệ thống, phân tích SMART, ghi batch telemetry và tổng hợp dung lượng. Cache miss của dashboard OMV vẫn phụ thuộc thời gian chạy `omv-rpc`. |
+| Điều phối và tác vụ ngoài NAS | Flask kiểm tra quyền, điều phối lease và xác nhận catalogue trước dọn tệp trùng. Indexer dùng bộ phân giải thư mục của catalogue để xác thực đường dẫn trong manifest. Worker PC thực hiện tác vụ qua WebDAV nên cần đo riêng thời gian mạng, đọc đĩa và băm trước khi đổi ngôn ngữ. |
+
+Khi đo trên RK3328, tách thời gian chuẩn bị manifest, quét metadata, băm, nhập cache và chờ khóa SQLite. So sánh lần quét nguội với lần dùng cache, đồng thời theo dõi RSS của cả Flask và tiến trình Rust. Kết quả trên máy phát triển chỉ đánh giá đường xử lý đã đổi.
+
+Benchmark cục bộ dùng SQLite WAL với 469.179 dòng hash và tệp TSV khoảng 82 MiB. Trung vị ba lần đo cho mỗi đường, xuất cache giảm từ 3,87 xuống 1,33 giây và từ 261 xuống 6 MiB RAM đỉnh. Nhập cache giảm từ 19,93 xuống 10,82 giây và từ 356 xuống 6 MiB RAM đỉnh. Cả hai đường xử lý đủ số dòng. Đây là phép đo từng bước chuyển cache trên Windows, chưa bao gồm băm tệp hoặc I/O HDD trên NAS.
+
+Pytest với hai binary Windows mới đạt 356 ca, bỏ qua 6 ca phụ thuộc nền tảng, và cả 8 ca audit đều đạt. Hai crate Rust đạt 34 ca. Cross-build cả hai binary và hai thư viện ARM64 với target glibc 2.24. Kiểm tra ELF cho thấy cả bốn tệp chỉ yêu cầu đến GLIBC_2.18. Chưa chạy các tệp này trên NAS, thử `ctypes.CDLL` trên Debian 9 hoặc đồng bộ bản sửa lên `/opt/`.
+
+### Rà soát tiếp luồng quét trùng
+
+- `nas_indexer duplicate-manifest` đọc đúng generation và revision trong một snapshot SQLite, xác thực thư mục cha và ghi JSONL. Flask kiểm tra catalogue trước và sau bước này, đồng thời dừng indexer nếu người dùng hủy. Binary cũ vẫn dùng cách tạo manifest Python.
+- Trên Windows, với 469.179 đường dẫn trong 1.000 thư mục, trung vị ba lần tạo manifest giảm từ 16,02 xuống 3,78 giây. Cả hai đường ghi đủ số tệp theo cùng revision.
+- Pytest với hai binary Windows đạt 358 ca, bỏ qua 6 ca phụ thuộc nền tảng. Cả 8 ca audit, ca hủy indexer và ca kiểm tra manifest Rust đều đạt. Crate indexer đạt 14 ca. Bản indexer ARM64 mới build với target glibc 2.24 và qua kiểm tra ELF với yêu cầu cao nhất GLIBC_2.18. Kiểm thử runtime và đồng bộ `/opt/` trên NAS còn mở.
+
+### Gắn cache quét trùng với phiên bản tệp
+
+- Đã bỏ `_persist_rust_duplicate_report` sau khi tái hiện việc gắn hash cũ với metadata của tệp mới. `file_hashes` nhận cache do scanner Rust ghi trong lúc quét. Manifest, băm và trao đổi cache chạy trong tiến trình Rust. Python giữ API, điều phối, lease và xác minh dọn tệp.
+- Khi cần đọc nội dung trên Linux, hasher mở tệp thường với `O_NOFOLLOW`, băm trên descriptor đã mở và kiểm tra phiên bản sau khi đọc. API đọc cache kiểm tra dấu `v2` gồm thiết bị, inode và ctime, nên thay tệp cùng kích thước và mtime vẫn bị phát hiện. Nhập partial của phiên bản mới xóa SHA cũ cùng đường dẫn. Xóa dòng cache lỗi chỉ áp dụng cho metadata và giá trị hash đã kiểm tra.
+- Cache tiếp tục đọc TSV cũ. Các tên chứa tab, CR hoặc LF dùng dòng JSON đánh dấu riêng để giữ tên gốc. Bản dự phòng Python đọc cùng định dạng khi indexer mới chưa sẵn sàng.
+- Poll trạng thái vẫn phát hiện tệp mất do thao tác ngoài API. Bước kiểm tra đĩa chạy ngoài khóa trạng thái, chỉ một poll thực hiện kiểm tra tại một thời điểm. Kết quả kiểm tra chỉ áp dụng cho báo cáo đã được kiểm tra.
+- Bảng cache cũ được bổ sung trường thiếu khi mở, giữ nguyên các hash đã lưu. Bản ghi chưa có dấu phiên bản vẫn dùng quy tắc tương thích của cache cũ. Xác minh trước khi xóa vẫn dùng lease và bằng chứng trong `verified_file_hashes`.
+- Pytest đạt 360 ca và bỏ qua 6 ca phụ thuộc nền tảng. Cả 8 ca audit, 34 ca Rust và 6/6 mẫu đối chiếu hash Rust với Python đều đạt. Hai binary và hai thư viện ARM64 build với target glibc 2.24, yêu cầu ELF cao nhất là GLIBC_2.18. Chưa chạy bản này trên NAS hoặc đồng bộ `/opt/`.
+
+### Đối chiếu lại bằng rust-anything 5.1.0
+
+- `profile` trên fixture 100.000 dòng ghi nhận bước tạo manifest Python chiếm 4,21 giây trong 5,22 giây của lần profile. `app record` ghi 12 ca ổn định từ đường Python dự phòng. `app replay` so manifest JSONL, dữ liệu SQLite sau nhập cache, nội dung xuất cache và fast index với binary Rust đã build.
+- Replay đầu đạt 9/12. Rust fast index từng trả ba dạng đường dẫn mà Python từ chối, gồm thành phần `..`, dấu gạch chéo ngược và thành phần rỗng. Đã kiểm tra ngay trước khi xuất từng đường dẫn, giữ thứ tự duyệt giống Python và bổ sung test hồi quy. Replay lại bản ghi gốc đạt 12/12.
+- Trên Windows với 100.000 mục, trung vị ba lượt fast index qua fixture là 2,99 giây với Python và 1,98 giây với Rust. Thời gian gồm chuẩn bị fixture, gọi binary và đọc JSON. Bản indexer ARM64 sau sửa tiếp tục yêu cầu ELF tối đa GLIBC_2.18.
+- `gate` cấp crate cần metadata `rust-anything.json` do `bridge` tạo. Hai crate hiện dùng bridge riêng, nên bằng chứng của lượt này là `app replay`, test dự án và kiểm tra ABI. Chưa chạy bản mới trên NAS.
+
 ## 05/12/2026 — Tìm kiếm và mở thư mục trên Android
 
 - Ô tìm ở Trang chủ và ô tìm trong tab Tệp đều tìm tên trên toàn NAS. Khi gõ trong tab Tệp, màn hình hiển thị danh sách kết quả tìm kiếm. Nguồn dữ liệu để mở một kết quả phải là chính danh sách đang hiển thị.
 - Khi người dùng bấm vào thư mục, xóa từ khóa và yêu cầu phân trang cũ, đóng gợi ý, chọn lại **Tất cả**, rồi hiển thị nội dung thư mục từ trang đầu.
 - Kiểm tra hồi quy trên Galaxy S21 Ultra qua ADB: trong tab Tệp, tìm `Kim Anh`, bấm đúng thư mục trong kết quả. Ô tìm phải trống, **Tất cả** được chọn và danh sách phải khớp khi duyệt trực tiếp. Lần xác nhận này thư mục có 204 mục. Cần thử cả ô tìm ở Trang chủ và ô tìm ngay trong tab Tệp vì chúng có đường xử lý riêng.
 - Quy ước từ nay: mỗi tính năng hoàn thành và được người dùng xác nhận OK phải có mục trong KNOWBASE.md ghi hành vi đã chốt, cách kiểm tra lại và kết quả thực tế để tránh tái diễn lỗi.
+
+## 05/12/2026 — Kiểm tra lại các luồng Rust trên Windows
+
+- Toàn bộ `python -m pytest tests/ -v -rs` với hai CLI Rust đạt 371 ca, gồm đủ 8 ca audit. Bỏ qua 3 ca symlink do quyền trên Windows và 3 ca về quyền sở hữu tệp yêu cầu POSIX.
+- Dùng `NAS_DUPLICATE_TEST_BINARY` và `NAS_INDEXER_TEST_BINARY` trỏ tới hai CLI trong `backend/rust_modules/*/target/release`. Nhóm test quét trùng, bridge indexer, cache hash và các luồng mới đạt 50/50. Python nạp được `nas_hasher_core.dll` từ thư mục build sẵn. Test dọn tệp 0 byte và tạo bản sao lưu giờ ghi `SKIPPED` nếu thiếu thư viện.
+- Đối chiếu mã nguồn cho thấy quét theo lịch và quét thủ công gọi chung `_run_rust_duplicate_scan_worker`. Fixture chạy binary thật hiện kiểm tra đường thủ công. Cần kiểm thử lượt theo lịch và lỗi giữa chừng trên Linux với dữ liệu tổng hợp.
+- Các CLI và DLL Windows là bản có sẵn. Cần build lại từ checkout hiện tại, kiểm tra ABI ARM64/glibc 2.24 và đo thời gian/RSS trên RK3328 trước khi kết luận về bản chạy trên NAS.
+
+### Build lại từ checkout và kiểm tra quét theo lịch
+
+- Đã cài Cargo 1.100.1, target `aarch64-unknown-linux-gnu`, Zig 0.17.1, cargo-zigbuild 0.24.1 và pyelftools 0.33 trên máy phát triển. Cross-build từng crate bằng `cargo zigbuild --locked --release -j 2 --target aarch64-unknown-linux-gnu.2.24` với target build trong thư mục tạm cục bộ.
+- Build từ thư mục từng crate để Cargo áp dụng cấu hình Cortex-A53. Kiểm tra ELF của `nas_indexer`, `nas_hasher` và hai thư viện `.so` mới xác nhận kiến trúc AArch64 và yêu cầu tối đa GLIBC_2.18. Kiểm tra nạp thư viện trên Debian 9 và đo thời gian/RSS trên RK3328 vẫn còn mở.
+- Thêm fixture quét theo lịch dùng cả hai CLI Rust, bắt buộc manifest Rust. Kiểm tra loại tệp ngoài catalogue và báo lỗi khi một tệp đã mất. Fixture gọi worker ngay trong test để chờ kết quả, còn lịch daemon trên NAS cần xác nhận riêng.
+- Bản Windows build mới qua 37 ca Rust và 373 ca pytest. Sáu ca pytest bỏ qua gồm ba ca do thiếu quyền symlink Windows và ba ca cần POSIX. `nas_hasher verify` khớp 9/9 mẫu tổng hợp với Python `hashlib`. Bản ghi hash cũ còn nguyên, các tệp gốc của bản ghi nằm ở thư mục tạm trên máy khác.
+- Benchmark tạo manifest trên Windows với 100.000 dòng catalogue tổng hợp và 100 thư mục. Trung vị ba lượt cho mỗi đường là 1,741 giây với Python và 0,468 giây với CLI Rust vừa build. So SHA-256 của JSONL đã chuẩn hóa xác nhận cùng nội dung và thứ tự ở cả sáu lượt.
+
+### Tạo và giải nén ZIP tại NAS
+
+- Nút Android **Giải nén tại NAS** gọi `/api/file/unzip`. Nhánh Python dự phòng dùng hậu tố `/` của mục ZIP để nhận diện thư mục trên Python 3.5.3. Tệp ZIP sai định dạng hoặc thiếu central directory trả HTTP 400 cùng thông báo.
+- `/api/zip` tạo ZIP trong thư mục tạm cùng ổ, đóng ZIP rồi mới công bố qua `os.replace`. Rust kiểm tra cả lỗi flush. Nếu bước nén lỗi, giữ nguyên ZIP cũ và dọn thư mục tạm.
+- Pytest đạt 375 ca và bỏ qua 6 ca phụ thuộc nền tảng. Bốn ca ZIP chạy riêng với DLL Windows mới và 22 ca Rust của `nas_hasher` đều đạt. Fixture ZIP bị cắt trả HTTP 400 và không tạo tệp giải nén. CLI và thư viện ARM64 mới vẫn yêu cầu tối đa GLIBC_2.18.
+- SSH và API ping tới NAS qua LAN và Tailscale đều hết thời gian chờ trong lượt kiểm tra. Cần xác nhận tệp ZIP cụ thể và bản backend đang chạy khi NAS truy cập được.
+
+### Thêm và xóa IP trong LAN Whitelist
+
+- Android và màn HTML5 dùng chung ViewModel. Thêm bằng `POST`, xóa bằng `DELETE` tới `/api/lan/whitelist`, với JSON chỉ có trường `ip` hoặc `subnet`. Yêu cầu ghi vẫn dùng xác thực quản trị của NAS.
+- Sau khi NAS xác nhận cập nhật, ViewModel tải lại danh sách. Lỗi từ NAS được hiển thị. Fixture Flask với firewall giả lập xác nhận payload cũ bị HTTP 400 và payload đúng thêm, xóa, đọc lại được cả IP lẫn CIDR, kể cả sau khi nạp lại file cấu hình thử.
+- `:app:compileDebugKotlin` và `node --check` đạt. Pytest đạt 364 ca, bỏ qua 17 ca do nền tảng hoặc thiếu cấu hình CLI Rust của lượt chạy. API ping NAS qua LAN và Tailscale cùng hết thời gian chờ. Bản sửa chưa được cài lên điện thoại.
+
+### Kiểm tra ZIP và whitelist trên NAS qua Tailscale
+
+- SSH qua Tailscale xác thực bằng khóa máy chủ NAS đã lưu. `nas_api.service` đang hoạt động trên Python 3.5.3. API whitelist trả HTTP 200 với 23 IP và 0 CIDR. Payload Android cũ trả HTTP 400, danh sách và firewall đang dùng được giữ nguyên.
+- API tạo và giải nén được ZIP tổng hợp, CRC hợp lệ. Buộc chạy nhánh Python của backend đang triển khai tái hiện lỗi `ZipInfo.is_dir`. Hàm dự phòng đã sửa trong checkout vượt qua fixture riêng trên chính Python 3.5.3 của NAS.
+- `:app:assembleDebug` thành công, tạo `app/build/outputs/apk/debug/app-debug.apk` có bản sửa whitelist. APK debug chưa cài lên điện thoại.
+- Thư viện ARM64 mới đối khớp SHA-256 sau khi sao chép, qua `ctypes.CDLL`, tạo ZIP, kiểm tra CRC và giải nén trên Debian 9. HDD dùng `noexec`, nên kiểm tra nạp thư viện trong thư mục riêng dưới `/tmp` và dọn ngay sau khi chạy. Backend đang dùng có MD5 khác checkout. Máy hiện tại thiếu checkout `D:\Android\NASWebDAV` để đối khớp bản triển khai theo quy định repo. Chưa thay file trong `/opt/` hay khởi động lại dịch vụ.
+
+
+### Tối ưu toàn bộ 3 điểm nghẽn tìm kiếm Rust (`nas_indexer` 0.1.2) — 05/12/2026
+
+- **Khắc phục `WinError 50` trên Windows pytest:** Thêm `stdin=subprocess.DEVNULL` cho các lệnh `subprocess.run` đọc-chỉ trong `backend/rust_bridge.py` (`build_fts_index`, `scan_photo_tags_rust`, capability probes) và `tests/test_rust_indexer_bridge.py`.
+- **Giữ sidecar FTS5 đồng bộ khi cập nhật stat-only & idle:** `advance_fts_revision` (Rust RPC + Python `advance_fts_revision_stat_only`) tăng đơn điệu `fts_meta.catalogue_revision` khi `/api/search` cập nhật `size`/`mtime` tại chỗ; `schedule_fts_rebuild` kiểm tra `fts_sidecar_is_current` trước khi spawn nền và `_scan_file_index_pass` bỏ điều kiện `enumerated_dirs > 0` để luôn kiểm tra lệch revision.
+- **FTS5 thích ứng theo độ chọn lọc (`try_search_via_fts`):** Dùng `file_fts` khi số ứng viên `<= min(6144, max(2*limit, 256, sqrt(limit*N*0.5)))`; với từ khóa phổ biến (`jpg`, `mp4`) chuyển thẳng sang quét thứ tự `idx_file_search_order` để không phải sort tập lớn.
+- **Xác thực metadata & dựng URL trong Rust (`search_verified`):** `ParentBoundaryMemo` + `batch_symlink_metadata` (tối đa 4 luồng khi `>=16` tệp) + `is_unsafe_indexed_rel_path` (chặn `..`, `\`, `\0`, `.hidden`, `@eaDir`, `#recycle` cho cả tệp và thư mục) + `build_webdav_url`.
+- **Kiểm tra & Benchmark (Windows + ARM64 glibc 2.24):**
+  - `cargo test --offline --lib`: **17/17 passed**. `python -m pytest tests/ -q -rs` (với `NAS_INDEXER_TEST_BINARY` & `NAS_DUPLICATE_TEST_BINARY`): **377 passed, 6 skipped, 0 failed**.
+  - Benchmark 100.000 dòng RPC uncached: `kim anh` **4,88 ms**, `jpg` **17,32 ms**; 300 kết quả có xác thực ranh giới + `lstat` + URL: Python **590,78 ms** vs Rust `search_verified` **59,93 ms** uncached (**24,84 ms** cached).
+  - Binary ARM64 (`nas_indexer`, `libnas_indexer_core.so`) cross-build với target `aarch64-unknown-linux-gnu.2.24` có `EM_AARCH64` và tối đa `GLIBC_2.18`.
+- **Triển khai tách riêng & đo thực tế trên NAS RK3328 (`100.90.135.102`, 404.218 dòng catalogue, FTS `(1, 5366)`):**
+  - Tách riêng phần vá tìm kiếm/FTS5 lên `/opt/nas_api_server.py` (MD5 `df90cc241ceccc51e9d08df2b6072951`), `/opt/rust_bridge.py` (`97d3f55a1f65f4c570a0fcc2b6f78d60`), `/opt/nas_hasher/nas_indexer` (`d20a8af36dda979dd11344235f9a7513`), `/opt/nas_hasher/libnas_indexer_core.so` (`b12ce2b93d9eefef9ab9236ff77e28a0`); bản gốc được sao lưu tại `/opt/nas-search-rollback.20261205/`.
+  - `ctypes.CDLL` + `py_compile` Python 3.5.3 đạt trên Debian 9; `systemctl restart nas_api` giữ nguyên tiến trình livestream `ffmpeg` đang chạy (`KillMode=process`).
+  - Đo trực tiếp `/opt/nas_hasher/nas_indexer` trước vs sau trên NAS (uncached): `jpg` giảm từ **853,4–1690,4 ms** xuống **13,85–28,23 ms**; `kim anh` đạt **3,18–9,89 ms**.
+  - Đo qua `/opt/rust_bridge.py` (`search_file_index_verified`, gồm SQL + ranh giới + `lstat` + URL): `kim anh` **17,19 ms** lượt đầu / **1,18–1,37 ms** lặp lại; `jpg` **34,91 ms** / **12,12–12,79 ms**; `kim` (300 mục) **20,51 ms** / **12,30–12,51 ms**.
+  - Đồng bộ toàn bộ WIP `nas_hasher` (21/21 Rust tests, ARM64 `GLIBC_2.18`), `nas_api_server.py`, `rust_bridge.py`, `nas_work_coordinator.py` lên `/opt/` (backup `/opt/nas-full-rollback.20261205/`), khớp 100% MD5 cả 7 tệp giữa workspace và NAS; `pytest` đạt **377 passed, 6 skipped**.
+  - Kiểm tra HTTP thật có xác thực (`Basic Auth`) trên NAS `127.0.0.1:5050`: `GET /api/search` trả `200 OK` (`kim anh` **19,47–20,06 ms**, `jpg` **44,43–44,66 ms**, `kim` 300 mục **42,04–44,22 ms**), `/api/status` **9,20 ms**, `/api/media/recent?kind=image` **71,24 ms**.
+  - Kiểm tra thao tác ghi/xóa thật trên thư mục cô lập `_antigravity_e2e_20261205/` & `/tmp/` tại NAS: `POST /api/files/sync_mutation` (`200`, `synced=6`); `POST /api/zip` (`200`, `files_compressed=3`, `zip_size=715`, `testzip()` OK) + `POST /api/file/unzip` (`200`, `extracted=3`, khớp byte-for-byte kể cả tên tiếng Việt có dấu `+%`); `clean_aged_shallow_tmp_rust("/tmp")` xóa đúng 2 rác quá hạn và giữ nguyên tệp mới; `POST /api/disk/scan_duplicates` (`200`, `engine=rust_rayon`, `detected_groups=1`, `detected_wasted_bytes=4800`, `read_errors=0`, `server_auto_clean=True` tự giữ lại `dup_a.bin` và xóa `dup_b.bin`); `POST /api/disk/trash_batch` (`200`, `success_count=2`). Toàn bộ thư mục và dòng test đã dọn sạch sau khi chạy.

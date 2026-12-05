@@ -266,7 +266,7 @@ pub fn plan_orphan_thumbnails(
 ) -> Result<Option<(i64, Vec<String>)>, String> {
     use rusqlite::OpenFlags;
     let base = fs::canonicalize(base_dir).map_err(|err| err.to_string())?;
-    if thumb_dir_name != ".thumbs" || !base.is_dir() {
+    if !matches!(thumb_dir_name, ".thumbs" | ".thumbnails") || !base.is_dir() {
         return Ok(None);
     }
     let thumb_dir = base.join(thumb_dir_name);
@@ -286,7 +286,8 @@ pub fn plan_orphan_thumbnails(
         .query_row("SELECT root,ready,catalogue_revision FROM index_state WHERE id=1", [],
                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .map_err(|err| err.to_string())?;
-    if ready != 1 || Path::new(&root) != base {
+    let root_canon = fs::canonicalize(&root).unwrap_or_else(|_| PathBuf::from(&root));
+    if ready != 1 || (Path::new(&root) != base && root_canon != base) {
         return Ok(None);
     }
     let has_new_folder = base.to_string_lossy().contains("New folder");

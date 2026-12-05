@@ -16,9 +16,14 @@ import codecs
 import hashlib
 import ctypes
 import logging
+import sqlite3
 import tempfile
 import subprocess
 import threading
+try:
+    import urllib.request as _rb_urlreq
+except ImportError:
+    import urllib as _rb_urlreq
 from collections import OrderedDict
 
 log = logging.getLogger("nas_api.rust_bridge")
@@ -189,6 +194,54 @@ def _init_rust_bridge():
                             ctypes.c_char_p, ctypes.c_char_p,
                         ]
                         lib.nas_hasher_parse_smart_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_cpu_temp_mc"):
+                        lib.nas_hasher_cpu_temp_mc.argtypes = []
+                        lib.nas_hasher_cpu_temp_mc.restype = ctypes.c_int
+                    if hasattr(lib, "nas_hasher_system_health_probe_json"):
+                        lib.nas_hasher_system_health_probe_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_char_p,
+                        ]
+                        lib.nas_hasher_system_health_probe_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_proc_group_members_json"):
+                        lib.nas_hasher_proc_group_members_json.argtypes = [ctypes.c_int]
+                        lib.nas_hasher_proc_group_members_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_scrub_zero_byte_json"):
+                        lib.nas_hasher_scrub_zero_byte_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_double, ctypes.c_double,
+                        ]
+                        lib.nas_hasher_scrub_zero_byte_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_clean_trash_json"):
+                        lib.nas_hasher_clean_trash_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_double,
+                        ]
+                        lib.nas_hasher_clean_trash_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_clean_shallow_tmp_json"):
+                        lib.nas_hasher_clean_shallow_tmp_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_double, ctypes.c_double,
+                            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int,
+                        ]
+                        lib.nas_hasher_clean_shallow_tmp_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_clean_livestream_junk_json"):
+                        lib.nas_hasher_clean_livestream_junk_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                        ]
+                        lib.nas_hasher_clean_livestream_junk_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_max_prefix_file_size"):
+                        lib.nas_hasher_max_prefix_file_size.argtypes = [
+                            ctypes.c_char_p, ctypes.c_char_p,
+                        ]
+                        lib.nas_hasher_max_prefix_file_size.restype = ctypes.c_ulonglong
+                    if hasattr(lib, "nas_hasher_eval_tiktok_watch_batch_json"):
+                        lib.nas_hasher_eval_tiktok_watch_batch_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_ulonglong,
+                        ]
+                        lib.nas_hasher_eval_tiktok_watch_batch_json.restype = ctypes.c_void_p
+                    if hasattr(lib, "nas_hasher_create_backup_tar_gz_json"):
+                        lib.nas_hasher_create_backup_tar_gz_json.argtypes = [
+                            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                            ctypes.c_char_p, ctypes.c_char_p,
+                        ]
+                        lib.nas_hasher_create_backup_tar_gz_json.restype = ctypes.c_void_p
                     if hasattr(lib, "nas_hasher_free_string"):
                         lib.nas_hasher_free_string.argtypes = [ctypes.c_void_p]
                         lib.nas_hasher_free_string.restype = None
@@ -271,6 +324,61 @@ def _find_indexer_binary():
 def is_indexer_accelerated():
     """Kiểm tra xem module nas_indexer (Rust) có khả dụng hay không."""
     return _find_indexer_binary() is not None
+
+
+def transfer_duplicate_cache_rust(operation, db_path, tsv_path, prefix, scanned_at, timeout):
+    """Transfer TSV in an isolated SQLite process without blocking the RPC lanes."""
+    binary = _find_indexer_binary()
+    if not binary:
+        return None
+    try:
+        output = subprocess.check_output(
+            [binary, "duplicate-cache-" + operation, db_path, tsv_path, prefix,
+             str(scanned_at), str(int(timeout * 1000))],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return int(output.decode("ascii").strip())
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+
+
+def write_duplicate_manifest_rust(db_path, root, boundary, scope, output, snapshot, timeout, check_cancelled):
+    """Write JSONL in a separate SQLite process. Return -1 for a changed snapshot."""
+    binary = _find_indexer_binary()
+    if not binary:
+        return None
+    generation, revision = snapshot
+    check_cancelled()
+    with subprocess.Popen(
+        [binary, "duplicate-manifest", db_path, root, boundary, scope, output,
+         str(generation), str(revision), str(int(timeout * 1000))],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as proc:
+        try:
+            while True:
+                try:
+                    stdout, stderr = proc.communicate(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    check_cancelled()
+        finally:
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        check_cancelled()
+        if proc.returncode == 3:
+            return -1
+        if proc.returncode == 1 and stderr.strip() == b"Unknown command: duplicate-manifest":
+            return None
+        if proc.returncode != 0:
+            raise ValueError(stderr.decode("utf-8", errors="ignore").strip() or
+                             "Không tạo được manifest quét trùng")
+        total = int(stdout.decode("ascii").strip())
+        if total < 0:
+            raise ValueError("Số tệp trong manifest không hợp lệ")
+        return total
 
 
 class _RustIndexerStream(object):
@@ -424,7 +532,7 @@ def _init_indexer_lib():
         return False
 
 
-_INDEXER_FAST_OPS = frozenset(("search", "photos_timeline", "media_page", "recent_media"))
+_INDEXER_FAST_OPS = frozenset(("search", "search_verified", "photos_timeline", "media_page", "recent_media"))
 _INDEXER_RPC_LANES = {
     "read": {"lock": threading.Lock(), "proc": None},
     "batch": {"lock": threading.Lock(), "proc": None},
@@ -501,6 +609,16 @@ def _call_indexer_rpc(payload):
 
 
 def plan_orphan_hash_sweep_rust(db_path, root, smb_roots):
+    if not db_path or not os.path.isfile(db_path) or not root:
+        return None
+    handled, rpc_plan = _call_indexer_rpc({
+        "op": "orphan_hash_plan",
+        "db_path": str(db_path),
+        "expected_root": str(root),
+        "smb_roots": [str(r) for r in (smb_roots or ())],
+    })
+    if handled and isinstance(rpc_plan, dict) and all(isinstance(rpc_plan.get(k), list) for k in ("hashes", "verified")):
+        return rpc_plan
     binary = _find_indexer_binary()
     if not binary:
         return None
@@ -518,12 +636,29 @@ def plan_orphan_hash_sweep_rust(db_path, root, smb_roots):
     return None
 
 
-def plan_orphan_thumbnail_sweep_rust(db_path, root):
+def plan_orphan_thumbnail_sweep_rust(db_path, root, thumb_dir_name=".thumbs"):
+    if not db_path or not os.path.isfile(db_path) or not root:
+        return None
+    tdir = str(thumb_dir_name or ".thumbs")
+    handled, rpc_plan = _call_indexer_rpc({
+        "op": "orphan_thumb_plan",
+        "db_path": str(db_path),
+        "expected_root": str(root),
+        "thumb_dir_name": tdir,
+    })
+    if handled:
+        if isinstance(rpc_plan, dict) and isinstance(rpc_plan.get("names"), list):
+            return rpc_plan
+        if rpc_plan is None and tdir == ".thumbs":
+            return None
     binary = _find_indexer_binary()
     if not binary:
         return None
     try:
-        result = subprocess.run([binary, "orphan-thumb-plan", db_path, root],
+        cmd = [binary, "orphan-thumb-plan", db_path, root]
+        if tdir != ".thumbs":
+            cmd.append(tdir)
+        result = subprocess.run(cmd,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=20)
         if result.returncode == 0:
@@ -622,7 +757,120 @@ def search_file_index(db_path, query, root_param="", limit=300):
     return rpc_res
 
 
+def search_file_index_verified(db_path, query, root_param="", limit=300, public_root="", webdav_base=""):
+    """
+    Tìm kiếm + kiểm tra boundary thư mục (memoized) + lstat song song + tạo URL WebDAV
+    trọn gói trong tiến trình `nas_indexer rpc` độc lập.
+    Trả về dict {"results": [...], "metadata_updates": [...], "metadata_unavailable": bool}
+    hoặc None nếu binary cũ chưa hỗ trợ `search_verified` để caller fallback về Python.
+    """
+    if not db_path or not os.path.isfile(db_path) or not public_root or not webdav_base:
+        return None
+    _, rpc_res = _call_indexer_rpc({
+        "op": "search_verified",
+        "db_path": str(db_path),
+        "query": str(query),
+        "root": str(root_param or ""),
+        "limit": int(limit),
+        "expected_root": str(public_root),
+        "webdav_base": str(webdav_base),
+    })
+    return rpc_res if isinstance(rpc_res, dict) and isinstance(rpc_res.get("results"), list) else None
+
+
 _FTS_REBUILD_LOCK = threading.Lock()
+
+
+def _sqlite_ro_connect(path, timeout=1.0):
+    uri = "file:" + _rb_urlreq.pathname2url(os.path.abspath(path)) + "?mode=ro"
+    return sqlite3.connect(uri, uri=True, timeout=timeout)
+
+
+def fts_sidecar_is_current(db_path):
+    """Kiểm tra nhanh (<0.1ms) xem <db_path>.fts.db đã khớp (generation, catalogue_revision) hiện tại chưa."""
+    if not db_path or not os.path.isfile(db_path):
+        return False
+    fts_path = str(db_path) + ".fts.db"
+    if not os.path.isfile(fts_path):
+        return False
+    src_conn = None
+    fts_conn = None
+    try:
+        src_conn = _sqlite_ro_connect(db_path, timeout=1.0)
+        src_row = src_conn.execute(
+            "SELECT generation, catalogue_revision FROM index_state WHERE id=1"
+        ).fetchone()
+        if not src_row:
+            return False
+        gen = int(src_row[0] or 0)
+        rev = int(src_row[1] or 0)
+        if gen <= 0 and rev <= 0:
+            return False
+        fts_conn = _sqlite_ro_connect(fts_path, timeout=1.0)
+        fts_row = fts_conn.execute(
+            "SELECT generation, catalogue_revision, row_count FROM fts_meta WHERE id=1"
+        ).fetchone()
+        if not fts_row:
+            return False
+        return (
+            int(fts_row[0] or 0) == gen
+            and int(fts_row[1] or 0) == rev
+            and int(fts_row[2] if fts_row[2] is not None else -1) >= 0
+        )
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return False
+    finally:
+        if fts_conn is not None:
+            try:
+                fts_conn.close()
+            except Exception:
+                pass
+        if src_conn is not None:
+            try:
+                src_conn.close()
+            except Exception:
+                pass
+
+
+def advance_fts_revision_stat_only(db_path, generation, prev_revision, new_revision):
+    """Đồng bộ fts_meta khi catalogue_revision chỉ tăng do cập nhật size/mtime (không đổi rowid/norm_name)."""
+    if not db_path:
+        return False
+    fts_path = str(db_path) + ".fts.db"
+    if not os.path.isfile(fts_path):
+        return False
+    gen = int(generation or 0)
+    prev_rev = int(prev_revision or 0)
+    next_rev = int(new_revision or 0)
+    if gen <= 0 or prev_rev < 0 or next_rev <= 0 or next_rev <= prev_rev:
+        return False
+    _, rpc_res = _call_indexer_rpc({
+        "op": "advance_fts_revision",
+        "db_path": str(db_path),
+        "expected_generation": gen,
+        "expected_revision": prev_rev,
+        "new_revision": next_rev,
+    })
+    if isinstance(rpc_res, bool):
+        return rpc_res
+    conn = None
+    try:
+        conn = sqlite3.connect(fts_path, timeout=0.2)
+        cur = conn.execute(
+            "UPDATE fts_meta SET catalogue_revision=? WHERE id=1 AND generation=? AND catalogue_revision=?",
+            (next_rev, gen, prev_rev)
+        )
+        updated = (cur.rowcount > 0)
+        conn.commit()
+        return updated
+    except (OSError, sqlite3.Error):
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def build_fts_index(db_path):
@@ -637,6 +885,7 @@ def build_fts_index(db_path):
         try:
             proc = subprocess.run(
                 [bin_path, "build-fts", str(db_path)],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE
             )
@@ -656,6 +905,8 @@ def build_fts_index(db_path):
 def schedule_fts_rebuild(db_path):
     """Kích hoạt luồng nền dựng lại sidecar FTS5 trigram nếu chưa có luồng nào đang chạy."""
     if not _find_indexer_binary() or not db_path or not os.path.isfile(db_path):
+        return False
+    if fts_sidecar_is_current(db_path):
         return False
     if not _FTS_REBUILD_LOCK.acquire(False):
         return False
@@ -739,8 +990,8 @@ def extract_upload_tar_stream_rust(stream, staging):
     if not binary:
         return None
     try:
-        probe = subprocess.run([binary, "extract-upload-tar-capability"], stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, timeout=2)
+        probe = subprocess.run([binary, "extract-upload-tar-capability"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
         if probe.returncode != 0 or probe.stdout.strip() != b"1":
             return None
     except (OSError, subprocess.TimeoutExpired):
@@ -772,8 +1023,8 @@ def resumable_upload_writer_available():
     if not binary:
         return False
     try:
-        probe = subprocess.run([binary, "append-upload-capability"], stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, timeout=2)
+        probe = subprocess.run([binary, "append-upload-capability"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2)
         return probe.returncode == 0 and probe.stdout.strip() == b"1"
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -1500,6 +1751,7 @@ def scan_photo_tags_rust(db_path, expected_root, ai_tags_json_path="", now_secs=
                     str(float(freshness_secs)),
                     str(generated_at or ""),
                 ],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE
             )
@@ -1818,6 +2070,7 @@ def catalogue_pass_available():
     try:
         proc = subprocess.run(
             [bin_path, "catalogue-pass-capability"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=2
@@ -1922,6 +2175,7 @@ def usb_session_available():
     try:
         proc = subprocess.run(
             [bin_path, "usb-session-capability"],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=2
@@ -2224,3 +2478,195 @@ def compute_daily_report_rust(db_path, report_date):
     if not called:
         return (False, None)
     return (True, res if isinstance(res, dict) else None)
+
+
+def _call_hasher_json(func_name, *args):
+    if not _init_rust_bridge() or not hasattr(_RUST_LIB, "nas_hasher_free_string"):
+        return None
+    fn = getattr(_RUST_LIB, func_name, None)
+    if fn is None:
+        return None
+    ptr = None
+    try:
+        ptr = fn(*args)
+        if not ptr:
+            return None
+        raw = ctypes.string_at(ptr).decode("utf-8", errors="ignore")
+        return json.loads(raw)
+    except Exception as e:
+        log.warning("Rust %s failed: %s", func_name, e)
+        return None
+    finally:
+        if ptr:
+            try:
+                _RUST_LIB.nas_hasher_free_string(ptr)
+            except Exception:
+                pass
+
+
+def get_cpu_temp_mc_rust():
+    """Đọc nhiệt độ CPU dạng millidegree Celsius (ví dụ 45000 = 45°C) bằng Rust C-ABI không glob."""
+    if not _init_rust_bridge() or not hasattr(_RUST_LIB, "nas_hasher_cpu_temp_mc"):
+        return None
+    try:
+        val = int(_RUST_LIB.nas_hasher_cpu_temp_mc())
+        return val if val > 0 else None
+    except Exception:
+        return None
+
+
+def probe_system_health_rust(hdd_mount="/srv/dev-disk-by-label-data", net_iface="eth0"):
+    """Kiểm tra `tailscaled`, `nginx`, mount HDD và IPv4 `eth0` bằng Rust không fork tiến trình con."""
+    res = _call_hasher_json(
+        "nas_hasher_system_health_probe_json",
+        str(hdd_mount or "/srv/dev-disk-by-label-data").encode("utf-8"),
+        str(net_iface or "eth0").encode("utf-8"),
+    )
+    return res if isinstance(res, dict) and res.get("ok") else None
+
+
+def list_proc_group_members_rust(pgid):
+    """Liệt kê danh sách `[(pid, ppid), ...]` thuộc `pgid` bằng Rust C-ABI 1 lượt đọc `/proc`."""
+    try:
+        pgid_int = int(pgid)
+    except Exception:
+        return None
+    if pgid_int <= 1:
+        return []
+    res = _call_hasher_json("nas_hasher_proc_group_members_json", pgid_int)
+    if isinstance(res, list):
+        return [(int(pair[0]), int(pair[1])) for pair in res if isinstance(pair, list) and len(pair) == 2]
+    return None
+
+
+def scrub_stale_zero_byte_files_rust(roots, max_seconds=10.0, min_age_seconds=600.0):
+    """Quét và xóa tệp tạm 0-byte quá hạn trên nhiều thư mục gốc bằng Rust `walkdir`."""
+    if not roots:
+        return (0, 0)
+    payload = json.dumps([str(r) for r in roots if r], ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json(
+        "nas_hasher_scrub_zero_byte_json",
+        payload,
+        float(max_seconds),
+        float(min_age_seconds),
+    )
+    if isinstance(res, dict) and "removed" in res:
+        return (int(res.get("removed", 0)), int(res.get("scanned", 0)))
+    return None
+
+
+def clean_trash_dirs_rust(trash_dirs, max_age_seconds):
+    """Dọn `.trash/` quá hạn theo `max(mtime, ctime)` bằng Rust `symlink_metadata`."""
+    if not trash_dirs:
+        return 0
+    payload = json.dumps([str(d) for d in trash_dirs if d], ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json("nas_hasher_clean_trash_json", payload, float(max_age_seconds))
+    if isinstance(res, dict) and "deleted" in res:
+        return int(res["deleted"])
+    return None
+
+
+def clean_aged_shallow_tmp_rust(roots, max_seconds=20.0, min_age_seconds=1800.0,
+                                exclude_paths=(), prefixes=(), dirs_only=False):
+    """Dọn nhanh các mục con cấp 1 quá hạn trong danh sách thư mục tạm bằng Rust."""
+    if not roots:
+        return 0
+    r_json = json.dumps([str(r) for r in roots if r], ensure_ascii=False).encode("utf-8")
+    e_json = json.dumps([str(x) for x in (exclude_paths or ()) if x], ensure_ascii=False).encode("utf-8")
+    p_json = json.dumps([str(p) for p in (prefixes or ()) if p], ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json(
+        "nas_hasher_clean_shallow_tmp_json",
+        r_json,
+        float(max_seconds),
+        float(min_age_seconds),
+        e_json,
+        p_json,
+        1 if dirs_only else 0,
+    )
+    if isinstance(res, dict) and "deleted" in res:
+        return int(res["deleted"])
+    return None
+
+
+def clean_livestream_junk_rust(livestream_dir, tmp_dir="/tmp", active_paths=(), active_basenames=()):
+    """Dọn file rác Livestream + `/tmp` bằng Rust C-ABI, trả về `(removed, orphan_ts_candidate)`."""
+    if not livestream_dir:
+        return None
+    ap_json = json.dumps([str(p) for p in (active_paths or ()) if p], ensure_ascii=False).encode("utf-8")
+    ab_json = json.dumps([str(b) for b in (active_basenames or ()) if b], ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json(
+        "nas_hasher_clean_livestream_junk_json",
+        str(livestream_dir).encode("utf-8"),
+        str(tmp_dir or "/tmp").encode("utf-8"),
+        ap_json,
+        ab_json,
+    )
+    if isinstance(res, dict) and "removed" in res:
+        return (int(res.get("removed", 0)), res.get("orphan_ts_candidate"))
+    return None
+
+
+def max_prefix_file_size_rust(dir_path, prefix):
+    """Tìm dung lượng lớn nhất của file bắt đầu bằng `prefix` trong `dir_path` bằng Rust C-ABI."""
+    if not dir_path or not prefix or not _init_rust_bridge():
+        return None
+    fn = getattr(_RUST_LIB, "nas_hasher_max_prefix_file_size", None)
+    if fn is None:
+        return None
+    try:
+        return int(fn(str(dir_path).encode("utf-8"), str(prefix).encode("utf-8")))
+    except Exception:
+        return None
+
+
+def eval_tiktok_watch_batch_rust(items, html_cap=786432):
+    """Đọc trực tiếp file HTML tạm của `curl` và đánh giá trạng thái TikTok Live trong Rust."""
+    if not items:
+        return []
+    payload = json.dumps(list(items), ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json("nas_hasher_eval_tiktok_watch_batch_json", payload, int(max(0, html_cap)))
+    return res if isinstance(res, list) else None
+
+
+def create_private_backup_tar_gz_rust(dst_path, entries, created_at, hostname="unknown", webdav_root=""):
+    """Tạo gói backup `.tar.gz` riêng tư (`0o600`, `O_EXCL|O_NOFOLLOW`) kèm `manifest.json` bằng Rust."""
+    if not dst_path or entries is None:
+        return None
+    payload = json.dumps([
+        {"src": str(s), "arcname": str(a), "critical": bool(c)}
+        for s, a, c in entries
+    ], ensure_ascii=False).encode("utf-8")
+    res = _call_hasher_json(
+        "nas_hasher_create_backup_tar_gz_json",
+        str(dst_path).encode("utf-8"),
+        payload,
+        str(created_at or "").encode("utf-8"),
+        str(hostname or "unknown").encode("utf-8"),
+        str(webdav_root or "").encode("utf-8"),
+    )
+    return res if isinstance(res, dict) else None
+
+
+def smart_organize_candidates_page_rust(db_path, expected_root, filter_mode=0, after_path="",
+                                        limit=512, expected_generation=None, expected_revision=None,
+                                        now_secs=0.0, freshness_secs=300.0, tz_offset_secs=0):
+    """Đọc trang ứng viên Smart Organize (`512` tệp/trang) qua `nas_indexer rpc`."""
+    if not db_path or not os.path.isfile(db_path) or not expected_root:
+        return None
+    req = {
+        "op": "smart_organize_page",
+        "db_path": str(db_path),
+        "expected_root": str(expected_root),
+        "filter_mode": int(filter_mode),
+        "after_path": str(after_path or ""),
+        "limit": int(limit),
+        "now_secs": float(now_secs),
+        "freshness_secs": float(freshness_secs),
+        "tz_offset_secs": int(tz_offset_secs),
+    }
+    if expected_generation is not None:
+        req["expected_generation"] = int(expected_generation)
+    if expected_revision is not None:
+        req["expected_revision"] = int(expected_revision)
+    _, rpc_res = _call_indexer_rpc(req)
+    return rpc_res if isinstance(rpc_res, dict) else None

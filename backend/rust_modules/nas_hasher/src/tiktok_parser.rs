@@ -1,5 +1,8 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct TikTokRoomState {
@@ -7,6 +10,22 @@ pub struct TikTokRoomState {
     pub room_id: String,
     pub status: i64,
     pub detail: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TikTokWatchBatchItem {
+    pub username: String,
+    pub file_path: String,
+    pub http_code: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TikTokWatchEvalResult {
+    pub username: String,
+    pub verdict: String,
+    pub is_live: bool,
+    pub reason: String,
+    pub media_urls: Vec<String>,
 }
 
 fn find_case_insensitive(haystack_lower: &[u8], needle_lower: &[u8], from: usize) -> Option<usize> {
@@ -612,6 +631,187 @@ pub fn extract_tiktok_live_media_urls_scoped(html: &str, room_id: &str, html_cap
     urls
 }
 
+/// Giải mã UTF-8 giống hệt `.decode("utf-8", errors="ignore")` của Python (bỏ qua byte lỗi, không chèn U+FFFD).
+fn decode_utf8_ignore(mut input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len());
+    loop {
+        match std::str::from_utf8(input) {
+            Ok(valid) => {
+                out.push_str(valid);
+                break;
+            }
+            Err(err) => {
+                let (valid, after_valid) = input.split_at(err.valid_up_to());
+                // Safety: `valid` is guaranteed valid UTF-8 by `Utf8Error::valid_up_to()`.
+                out.push_str(unsafe { std::str::from_utf8_unchecked(valid) });
+                match err.error_len() {
+                    Some(invalid_len) => input = &after_valid[invalid_len..],
+                    None => break,
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Đánh giá toàn diện phản hồi HTML TikTok Live trong Rust (parity 100% với `_parse_tiktok_watch_response`).
+pub fn eval_tiktok_watch_html(
+    username: &str,
+    html: &str,
+    http_code: &str,
+    html_cap: usize,
+) -> TikTokWatchEvalResult {
+    let uname = username.to_lowercase();
+    let code = http_code.trim();
+    if matches!(code, "401" | "403" | "429") {
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "blocked".to_string(),
+            is_live: false,
+            reason: format!("unknown: TikTok chặn tạm thời HTTP {}", code),
+            media_urls: Vec::new(),
+        };
+    }
+    if html.trim().is_empty() {
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "empty".to_string(),
+            is_live: false,
+            reason: "unknown: TikTok trả trang rỗng hoặc challenge tạm thời".to_string(),
+            media_urls: Vec::new(),
+        };
+    }
+
+    let room = parse_tiktok_live_room_state(html);
+    if room.is_live {
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "live".to_string(),
+            is_live: true,
+            reason: String::new(),
+            media_urls: Vec::new(),
+        };
+    }
+    if room.status == 4 {
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "offline".to_string(),
+            is_live: false,
+            reason: "offline".to_string(),
+            media_urls: Vec::new(),
+        };
+    }
+
+    let mut media_urls = extract_tiktok_live_media_urls_scoped(html, &room.room_id, html_cap);
+    if !media_urls.is_empty() {
+        media_urls.truncate(2);
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "probe_urls".to_string(),
+            is_live: false,
+            reason: "unknown: TikTok có URL stream nhưng CDN chưa xác nhận stream còn sống".to_string(),
+            media_urls,
+        };
+    }
+
+    let lowered = html.to_lowercase();
+    let live_title = lowered.contains(" is live") && lowered.contains("tiktok");
+    let live_room = (lowered.contains("\"room_id\"") || lowered.contains("room_id="))
+        && (lowered.contains("\"stream_data\"")
+            || lowered.contains("flv")
+            || lowered.contains("m3u8"));
+    if live_room || live_title {
+        return TikTokWatchEvalResult {
+            username: uname,
+            verdict: "room_no_stream".to_string(),
+            is_live: false,
+            reason: "unknown: TikTok báo có phòng live nhưng chưa thấy URL stream sống".to_string(),
+            media_urls: Vec::new(),
+        };
+    }
+
+    const CHALLENGE_SIGNALS: [&str; 6] = [
+        "captcha",
+        "verify to continue",
+        "security check",
+        "challenge",
+        "secsdk-captcha",
+        "verifycenter",
+    ];
+    for sig in &CHALLENGE_SIGNALS {
+        if lowered.contains(sig) {
+            return TikTokWatchEvalResult {
+                username: uname,
+                verdict: "challenge".to_string(),
+                is_live: false,
+                reason: "unknown: TikTok yêu cầu xác minh/captcha tạm thời".to_string(),
+                media_urls: Vec::new(),
+            };
+        }
+    }
+
+    const OFFLINE_SIGNALS: [&str; 8] = [
+        "live has ended",
+        "this live has ended",
+        "phòng trực tiếp đã kết thúc",
+        "user does not exist",
+        "page not available",
+        "couldn't find this account",
+        "\"liveroomstatus\":4",
+        "\"liveroom\":null",
+    ];
+    for sig in &OFFLINE_SIGNALS {
+        if lowered.contains(sig) {
+            return TikTokWatchEvalResult {
+                username: uname,
+                verdict: "offline".to_string(),
+                is_live: false,
+                reason: "offline".to_string(),
+                media_urls: Vec::new(),
+            };
+        }
+    }
+
+    TikTokWatchEvalResult {
+        username: uname,
+        verdict: "unknown".to_string(),
+        is_live: false,
+        reason: "unknown: chưa thấy URL stream, chưa xác nhận user đã dừng live".to_string(),
+        media_urls: Vec::new(),
+    }
+}
+
+/// Đọc trực tiếp lô file HTML tạm do `curl` tải về trong Rust (kèm `POSIX_FADV_DONTNEED`),
+/// loại bỏ hoàn toàn việc cấp phát chuỗi HTML hàng chục MB trên heap Python mỗi chu kỳ watchdog.
+pub fn eval_tiktok_watch_batch(
+    items: &[TikTokWatchBatchItem],
+    html_cap: usize,
+) -> Vec<TikTokWatchEvalResult> {
+    let cap = if html_cap == 0 { 786_432 } else { html_cap }.min(8 * 1024 * 1024);
+    let mut raw_buf: Vec<u8> = Vec::new();
+    let mut out = Vec::with_capacity(items.len());
+
+    for item in items {
+        let code = item.http_code.trim();
+        let html_str = if code != "000" && !item.file_path.is_empty() {
+            match File::open(Path::new(&item.file_path)) {
+                Ok(f) => {
+                    raw_buf.clear();
+                    let _ = (&f).take(cap as u64).read_to_end(&mut raw_buf);
+                    let mut advised = 0u64;
+                    crate::duplicates::advise_consumed(&f, raw_buf.len() as u64, &mut advised);
+                    decode_utf8_ignore(&raw_buf)
+                }
+                Err(_) => String::new(),
+            }
+        } else {
+            String::new()
+        };
+        out.push(eval_tiktok_watch_html(&item.username, &html_str, code, cap));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,5 +887,48 @@ mod tests {
                 "https://cdn/stream_hd.m3u8".to_string()
             ]
         );
+
+        // 7. Batch watch evaluator parity
+        let tmp = std::env::temp_dir().join(format!("tiktok_batch_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let f_live = tmp.join("live.html");
+        let f_off = tmp.join("off.html");
+        let f_cap = tmp.join("cap.html");
+        std::fs::write(&f_live, &h6).unwrap();
+        std::fs::write(&f_off, r#"<html><body>This live has ended</body></html>"#).unwrap();
+        std::fs::write(&f_cap, r#"<html><body>Verify to continue secsdk-captcha</body></html>"#).unwrap();
+
+        let evals = eval_tiktok_watch_batch(
+            &[
+                TikTokWatchBatchItem {
+                    username: "Alice".to_string(),
+                    file_path: f_live.to_string_lossy().to_string(),
+                    http_code: "200".to_string(),
+                },
+                TikTokWatchBatchItem {
+                    username: "Bob".to_string(),
+                    file_path: f_off.to_string_lossy().to_string(),
+                    http_code: "200".to_string(),
+                },
+                TikTokWatchBatchItem {
+                    username: "Carol".to_string(),
+                    file_path: f_cap.to_string_lossy().to_string(),
+                    http_code: "200".to_string(),
+                },
+                TikTokWatchBatchItem {
+                    username: "Blocked".to_string(),
+                    file_path: String::new(),
+                    http_code: "429".to_string(),
+                },
+            ],
+            786_432,
+        );
+        assert_eq!(evals.len(), 4);
+        assert!(evals[0].is_live && evals[0].verdict == "live");
+        assert!(!evals[1].is_live && evals[1].reason == "offline");
+        assert!(!evals[2].is_live && evals[2].verdict == "challenge");
+        assert!(!evals[3].is_live && evals[3].reason.contains("HTTP 429"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

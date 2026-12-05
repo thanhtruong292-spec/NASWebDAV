@@ -1,129 +1,13 @@
-use rusqlite::{Connection, OpenFlags};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::exit;
 
-#[derive(Serialize)]
-struct IndexMetadata {
-    catalogue_protocol: u32,
-    source: &'static str,
-    index_ready: bool,
-    index_generation: i64,
-    catalogue_updated_at: f64,
-    catalogue_revision: i64,
-    truncated: bool,
-    total: i64,
-}
-
-#[derive(Serialize)]
-struct FileItem<'a> {
-    name: &'a str,
-    path: String,
-    size: i64,
-    mtime: i64,
-    mime: &'a str,
-}
-
-pub fn stream_fast_index<W: Write>(db_path: &str, mut writer: W) -> Result<usize, String> {
-    // Mở ở chế độ READONLY để không gây lock với backend Python đang chạy
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = Connection::open_with_flags(db_path, flags)
-        .map_err(|e| format!("Failed to open DB in read-only mode: {}", e))?;
-
-    // Đọc index_state
-    let mut state_stmt = conn
-        .prepare("SELECT root, generation, ready, scanned_at, catalogue_revision FROM index_state WHERE id=1")
-        .map_err(|e| format!("Prepare state failed: {}", e))?;
-
-    let state_row = state_stmt
-        .query_row([], |row| {
-            Ok((
-                row.get::<_, i64>(1)?, // generation
-                row.get::<_, i64>(2)?, // ready
-                row.get::<_, f64>(3)?, // scanned_at
-                row.get::<_, i64>(4)?, // catalogue_revision
-            ))
-        })
-        .map_err(|e| format!("Query state row failed: {}", e))?;
-
-    // Đếm tổng số tệp
-    let total: i64 = conn
-        .query_row("SELECT COUNT(*) FROM file_index WHERE is_dir=0", [], |r| r.get(0))
-        .map_err(|e| format!("Count total files failed: {}", e))?;
-
-    let metadata = IndexMetadata {
-        catalogue_protocol: 1,
-        source: "file_index",
-        index_ready: state_row.1 != 0,
-        index_generation: state_row.0,
-        catalogue_updated_at: state_row.2,
-        catalogue_revision: state_row.3,
-        truncated: false,
-        total,
-    };
-
-    // Serialize header
-    let meta_json = serde_json::to_string(&metadata)
-        .map_err(|e| format!("Serialize metadata failed: {}", e))?;
-    
-    // Header format: metadata[:-1] + ',"files":['
-    let header_prefix = &meta_json[..meta_json.len() - 1];
-    writer
-        .write_all(format!("{},\"files\":[", header_prefix).as_bytes())
-        .map_err(|e| format!("Write header failed: {}", e))?;
-
-    // Query các files
-    let mut stmt = conn
-        .prepare("SELECT path, name, size, mtime, mime FROM file_index WHERE is_dir=0")
-        .map_err(|e| format!("Prepare file query failed: {}", e))?;
-
-    let mut rows = stmt
-        .query([])
-        .map_err(|e| format!("Query files failed: {}", e))?;
-
-    let mut count = 0;
-    let mut first = true;
-
-    while let Some(row) = rows.next().map_err(|e| format!("Fetch row failed: {}", e))? {
-        let path: String = row.get(0).map_err(|e| e.to_string())?;
-        let name: String = row.get(1).map_err(|e| e.to_string())?;
-        let size: i64 = row.get(2).map_err(|e| e.to_string())?;
-        let mtime: i64 = row.get(3).map_err(|e| e.to_string())?;
-        let mime: String = row.get(4).map_err(|e| e.to_string())?;
-
-        let item = FileItem {
-            name: &name,
-            path: format!("/webdav/{}", path),
-            size,
-            mtime,
-            mime: &mime,
-        };
-
-        let chunk = serde_json::to_string(&item)
-            .map_err(|e| format!("Serialize item failed: {}", e))?;
-
-        if !first {
-            writer.write_all(b",").map_err(|e| e.to_string())?;
-        }
-        writer.write_all(chunk.as_bytes()).map_err(|e| e.to_string())?;
-
-        first = false;
-        count += 1;
-    }
-
-    // Đóng mảng
-    writer.write_all(b"]}").map_err(|e| e.to_string())?;
-    writer.flush().map_err(|e| e.to_string())?;
-
-    Ok(count)
-}
-
 fn run_verify(db_path: &str, ground_truth_path: &str) {
     let mut rust_output = Vec::new();
-    match stream_fast_index(db_path, &mut rust_output) {
+    match nas_indexer_core::stream_fast_index(db_path, &mut rust_output) {
         Ok(count) => {
             println!("Rust streamed {} files successfully ({} bytes).", count, rust_output.len());
         }
@@ -197,8 +81,7 @@ fn main() {
                 exit(1);
             }
             let stdout = io::stdout();
-            let handle = stdout.lock();
-            // Goi thang ham chuan trong lib.rs (co unchecked_transaction read snapshot nhat quan)
+            let handle = BufWriter::with_capacity(65536, stdout.lock());
             if let Err(e) = nas_indexer_core::stream_fast_index(&args[2], handle) {
                 eprintln!("Stream error: {}", e);
                 exit(1);
@@ -280,6 +163,53 @@ fn main() {
         "rpc" => {
             run_rpc_loop();
         }
+        "duplicate-cache-export" | "duplicate-cache-import" => {
+            if args.len() != 7 {
+                eprintln!("Usage: nas_indexer duplicate-cache-<export|import> <db> <tsv> <prefix> <scanned_at> <timeout_ms>");
+                exit(1);
+            }
+            let (Ok(scanned_at), Ok(timeout_ms)) = (args[5].parse(), args[6].parse()) else {
+                eprintln!("Invalid duplicate cache timestamp or timeout");
+                exit(1);
+            };
+            use nas_indexer_core::duplicate_cache::{export_cache, import_cache};
+            let result = if args[1] == "duplicate-cache-export" {
+                export_cache(&args[2], &args[3], &args[4], timeout_ms)
+            } else {
+                import_cache(&args[2], &args[3], &args[4], scanned_at, timeout_ms)
+            };
+            match result {
+                Ok(count) => println!("{count}"),
+                Err(error) => {
+                    eprintln!("Duplicate cache transfer failed: {error}");
+                    exit(1);
+                }
+            }
+        }
+        "duplicate-manifest" => {
+            if args.len() != 10 {
+                eprintln!("Usage: nas_indexer duplicate-manifest <db> <root> <boundary> <scope> <output> <generation> <revision> <timeout_ms>");
+                exit(1);
+            }
+            let (Ok(generation), Ok(revision), Ok(timeout)) =
+                (args[7].parse(), args[8].parse(), args[9].parse())
+            else {
+                eprintln!("Invalid catalogue snapshot or timeout");
+                exit(1);
+            };
+            use std::path::Path;
+            match nas_indexer_core::duplicate_manifest::write_manifest(
+                &args[2], Path::new(&args[3]), &args[4], &args[5], Path::new(&args[6]),
+                (generation, revision), timeout,
+            ) {
+                Ok(Some(count)) => println!("{count}"),
+                Ok(None) => exit(3),
+                Err(error) => {
+                    eprintln!("{error}");
+                    exit(1);
+                }
+            }
+        }
         "catalogue-pass-capability" => {
             println!("1");
         }
@@ -299,7 +229,13 @@ fn main() {
                 exit(1);
             });
             match nas_indexer_core::orphan_prune::plan_orphan_hashes(&args[2], &args[3], &smb_roots) {
-                Ok(plan) => println!("{}", serde_json::to_string(&plan).unwrap()),
+                Ok(plan) => match serde_json::to_string(&plan) {
+                    Ok(json) => println!("{}", json),
+                    Err(err) => {
+                        eprintln!("Cannot serialize orphan hash plan: {}", err);
+                        exit(1);
+                    }
+                },
                 Err(err) => {
                     eprintln!("Cannot plan orphan hash sweep: {}", err);
                     exit(1);
@@ -307,11 +243,12 @@ fn main() {
             }
         }
         "orphan-thumb-plan" => {
-            if args.len() != 4 {
-                eprintln!("Usage: nas_indexer orphan-thumb-plan <db_path> <base_dir>");
+            if args.len() < 4 || args.len() > 5 {
+                eprintln!("Usage: nas_indexer orphan-thumb-plan <db_path> <base_dir> [thumb_dir_name]");
                 exit(1);
             }
-            match nas_indexer_core::plan_orphan_thumbnails(&args[2], &args[3], ".thumbs", 3600) {
+            let thumb_dir = args.get(4).map(|s| s.as_str()).unwrap_or(".thumbs");
+            match nas_indexer_core::plan_orphan_thumbnails(&args[2], &args[3], thumb_dir, 3600) {
                 Ok(Some((revision, names))) => println!("{}", serde_json::json!({
                     "catalogue_revision": revision, "names": names,
                 })),
@@ -375,7 +312,11 @@ struct RpcRequest {
     #[serde(default = "default_true")]
     include_total: bool,
     #[serde(default)]
+    expected_generation: Option<i64>,
+    #[serde(default)]
     expected_revision: Option<i64>,
+    #[serde(default)]
+    new_revision: Option<i64>,
     #[serde(default)]
     directory_update: Option<nas_indexer_core::directory_update::DirectoryUpdate>,
     #[serde(default)]
@@ -384,6 +325,12 @@ struct RpcRequest {
     prune_old: bool,
     #[serde(default)]
     report_date: String,
+    #[serde(default)]
+    smb_roots: Vec<String>,
+    #[serde(default)]
+    thumb_dir_name: String,
+    #[serde(default)]
+    webdav_base: String,
 }
 
 fn default_true() -> bool {
@@ -404,6 +351,26 @@ fn handle_rpc_request(req: RpcRequest) -> serde_json::Value {
         "ping" => serde_json::json!({"ok": true, "data": "pong"}),
         "search" => match nas_indexer_core::search::search_file_index_rpc(&req.db_path, &req.query, &req.root, req.limit) {
             Ok(rows) => serde_json::json!({"ok": true, "data": rows}),
+            Err(e) => serde_json::json!({"ok": false, "error": e}),
+        },
+        "search_verified" => match nas_indexer_core::search::search_file_index_verified_rpc(
+            &req.db_path,
+            &req.query,
+            &req.root,
+            req.limit,
+            &req.expected_root,
+            &req.webdav_base,
+        ) {
+            Ok(payload) => serde_json::json!({"ok": true, "data": payload}),
+            Err(e) => serde_json::json!({"ok": false, "error": e}),
+        },
+        "advance_fts_revision" => match nas_indexer_core::search::advance_fts_revision(
+            &req.db_path,
+            req.expected_generation.unwrap_or(0),
+            req.expected_revision.unwrap_or(-1),
+            req.new_revision.unwrap_or(0),
+        ) {
+            Ok(updated) => serde_json::json!({"ok": true, "data": updated}),
             Err(e) => serde_json::json!({"ok": false, "error": e}),
         },
         "reconcile_directory" => match req.directory_update {
@@ -529,6 +496,48 @@ fn handle_rpc_request(req: RpcRequest) -> serde_json::Value {
                 Err(err_msg) => serde_json::json!({"success": false, "error": err_msg}),
             };
             serde_json::json!({"ok": true, "data": data})
+        }
+        "smart_organize_page" => {
+            let data = match nas_indexer_core::query_smart_organize_candidates_page(
+                &req.db_path,
+                &req.expected_root,
+                req.filter_mode.clamp(0, 2) as u8,
+                &req.after_path,
+                req.limit.max(1) as usize,
+                req.expected_generation,
+                req.expected_revision,
+                req.now_secs,
+                req.freshness_secs,
+                req.tz_offset_secs,
+            ) {
+                Ok(res) => serde_json::to_value(res)
+                    .unwrap_or_else(|e| serde_json::json!({"success": false, "error": e.to_string()})),
+                Err(err_msg) => serde_json::json!({"success": false, "error": err_msg}),
+            };
+            serde_json::json!({"ok": true, "data": data})
+        }
+        "orphan_hash_plan" => match nas_indexer_core::orphan_prune::plan_orphan_hashes(
+            &req.db_path,
+            &req.expected_root,
+            &req.smb_roots,
+        ) {
+            Ok(plan) => serde_json::json!({"ok": true, "data": plan}),
+            Err(e) => serde_json::json!({"ok": false, "error": e}),
+        },
+        "orphan_thumb_plan" => {
+            let tdir = if req.thumb_dir_name.is_empty() {
+                ".thumbs"
+            } else {
+                req.thumb_dir_name.as_str()
+            };
+            match nas_indexer_core::plan_orphan_thumbnails(&req.db_path, &req.expected_root, tdir, 3600) {
+                Ok(Some((revision, names))) => serde_json::json!({
+                    "ok": true,
+                    "data": {"catalogue_revision": revision, "names": names}
+                }),
+                Ok(None) => serde_json::json!({"ok": true, "data": null}),
+                Err(e) => serde_json::json!({"ok": false, "error": e}),
+            }
         }
         "find_similar" => match nas_indexer_core::find_similar_fingerprints(
             &req.db_path,

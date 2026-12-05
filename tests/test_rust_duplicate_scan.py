@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Tests cho tinh nang quet trung lap 100% Rust (/api/disk/scan_duplicates/* + /api/hash/duplicates)."""
 
-import io
 import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import sqlite3
+import subprocess
 import tempfile
 import time
 
@@ -135,7 +136,6 @@ def test_leased_autoclean_cannot_overlap_manual_scan(monkeypatch, tmp_path):
                     "total_wasted_bytes": 0}
 
     monkeypatch.setattr(nas_api_server, "rust_bridge", Bridge())
-    monkeypatch.setattr(nas_api_server, "_persist_rust_duplicate_report", lambda *args: None)
     barrier = threading.Barrier(2)
 
     def claim(owner):
@@ -190,17 +190,31 @@ def test_pending_catalogue_never_opens_rust_scanner(monkeypatch, tmp_path):
     assert nas_api_server._DUP_SCAN_STATE["result"] is None
 
 
-def test_duplicate_manifest_uses_exact_catalogue_scope(monkeypatch, tmp_path):
+@pytest.mark.parametrize("use_rust", [False, True], ids=["python-fallback", "rust-indexer"])
+def test_duplicate_manifest_uses_exact_catalogue_scope(monkeypatch, tmp_path, use_rust):
+    from backend import rust_bridge
+
+    binary = os.environ.get("NAS_INDEXER_TEST_BINARY") if use_rust else None
+    if use_rust and not binary:
+        pytest.skip("Set NAS_INDEXER_TEST_BINARY to the rebuilt Rust indexer CLI")
+    monkeypatch.setattr(rust_bridge, "_find_indexer_binary", lambda: binary)
+    monkeypatch.setattr(nas_api_server, "rust_bridge", rust_bridge)
     (tmp_path / "Dept%20").mkdir()
     database = _fixture_catalogue(monkeypatch, tmp_path,
                                   ["Dept%20/Ảnh+a.bin", "Dept%20/literal%2B.txt", "Dept%200/other", "dept%20/other"])
     monkeypatch.setattr(nas_api_server, "_DUP_SCAN_STATE", {"job_id": 1})
-    stream = io.StringIO()
-    info = nas_api_server._write_duplicate_catalogue_manifest(str(tmp_path.resolve()), "Dept%20", stream, 1)
+    root = str(tmp_path.resolve())
+    boundary = nas_api_server._index_storage_boundary(root)
+    manifest = tmp_path / "manifest.jsonl"
+    if use_rust:
+        monkeypatch.setattr(nas_api_server, "_write_duplicate_catalogue_manifest",
+                            lambda *args: pytest.fail("Unexpected Python manifest fallback"))
+    info = nas_api_server._prepare_duplicate_catalogue_manifest(root, "Dept%20", boundary, str(manifest), 1)
     assert info == {"protocol": 1, "source": "file_index", "complete": True,
                     "total": 2, "generation": 3, "catalogue_revision": 8}
-    assert {json.loads(line)[0] for line in stream.getvalue().splitlines()} == {
-        "Dept%20/Ảnh+a.bin", "Dept%20/literal%2B.txt"}
+    records = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()]
+    assert {path for path, _ in records} == {"Dept%20/Ảnh+a.bin", "Dept%20/literal%2B.txt"}
+    assert {parent for _, parent in records} == {str((tmp_path / "Dept%20").resolve())}
     conn = sqlite3.connect(database)
     try:
         conn.execute("UPDATE index_state SET catalogue_revision=9")
@@ -208,7 +222,57 @@ def test_duplicate_manifest_uses_exact_catalogue_scope(monkeypatch, tmp_path):
     finally:
         conn.close()
     with pytest.raises(ValueError, match="catalogue"):
-        nas_api_server._require_duplicate_catalogue_revision(str(tmp_path.resolve()), info)
+        nas_api_server._require_duplicate_catalogue_revision(root, info)
+    if use_rust:
+        stale_output = tmp_path / "stale.jsonl"
+        assert rust_bridge.write_duplicate_manifest_rust(
+            database, root, boundary, "Dept%20", str(stale_output), (3, 8), 5.0, lambda: None) == -1
+        assert not stale_output.exists()
+
+    conn = sqlite3.connect(database)
+    try:
+        conn.execute("INSERT INTO file_index VALUES('Dept%20/.private/file',0)")
+        conn.commit()
+    finally:
+        conn.close()
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        nas_api_server._prepare_duplicate_catalogue_manifest(root, "Dept%20", boundary, str(manifest), 1)
+
+
+def test_duplicate_manifest_cancellation_terminates_indexer(monkeypatch):
+    from backend import rust_bridge
+
+    class IndexerProcess:
+        killed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            assert self.killed
+
+        def communicate(self, timeout):
+            raise subprocess.TimeoutExpired("nas_indexer", timeout)
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            self.killed = True
+
+    proc = IndexerProcess()
+    monkeypatch.setattr(rust_bridge, "_find_indexer_binary", lambda: "nas_indexer")
+    monkeypatch.setattr(rust_bridge.subprocess, "Popen", lambda *args, **kwargs: proc)
+    checks = iter((False, True))
+
+    def check_cancelled():
+        if next(checks):
+            raise ValueError("Phiên quét đã bị hủy")
+
+    with pytest.raises(ValueError, match="đã bị hủy"):
+        rust_bridge.write_duplicate_manifest_rust("db", "root", "", "", "manifest", (3, 8), 5.0,
+                                                  check_cancelled)
+    assert proc.killed
 
 
 def test_scan_duplicates_requires_admin(monkeypatch):
@@ -255,6 +319,12 @@ def test_scan_duplicates_async_rust_and_persists_hashes(monkeypatch):
             def find_duplicates(self, root_dir, min_size=1024, workers=2, limit=500, **kwargs):
                 with open(kwargs["catalogue_manifest"], encoding="utf-8") as manifest:
                     assert [json.loads(line)[0] for line in manifest] == ["a.bin", "b.bin"]
+                with open(kwargs["cache_out"], "wb") as cache:
+                    for path in (f1, f2):
+                        metadata = os.stat(path)
+                        cache.write(("%s\t%d\t%d\t\t%s\n" % (
+                            os.path.basename(path), metadata.st_size, int(metadata.st_mtime), "ab" * 32,
+                        )).encode("ascii"))
                 return {
                     "groups": [{
                         "sha256": "ab" * 32,
@@ -319,7 +389,6 @@ def test_scan_duplicates_async_rust_and_persists_hashes(monkeypatch):
 
 
 def test_dup_schedule_get_post_and_cron_trigger(monkeypatch):
-    import datetime
     _reset_dup_scan_state()
     with tempfile.TemporaryDirectory() as tmp_dir:
         sched_file = os.path.join(tmp_dir, "dup_sched.json")
@@ -346,7 +415,7 @@ def test_dup_schedule_get_post_and_cron_trigger(monkeypatch):
         assert cfg["interval_days"] == 3
 
         # Wrong hour -> does not trigger
-        now_dt = datetime.datetime(2026, 11, 22, 2, 0, 0)
+        now_dt = datetime(2026, 11, 22, 2, 0, 0)
         assert nas_api_server._maybe_trigger_scheduled_dup_scan(now_dt, time.time()) is False
 
 
@@ -461,6 +530,13 @@ def test_prune_dup_scan_state_paths_removes_deleted_and_cleans_empty_groups():
 
 def test_status_endpoint_auto_prunes_externally_deleted_files_on_the_fly(monkeypatch):
     _reset_dup_scan_state()
+    find_missing = nas_api_server._duplicate_report_missing_paths
+
+    def find_missing_outside_state_lock(groups):
+        assert not nas_api_server._DUP_SCAN_LOCK.locked()
+        return find_missing(groups)
+
+    monkeypatch.setattr(nas_api_server, "_duplicate_report_missing_paths", find_missing_outside_state_lock)
     with tempfile.TemporaryDirectory() as tmp_dir:
         os.mkdir(os.path.join(tmp_dir, "webdav"))
         p1 = os.path.join(tmp_dir, "webdav", "clip%20test.bin")
@@ -667,7 +743,6 @@ def test_full_report_survives_preview_limit_and_keeps_detected_count(monkeypatch
     original = {"groups": groups, "total_groups": 501, "detected_groups": 501}
     state = {"result": original, "limit": 500, "status": "done"}
     monkeypatch.setattr(nas_api_server, "_DUP_SCAN_STATE", state)
-    monkeypatch.setattr(nas_api_server, "_verify_and_prune_dup_scan_result_locked", lambda: None)
     assert len(nas_api_server._snapshot_dup_scan_state_locked()["result"]["groups"]) == 500
     assert nas_api_server._prune_dup_scan_state_paths(["a0"])
     assert state["result"]["total_groups"] == 500
@@ -726,20 +801,134 @@ def test_auto_cleanup_retains_small_files_and_reports_partial(monkeypatch, tmp_p
     assert (state["status"], state["retained_small"], state["deleted"]) == ("partial", 1, 0)
 
 
+@pytest.mark.parametrize("use_rust", [False, True], ids=["python-fallback", "rust-indexer"])
+def test_duplicate_cache_transfer_keeps_matching_hashes_and_skips_incomplete_rows(
+        monkeypatch, tmp_path, use_rust):
+    from backend import rust_bridge
+
+    binary = os.environ.get("NAS_INDEXER_TEST_BINARY") if use_rust else None
+    if use_rust and not binary:
+        pytest.skip("Set NAS_INDEXER_TEST_BINARY to the rebuilt Rust indexer CLI")
+    monkeypatch.setattr(nas_api_server, "rust_bridge", rust_bridge)
+    monkeypatch.setattr(rust_bridge, "_find_indexer_binary", lambda: binary)
+    real_transfer = rust_bridge.transfer_duplicate_cache_rust
+    native_counts = []
+
+    def record_transfer(*args):
+        count = real_transfer(*args)
+        native_counts.append(count)
+        return count
+
+    monkeypatch.setattr(rust_bridge, "transfer_duplicate_cache_rust", record_transfer)
+    _fixture_catalogue(monkeypatch, tmp_path)
+    conn = nas_api_server._hash_db()
+    try:
+        conn.executemany("INSERT INTO file_hashes VALUES (?,?,?,?,?,?)", [
+            ("photos/Ảnh+a", 2, 4, "old-sha", "old-part", 1),
+            ("photos/replaced", 2, 4, "old-sha", "old-part", 1),
+            ("photos/skip\tname", 2, 4, "", "old-part", 1),
+            ("photos2/unrelated", 2, 4, "old-sha", "", 1),
+            ("/webdav/photos/legacy", 2, 4, "", "old-part", 1),
+            ("photos/tagged", 2, 4, "old-sha", "v2:1:2:3:4|ht64:x|old-sha", 1),
+        ])
+        conn.commit()
+        target = str(tmp_path / "photos")
+        tsv = tmp_path / "cache.tsv"
+        assert nas_api_server._export_dup_hash_cache_tsv(target, str(tsv)) == 5
+        lines = tsv.read_bytes().decode("utf-8").splitlines()
+        assert {line for line in lines if not line.startswith("\t")} == {
+            "Ảnh+a\t2\t4\told-part\told-sha",
+            "replaced\t2\t4\told-part\told-sha",
+            "legacy\t2\t4\told-part\t",
+            "tagged\t2\t4\tv2:1:2:3:4|ht64:x|old-sha\told-sha",
+        }
+        assert [json.loads(line[1:]) for line in lines if line.startswith("\t")] == [
+            ["skip\tname", 2, 4, "old-part", ""]
+        ]
+        tsv.write_bytes(
+            ("Ảnh+a\t2\t4\tnew-part\t\r\n"
+             "replaced\t3\t4\tnew-part\t\n"
+             "later\t2\t4\tfirst-part\t\n"
+             "later\t2\t4\t\tnew-sha\n"
+             "tagged\t2\t4\tv2:1:2:3:5|ht64:new\t\n"
+             '\t["control\\tname\\n.bin",2,4,"new-part","new-sha"]\n'
+             "overflow\t9223372036854775808\t4\tignored\t\n"
+             "incomplete\t2\t4\tpartial\tsha").encode("utf-8")
+        )
+        assert nas_api_server._import_dup_hash_cache_tsv(target, str(tsv)) == 6
+        assert conn.execute(
+            "SELECT path,size,sha256,partial FROM file_hashes WHERE scanned_at>1 ORDER BY path"
+        ).fetchall() == [
+            ("photos/control\tname\n.bin", 2, "new-sha", "new-part"),
+            ("photos/later", 2, "new-sha", "first-part"),
+            ("photos/replaced", 3, "", "new-part"),
+            ("photos/tagged", 2, "", "v2:1:2:3:5|ht64:new"),
+            ("photos/Ảnh+a", 2, "old-sha", "new-part"),
+        ]
+        assert native_counts == ([5, 6] if use_rust else [None, None])
+    finally:
+        conn.close()
+
+
+def test_hash_cache_rejects_same_size_same_mtime_replacement(monkeypatch, tmp_path):
+    root = str(tmp_path.resolve())
+    _fixture_catalogue(monkeypatch, tmp_path)
+    monkeypatch.setattr(nas_api_server, "get_webdav_root", lambda: root)
+    monkeypatch.setattr(nas_api_server, "check_auth", lambda *args: True)
+    original = tmp_path / "literal%2B.bin"
+    keeper = tmp_path / "keep.bin"
+    digest = "ab" * 32
+    conn = nas_api_server._hash_db()
+    try:
+        for path in (original, keeper):
+            path.write_bytes(b"original")
+            info = path.stat()
+            ctime, nanos = divmod(info.st_ctime_ns, 1000000000)
+            partial = "v2:%d:%d:%d:%d|ht64:partial|%s" % (
+                info.st_dev, info.st_ino, ctime, nanos, digest)
+            conn.execute("INSERT INTO file_hashes VALUES(?,?,?,?,?,?)",
+                         (path.name, info.st_size, int(info.st_mtime), digest, partial, 1))
+        conn.commit()
+    finally:
+        conn.close()
+
+    headers = {"Authorization": "Basic dGVzdDp0ZXN0"}
+    with nas_api_server.app.test_client() as client:
+        lookup = "/api/hash/lookup"
+        assert client.get(lookup, query_string={"path": original.name}, headers=headers).get_json()["found"]
+        before = original.stat()
+        replacement = tmp_path / "replacement.bin"
+        replacement.write_bytes(b"replaced")
+        os.utime(str(replacement), ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(str(replacement), str(original))
+        after = original.stat()
+        assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+        assert not client.get(lookup, query_string={"path": original.name}, headers=headers).get_json()["found"]
+        response = client.get("/api/hash/duplicates?min_size=0", headers=headers).get_json()
+        assert response == {"groups": [], "stale_refreshed": 1, "total_groups": 0}
+        assert client.get(lookup, query_string={"path": keeper.name}, headers=headers).get_json()["found"]
+
+
 def test_real_rust_scans_only_catalogue_paths(monkeypatch, tmp_path):
     from backend import rust_bridge
     binary = os.environ.get("NAS_DUPLICATE_TEST_BINARY")
     if not binary:
         pytest.skip("Set NAS_DUPLICATE_TEST_BINARY to the rebuilt catalogue-aware Rust CLI")
     paths = ["Indexed/Ảnh+a.bin", "Indexed/literal%2B.bin"]
+    if os.name == "posix":
+        paths.append("Indexed/control\tname\n.bin")
+    outside_scope = "Indexed2/other.bin"
     (tmp_path / "Indexed").mkdir()
-    for name in paths + ["Indexed/not-in-catalogue.bin"]:
+    (tmp_path / "Indexed2").mkdir()
+    for name in paths + ["Indexed/not-in-catalogue.bin", outside_scope]:
         (tmp_path / name).write_bytes(b"same fixture content")
-    _fixture_catalogue(monkeypatch, tmp_path, paths)
+    _fixture_catalogue(monkeypatch, tmp_path, paths + [outside_scope])
     monkeypatch.setattr(nas_api_server, "_DUP_SCAN_STATE", {"status": "idle", "job_id": 0})
-    monkeypatch.setattr(nas_api_server, "_persist_rust_duplicate_report", lambda *args: None)
     monkeypatch.setattr(nas_api_server, "check_auth", lambda *args: True)
     monkeypatch.setattr(rust_bridge, "_find_nas_hasher_bin", lambda: binary)
+    indexer_binary = os.environ.get("NAS_INDEXER_TEST_BINARY")
+    if indexer_binary:
+        monkeypatch.setattr(rust_bridge, "_find_indexer_binary", lambda: indexer_binary)
     monkeypatch.setattr(nas_api_server, "rust_bridge", rust_bridge)
     headers = {"Authorization": "Basic dGVzdDp0ZXN0"}
     client = nas_api_server.app.test_client()
@@ -747,12 +936,92 @@ def test_real_rust_scans_only_catalogue_paths(monkeypatch, tmp_path):
                            json={"async": False, "path": "/webdav/Indexed", "min_size": 0, "force": True})
     assert response.status_code == 200, response.get_json()
     report = response.get_json()
-    assert report["inventory"]["total"] == 2
+    assert report["inventory"]["total"] == len(paths)
     assert report["read_errors"] == 0
     assert report["total_groups"] == 1
     assert set(report["groups"][0]["files"]) == set(paths)
+    conn = nas_api_server._hash_db()
+    try:
+        assert {path for (path,) in conn.execute("SELECT path FROM file_hashes WHERE sha256 != ''")} == set(paths)
+    finally:
+        conn.close()
+    response = client.post("/api/disk/scan_duplicates", headers=headers,
+                           json={"async": False, "path": "/webdav/Indexed", "min_size": 0})
+    assert response.status_code == 200, response.get_json()
+    cache_hits = len(paths) if os.name == "posix" else 0
+    assert response.get_json()["cache_hits_partial"] == cache_hits
+    assert response.get_json()["cache_hits_sha256"] == cache_hits
+
+    scan = rust_bridge.find_duplicates
+
+    def replace_after_hash(*args, **kwargs):
+        report = scan(*args, **kwargs)
+        (tmp_path / paths[0]).write_bytes(b"new file with a different size")
+        return report
+
+    monkeypatch.setattr(rust_bridge, "find_duplicates", replace_after_hash)
+    response = client.post("/api/disk/scan_duplicates", headers=headers,
+                           json={"async": False, "path": "/webdav/Indexed", "min_size": 0, "force": True})
+    assert response.status_code == 200, response.get_json()
+    conn = nas_api_server._hash_db()
+    try:
+        assert conn.execute("SELECT size FROM file_hashes WHERE path=?", (paths[0],)).fetchone() == (
+            len(b"same fixture content"),)
+    finally:
+        conn.close()
+    monkeypatch.setattr(rust_bridge, "find_duplicates", scan)
     (tmp_path / paths[0]).unlink()
     response = client.post("/api/disk/scan_duplicates", headers=headers,
                            json={"async": False, "path": "/webdav/Indexed", "min_size": 0, "force": True})
     assert response.status_code == 503
     assert "read_errors=1" in response.get_json()["error"]
+
+
+@pytest.mark.parametrize("missing_file", [False, True])
+def test_scheduled_rust_scan_uses_catalogue_and_rejects_read_errors(monkeypatch, tmp_path, missing_file):
+    from backend import rust_bridge
+
+    hasher = os.environ.get("NAS_DUPLICATE_TEST_BINARY")
+    indexer = os.environ.get("NAS_INDEXER_TEST_BINARY")
+    if not hasher or not indexer:
+        pytest.skip("Set NAS_DUPLICATE_TEST_BINARY and NAS_INDEXER_TEST_BINARY to rebuilt Rust CLIs")
+    paths = ["first.bin", "second.bin"]
+    for name in paths + ["unindexed.bin"]:
+        (tmp_path / name).write_bytes(b"same fixture content")
+    _fixture_catalogue(monkeypatch, tmp_path, paths)
+    if missing_file:
+        (tmp_path / paths[0]).unlink()
+
+    schedule_updates = []
+    state = {"status": "idle", "job_id": 0}
+    monkeypatch.setattr(nas_api_server, "_DUP_SCAN_STATE", state)
+    monkeypatch.setattr(nas_api_server, "_background_heavy_work_allowed", lambda: True)
+    monkeypatch.setattr(nas_api_server, "_load_dup_schedule", lambda: {"enabled": True, "hour": 3})
+    monkeypatch.setattr(nas_api_server, "_save_dup_schedule", schedule_updates.append)
+    monkeypatch.setattr(rust_bridge, "_find_nas_hasher_bin", lambda: hasher)
+    monkeypatch.setattr(rust_bridge, "_find_indexer_binary", lambda: indexer)
+    monkeypatch.setattr(nas_api_server, "rust_bridge", rust_bridge)
+    monkeypatch.setattr(nas_api_server, "_write_duplicate_catalogue_manifest",
+                        lambda *args: pytest.fail("Unexpected Python manifest fallback"))
+
+    def run_inline(args):
+        nas_api_server._run_rust_duplicate_scan_worker(*args)
+        return True
+
+    monkeypatch.setattr(nas_api_server, "_start_duplicate_scan_thread", run_inline)
+    assert nas_api_server._maybe_trigger_scheduled_dup_scan(datetime(2026, 12, 5, 3), time.time())
+    assert "active_job" not in state
+    if missing_file:
+        assert state["status"] == "error"
+        assert "read_errors=1" in state["error"]
+        assert state["result"] is None
+        assert schedule_updates[-1]["last_status"] == "error"
+    else:
+        assert state["status"] == "done"
+        report = state["result"]
+        assert report["inventory"]["total"] == len(paths)
+        assert report["read_errors"] == 0
+        assert report["total_groups"] == 1
+        assert set(report["groups"][0]["files"]) == set(paths)
+        assert schedule_updates[-1]["last_status"] == "done"
+        assert schedule_updates[-1]["last_groups"] == 1

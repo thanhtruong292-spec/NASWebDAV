@@ -14,7 +14,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use walkdir::{DirEntry, WalkDir};
 
 pub fn compute_sha256_path(path: &Path) -> Result<String, std::io::Error> {
-    let file = File::open(path)?;
+    compute_sha256_file(&File::open(path)?)
+}
+
+fn compute_sha256_file(file: &File) -> Result<String, std::io::Error> {
     let mut reader = BufReader::with_capacity(65536, file);
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 65536];
@@ -69,7 +72,10 @@ pub fn compute_md5_1mb_path(path: &Path) -> Result<String, std::io::Error> {
 /// Băm nhanh Tầng 2: MD5 của 32KB đầu + 32KB cuối (tối đa 64KB, giảm 16x I/O HDD so với 1MB).
 /// Tiền tố "ht64:" giúp phân biệt với cache 1MB cũ để tự động nâng cấp an toàn.
 pub fn compute_fast_partial_path(path: &Path, size: u64) -> Result<String, std::io::Error> {
-    let mut file = File::open(path)?;
+    compute_fast_partial_file(&File::open(path)?, size)
+}
+
+fn compute_fast_partial_file(mut file: &File, size: u64) -> Result<String, std::io::Error> {
     let mut hasher = Md5::new();
     const CHUNK: usize = 32768;
     let mut buf = [0u8; CHUNK];
@@ -123,6 +129,14 @@ fn load_hash_cache_tsv(path: &str) -> HashMap<String, CachedHashEntry> {
     };
     let reader = BufReader::with_capacity(65536, file);
     for line in reader.lines().flatten() {
+        if let Some(encoded) = line.strip_prefix('\t') {
+            if let Ok((path, size, mtime, partial, sha256)) =
+                serde_json::from_str::<(String, u64, i64, String, String)>(encoded)
+            {
+                map.insert(path, CachedHashEntry { size, mtime, partial, sha256 });
+            }
+            continue;
+        }
         let mut parts = line.splitn(5, '\t');
         let rel = match parts.next() {
             Some(s) if !s.is_empty() => s,
@@ -247,6 +261,10 @@ fn file_dev_ino(_meta: &std::fs::Metadata) -> (u64, u64) {
 // Linux ctime changes on writes and on timestamp restoration.
 fn hash_version(path: &Path, expected_size: u64) -> Option<String> {
     let meta = std::fs::symlink_metadata(path).ok()?;
+    metadata_version(&meta, expected_size)
+}
+
+fn metadata_version(meta: &std::fs::Metadata, expected_size: u64) -> Option<String> {
     if !meta.is_file() || meta.len() != expected_size {
         return None;
     }
@@ -254,6 +272,27 @@ fn hash_version(path: &Path, expected_size: u64) -> Option<String> {
     return Some(format!("v2:{}:{}:{}:{}", meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()));
     #[cfg(not(unix))]
     return Some(String::new()); // No persistent hash reuse without an inode version.
+}
+
+fn hash_current_file<F>(path: &Path, size: u64, version: &str, hash: F) -> Option<String>
+where
+    F: FnOnce(&File) -> std::io::Result<String>,
+{
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    if metadata_version(&file.metadata().ok()?, size).as_deref() != Some(version) {
+        return None;
+    }
+    let digest = hash(&file).ok()?;
+    (metadata_version(&file.metadata().ok()?, size).as_deref() == Some(version)
+        && hash_version(path, size).as_deref() == Some(version))
+        .then_some(digest)
 }
 
 /// Quét tệp trùng lặp 3 tầng đa luồng (Size -> Partial 64KB đầu+cuối -> Full SHA-256).
@@ -480,8 +519,16 @@ fn scan_duplicates(
     let append_cache_row = |rel: &str, sz: u64, mt: i64, part: &str, sha: &str, flush_every: usize| {
         if let Ok(mut guard) = cache_writer.lock() {
             if let Some((ref mut w, ref mut pending)) = *guard {
-                let clean_rel = rel.replace('\t', " ").replace('\n', "");
-                let _ = writeln!(w, "{}\t{}\t{}\t{}\t{}", clean_rel, sz, mt, part, sha);
+                if rel.contains(['\t', '\r', '\n']) {
+                    // A leading tab marks an escaped record. Legacy readers skip it.
+                    if w.write_all(b"\t").is_ok()
+                        && serde_json::to_writer(&mut *w, &(rel, sz, mt, part, sha)).is_ok()
+                    {
+                        let _ = w.write_all(b"\n");
+                    }
+                } else {
+                    let _ = writeln!(w, "{}\t{}\t{}\t{}\t{}", rel, sz, mt, part, sha);
+                }
                 *pending += 1;
                 if *pending >= flush_every {
                     let _ = w.flush();
@@ -513,8 +560,8 @@ fn scan_duplicates(
                     cache_hits_partial.fetch_add(1, Ordering::Relaxed);
                     Some(p)
                 } else {
-                    match compute_fast_partial_path(&path, sz) {
-                        Ok(p) if hash_version(&path, sz).as_ref() == Some(&version) => {
+                    match hash_current_file(&path, sz, &version, |file| compute_fast_partial_file(file, sz)) {
+                        Some(p) => {
                             append_cache_row(&rel, sz, mt, &format!("{}|{}", version, p), "", 200);
                             Some(p)
                         }
@@ -598,8 +645,8 @@ fn scan_duplicates(
                     cache_hits_sha256.fetch_add(1, Ordering::Relaxed);
                     Some(s)
                 } else {
-                    match compute_sha256_path(&path) {
-                        Ok(s) if hash_version(&path, sz).as_deref() == Some(version) => {
+                    match hash_current_file(&path, sz, version, compute_sha256_file) {
+                        Some(s) => {
                             append_cache_row(&rel, sz, mt, &format!("{}|{}", part, s), &s, 50);
                             Some(s)
                         }

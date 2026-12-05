@@ -5,6 +5,7 @@ Tests for Rust-accelerated safe zip compression and decompression.
 import os
 import sys
 import tempfile
+import zipfile
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
@@ -44,7 +45,8 @@ def test_rust_zip_compression_and_extraction():
             assert f.read() == "Content of nested file 2"
 
 
-def test_api_zip_and_unzip_endpoints(monkeypatch):
+@pytest.mark.parametrize("use_rust", [True, False])
+def test_api_zip_and_unzip_endpoints(monkeypatch, use_rust):
     import nas_api_server
 
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -55,6 +57,8 @@ def test_api_zip_and_unzip_endpoints(monkeypatch):
         monkeypatch.setattr(nas_api_server, "get_webdav_root", lambda: public_dir)
         monkeypatch.setattr(nas_api_server, "WEBDAV_FILE_ROOT", public_dir)
         monkeypatch.setattr(nas_api_server, "_ip_in_whitelist", lambda ip: True)
+        if not use_rust:
+            monkeypatch.setattr(nas_api_server, "rust_bridge", None)
 
         folder_to_zip = os.path.join(public_dir, "my_docs")
         os.makedirs(folder_to_zip)
@@ -71,6 +75,9 @@ def test_api_zip_and_unzip_endpoints(monkeypatch):
         assert data["files_compressed"] == 1
         zip_path = os.path.join(public_dir, "my_docs.zip")
         assert os.path.isfile(zip_path)
+        with zipfile.ZipFile(zip_path) as archive:
+            assert archive.testzip() is None
+            assert archive.read("my_docs/doc.txt") == b"Important Document"
 
         # Xoa thu muc goc de chuan bi test unzip
         import shutil
@@ -78,9 +85,40 @@ def test_api_zip_and_unzip_endpoints(monkeypatch):
         assert not os.path.exists(folder_to_zip)
 
         # 2. Test POST /api/unzip
+        if not use_rust:
+            monkeypatch.delattr(zipfile.ZipInfo, "is_dir", raising=False)
         unzip_resp = client.post("/api/unzip", json={"path": "/webdav/my_docs.zip"})
         assert unzip_resp.status_code == 200
         unzip_data = unzip_resp.get_json()
         assert unzip_data["result"] == "ok"
         assert unzip_data["extracted"] >= 1
         assert os.path.isfile(os.path.join(folder_to_zip, "doc.txt"))
+
+
+def test_zip_creation_failure_keeps_existing_archive(monkeypatch, tmp_path):
+    import nas_api_server
+
+    public_dir = str(tmp_path)
+    monkeypatch.setattr(nas_api_server, "_get_webdav_public_dir", lambda: public_dir)
+    monkeypatch.setattr(nas_api_server, "get_webdav_root", lambda: public_dir)
+    monkeypatch.setattr(nas_api_server, "WEBDAV_FILE_ROOT", public_dir)
+    monkeypatch.setattr(nas_api_server, "_ip_in_whitelist", lambda ip: True)
+    monkeypatch.setattr(nas_api_server, "rust_bridge", None)
+    source = tmp_path / "docs"
+    source.mkdir()
+    (source / "doc.txt").write_bytes(b"new file")
+    zip_path = tmp_path / "docs.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("previous.txt", b"existing file")
+    original = zip_path.read_bytes()
+
+    def fail_write(archive, *args):
+        archive.writestr("incomplete.txt", b"partial output")
+        assert zip_path.read_bytes() == original
+        raise OSError("simulated disk write error")
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", fail_write)
+    response = nas_api_server.app.test_client().post("/api/zip", json={"path": "/webdav/docs"})
+    assert response.status_code == 500
+    assert zip_path.read_bytes() == original
+    assert not list(tmp_path.glob(".nas-zip-*"))

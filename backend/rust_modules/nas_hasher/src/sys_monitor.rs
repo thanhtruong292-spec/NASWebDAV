@@ -61,6 +61,15 @@ pub struct SmartParsedInfo {
     pub command_timeout: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemHealthProbe {
+    pub ok: bool,
+    pub tailscaled_alive: bool,
+    pub nginx_alive: bool,
+    pub hdd_mounted: bool,
+    pub iface_has_ipv4: bool,
+}
+
 struct MonitorState {
     prev_cpu_total: u64,
     prev_cpu_idle: u64,
@@ -230,6 +239,199 @@ fn read_cpu_temp_c() -> Option<i32> {
     } else {
         None
     }
+}
+
+/// Đọc nhiệt độ CPU dạng millidegree Celsius (ví dụ 45000 = 45°C) trực tiếp từ sysfs không glob/fork.
+/// Trả về `-1` nếu không đọc được.
+pub fn query_cpu_temp_mc() -> i32 {
+    if !cfg!(target_os = "linux") {
+        return -1;
+    }
+    for idx in 0..8 {
+        let base = format!("/sys/class/thermal/thermal_zone{}", idx);
+        let ztype = read_trimmed(&format!("{}/type", base))
+            .unwrap_or_default()
+            .to_lowercase();
+        if ztype.contains("cpu")
+            || ztype.contains("soc")
+            || ztype.contains("tsadc")
+            || ztype.contains("rockchip")
+        {
+            if let Some(raw) =
+                read_trimmed(&format!("{}/temp", base)).and_then(|s| s.parse::<i32>().ok())
+            {
+                if raw > 1000 && raw < 150_000 {
+                    return raw;
+                } else if raw > 0 && raw < 150 {
+                    return raw * 1000;
+                }
+            }
+        }
+    }
+    if let Some(raw) =
+        read_trimmed("/sys/class/thermal/thermal_zone0/temp").and_then(|s| s.parse::<i32>().ok())
+    {
+        if raw > 1000 && raw < 150_000 {
+            return raw;
+        } else if raw > 0 && raw < 150 {
+            return raw * 1000;
+        }
+    }
+    -1
+}
+
+fn unescape_mount_path(s: &str) -> String {
+    s.replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
+fn check_mountpoint_in_proc_mounts(target_mount: &str) -> bool {
+    let want = target_mount.trim().trim_end_matches('/');
+    if want.is_empty() {
+        return false;
+    }
+    let Ok(raw) = fs::read_to_string("/proc/mounts") else {
+        return false;
+    };
+    for line in raw.lines() {
+        let mut cols = line.split_whitespace();
+        let _dev = cols.next();
+        let Some(mnt_raw) = cols.next() else { continue };
+        let mnt = unescape_mount_path(mnt_raw);
+        let mnt_norm = mnt.trim_end_matches('/');
+        if mnt_norm == want {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn check_iface_has_ipv4(iface: &str) -> bool {
+    let name = iface.trim();
+    if name.is_empty() || name.len() >= libc::IFNAMSIZ {
+        return false;
+    }
+    unsafe {
+        let sock = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
+        if sock < 0 {
+            return false;
+        }
+        let mut ifr: libc::ifreq = std::mem::zeroed();
+        for (i, b) in name.bytes().enumerate() {
+            ifr.ifr_name[i] = b as libc::c_char;
+        }
+        let rc = libc::ioctl(sock, libc::SIOCGIFADDR as _, &mut ifr);
+        libc::close(sock);
+        rc == 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn check_iface_has_ipv4(_iface: &str) -> bool {
+    false
+}
+
+/// Kiểm tra nhanh sức khỏe hệ thống (`tailscaled`, `nginx`, mount HDD, IPv4 `eth0`) hoàn toàn bằng
+/// `/proc` + `ioctl(SIOCGIFADDR)` trong <0.3ms, KHÔNG fork tiến trình con và KHÔNG đánh thức HDD đang ngủ.
+pub fn probe_system_health(hdd_mount: &str, net_iface: &str) -> Result<SystemHealthProbe, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("linux_only".to_string());
+    }
+    let mut tailscaled_alive = false;
+    let mut nginx_alive = false;
+    let proc_dir = fs::read_dir("/proc").map_err(|e| format!("proc_unavailable: {}", e))?;
+    for entry_res in proc_dir {
+        let Ok(entry) = entry_res else { continue };
+        let fname = entry.file_name();
+        let Some(pid_str) = fname.to_str() else { continue };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(stat_raw) = fs::read_to_string(format!("/proc/{}/stat", pid_str)) else {
+            continue;
+        };
+        let Some((comm, state, _, _, _)) = parse_proc_stat_line(&stat_raw) else {
+            continue;
+        };
+        if state == 'Z' || state == 'X' {
+            continue;
+        }
+        if comm == "tailscaled" {
+            tailscaled_alive = true;
+        } else if comm == "nginx" {
+            nginx_alive = true;
+        }
+        if tailscaled_alive && nginx_alive {
+            break;
+        }
+    }
+
+    let mount_path = if hdd_mount.trim().is_empty() {
+        "/srv/dev-disk-by-label-data"
+    } else {
+        hdd_mount.trim()
+    };
+    let hdd_mounted = fs::symlink_metadata(mount_path).is_ok()
+        && check_mountpoint_in_proc_mounts(mount_path);
+
+    let iface = if net_iface.trim().is_empty() {
+        "eth0"
+    } else {
+        net_iface.trim()
+    };
+    let iface_has_ipv4 = check_iface_has_ipv4(iface);
+
+    Ok(SystemHealthProbe {
+        ok: true,
+        tailscaled_alive,
+        nginx_alive,
+        hdd_mounted,
+        iface_has_ipv4,
+    })
+}
+
+/// Liệt kê toàn bộ tiến trình còn sống thuộc `pgid` (trả về `Vec<(pid, ppid)>`, giữ cả direct child có `ppid == api_pid`).
+pub fn list_proc_group_members(pgid: i32) -> Result<Vec<(u32, u32)>, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("linux_only".to_string());
+    }
+    if pgid <= 1 {
+        return Ok(Vec::new());
+    }
+    let me = std::process::id();
+    let proc_dir = fs::read_dir("/proc").map_err(|e| format!("proc_unavailable: {}", e))?;
+    let mut out = Vec::new();
+    for entry_res in proc_dir {
+        let Ok(entry) = entry_res else { continue };
+        let fname = entry.file_name();
+        let Some(pid_str) = fname.to_str() else { continue };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid_int) = pid_str.parse::<u32>() else { continue };
+        if pid_int == me {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(format!("/proc/{}/stat", pid_int)) else {
+            continue;
+        };
+        let Some(rparen) = raw.rfind(')') else { continue };
+        let Some(after) = raw.get(rparen + 2..) else { continue };
+        let mut fields = after.split_whitespace();
+        let _state = fields.next();
+        let Some(ppid_s) = fields.next() else { continue };
+        let Some(pgrp_s) = fields.next() else { continue };
+        let (Ok(ppid), Ok(pgrp)) = (ppid_s.parse::<u32>(), pgrp_s.parse::<i32>()) else {
+            continue;
+        };
+        if pgrp == pgid {
+            out.push((pid_int, ppid));
+        }
+    }
+    Ok(out)
 }
 
 fn read_pwm_state() -> (Option<i64>, Option<i64>, Option<i32>) {

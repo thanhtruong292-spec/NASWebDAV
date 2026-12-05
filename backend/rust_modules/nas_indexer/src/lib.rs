@@ -9,6 +9,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 pub mod catalogue_pages;
 pub mod diacritics;
 pub mod dir_scanner;
+pub mod duplicate_cache;
+pub mod duplicate_manifest;
 pub mod fingerprint_search;
 pub mod media_queries;
 pub mod metrics_batch;
@@ -30,7 +32,10 @@ pub use metrics_batch::{calc_health_score, compute_daily_report, flush_metrics_b
 pub use orphan_prune::{plan_orphan_thumbnails, md5_bytes, md5_hex};
 pub use photo_tagger::{scan_photo_tags, PhotoTagScanResult};
 pub use search::{build_fts_index, search_file_index};
-pub use smart_organize::{scan_smart_organize, SmartOrganizeResult};
+pub use smart_organize::{
+    query_smart_organize_candidates_page, scan_smart_organize, SmartOrganizePageResult,
+    SmartOrganizeResult,
+};
 pub use storage_summary::{compute_storage_summary, StorageSummaryCore};
 
 /// Chặn mọi panic vượt biên C-ABI sang Python ctypes (tránh UB/crash toàn bộ Flask).
@@ -50,6 +55,7 @@ mod main_logic {
     use rusqlite::{Connection, OpenFlags};
     use serde::Serialize;
     use std::io::Write;
+    use std::path::{Component, Path};
 
     #[derive(Serialize)]
     struct IndexMetadata {
@@ -120,7 +126,7 @@ mod main_logic {
             .map_err(|e| format!("Write header failed: {}", e))?;
 
         let mut stmt = tx
-            .prepare("SELECT path, name, size, mtime, mime FROM file_index WHERE is_dir=0")
+            .prepare("SELECT path, name, size, mtime, mime FROM file_index NOT INDEXED WHERE is_dir=0")
             .map_err(|e| format!("Prepare file query failed: {}", e))?;
 
         let mut rows = stmt
@@ -132,6 +138,12 @@ mod main_logic {
 
         while let Some(row) = rows.next().map_err(|e| format!("Fetch row failed: {}", e))? {
             let path: String = row.get(0).map_err(|e| e.to_string())?;
+            if path.contains(['\\', '\0'])
+                || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+                || !Path::new(&path).components().all(|component| matches!(component, Component::Normal(_)))
+            {
+                return Err("Invalid indexed path".into());
+            }
             let name: String = row.get(1).map_err(|e| e.to_string())?;
             let size: i64 = row.get(2).map_err(|e| e.to_string())?;
             let mtime: i64 = row.get(3).map_err(|e| e.to_string())?;
@@ -145,13 +157,11 @@ mod main_logic {
                 mime: &mime,
             };
 
-            let chunk = serde_json::to_string(&item)
-                .map_err(|e| format!("Serialize item failed: {}", e))?;
-
             if !first {
                 writer.write_all(b",").map_err(|e| e.to_string())?;
             }
-            writer.write_all(chunk.as_bytes()).map_err(|e| e.to_string())?;
+            serde_json::to_writer(&mut writer, &item)
+                .map_err(|e| format!("Write item failed: {}", e))?;
 
             first = false;
             count += 1;

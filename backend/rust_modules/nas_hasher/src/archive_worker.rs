@@ -1,12 +1,38 @@
 use flate2::read::GzDecoder;
-use serde::Serialize;
-use std::fs::{self, File};
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Component, Path};
 use tar::{Archive, EntryType};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BackupInputEntry {
+    pub src: String,
+    pub arcname: String,
+    #[serde(default)]
+    pub critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BackupSkippedEntry {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct PrivateBackupResult {
+    pub ok: bool,
+    pub size: u64,
+    pub included_count: usize,
+    pub skipped: Vec<BackupSkippedEntry>,
+    pub critical_warnings: Vec<String>,
+    pub error: Option<String>,
+}
 
 #[derive(Debug, Serialize, Default, PartialEq)]
 pub struct ZipExtractResult {
@@ -169,7 +195,8 @@ pub fn create_zip_from_dir(src_dir: &Path, dst_zip: &Path) -> Result<ZipCreateRe
         }
     }
 
-    zip_writer.finish().map_err(|e| format!("Finish zip error: {}", e))?;
+    let mut output = zip_writer.finish().map_err(|e| format!("Finish zip error: {}", e))?;
+    output.flush().map_err(|e| format!("Flush zip error: {}", e))?;
     let zip_size = fs::metadata(dst_zip).map(|m| m.len()).unwrap_or(0);
 
     Ok(ZipCreateResult {
@@ -448,6 +475,221 @@ pub fn extract_tar_batch_safe(
     extract_tar_batch_reader(reader, &dest_real, false)
 }
 
+#[cfg(unix)]
+fn open_private_exclusive_file(dst_path: &Path) -> Result<File, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dst_path)
+        .map_err(|e| format!("open_private_backup_failed: {}", e))
+}
+
+#[cfg(not(unix))]
+fn open_private_exclusive_file(dst_path: &Path) -> Result<File, String> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dst_path)
+        .map_err(|e| format!("open_private_backup_failed: {}", e))
+}
+
+/// Tạo gói sao lưu cấu hình `.tar.gz` riêng tư (`0o600`, `O_CREAT|O_EXCL|O_NOFOLLOW`) bằng Rust streaming
+/// (`flate2` + `tar` + `POSIX_FADV_DONTNEED` + `fsync`), nhúng `manifest.json` tương thích 100% với `api_backup_create`.
+pub fn create_private_backup_tar_gz(
+    dst_path: &Path,
+    entries: &[BackupInputEntry],
+    created_at: &str,
+    hostname: &str,
+    webdav_root: &str,
+) -> PrivateBackupResult {
+    let fname = dst_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if !fname.starts_with("Backup_NAS") || !fname.ends_with(".tar.gz") {
+        return PrivateBackupResult {
+            ok: false,
+            error: Some("Invalid backup archive path".to_string()),
+            ..Default::default()
+        };
+    }
+
+    let raw_file = match open_private_exclusive_file(dst_path) {
+        Ok(f) => f,
+        Err(err) => {
+            return PrivateBackupResult {
+                ok: false,
+                error: Some(err),
+                ..Default::default()
+            };
+        }
+    };
+
+    #[derive(Serialize)]
+    struct ManifestFileItem {
+        src: String,
+        archive_path: String,
+        size: u64,
+    }
+
+    #[derive(Serialize)]
+    struct BackupManifest<'a> {
+        created_at: &'a str,
+        hostname: &'a str,
+        webdav_root: &'a str,
+        files: Vec<ManifestFileItem>,
+    }
+
+    let mut manifest = BackupManifest {
+        created_at,
+        hostname,
+        webdav_root,
+        files: Vec::new(),
+    };
+    let mut skipped = Vec::new();
+    let mut critical_warnings = Vec::new();
+    let mut included_count: usize = 0;
+
+    let step = (|| -> Result<(), String> {
+        let buf_writer = BufWriter::with_capacity(64 * 1024, raw_file);
+        let encoder = GzEncoder::new(buf_writer, Compression::default());
+        let mut builder = tar::Builder::new(encoder);
+
+        for item in entries {
+            let src_path = Path::new(&item.src);
+            if !src_path.exists() {
+                skipped.push(BackupSkippedEntry {
+                    path: item.src.clone(),
+                    reason: "không tồn tại".to_string(),
+                });
+                continue;
+            }
+            let clean_arc = match validate_tar_rel_path(Path::new(&item.arcname)) {
+                Ok(p) => p,
+                Err(e) => {
+                    skipped.push(BackupSkippedEntry {
+                        path: item.src.clone(),
+                        reason: e.chars().take(100).collect(),
+                    });
+                    continue;
+                }
+            };
+            match File::open(src_path).and_then(|f| {
+                let meta = f.metadata()?;
+                Ok((f, meta))
+            }) {
+                Ok((f, meta)) if meta.is_file() => {
+                    let sz = meta.len();
+                    let mut hdr = tar::Header::new_gnu();
+                    hdr.set_metadata(&meta);
+                    hdr.set_size(sz);
+                    hdr.set_cksum();
+                    let mut wrapped = ArchiveInput {
+                        file: f,
+                        consumed: 0,
+                        advised: 0,
+                    };
+                    match builder.append_data(&mut hdr, &clean_arc, (&mut wrapped).take(sz)) {
+                        Ok(()) => {
+                            manifest.files.push(ManifestFileItem {
+                                src: item.src.clone(),
+                                archive_path: item.arcname.clone(),
+                                size: sz,
+                            });
+                            included_count += 1;
+                        }
+                        Err(e) => {
+                            let msg: String = e.to_string().chars().take(100).collect();
+                            if item.critical {
+                                critical_warnings.push(format!("{} -> {}", item.src, msg));
+                            }
+                            skipped.push(BackupSkippedEntry {
+                                path: item.src.clone(),
+                                reason: msg,
+                            });
+                        }
+                    }
+                }
+                Ok(_) => {
+                    skipped.push(BackupSkippedEntry {
+                        path: item.src.clone(),
+                        reason: "không phải tệp thường".to_string(),
+                    });
+                }
+                Err(e) => {
+                    let msg: String = e.to_string().chars().take(100).collect();
+                    if item.critical {
+                        critical_warnings.push(format!("{} -> {}", item.src, msg));
+                    }
+                    skipped.push(BackupSkippedEntry {
+                        path: item.src.clone(),
+                        reason: msg,
+                    });
+                }
+            }
+        }
+
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+            .map_err(|e| format!("manifest_json_failed: {}", e))?;
+        let now_mtime = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut m_hdr = tar::Header::new_gnu();
+        m_hdr.set_size(manifest_bytes.len() as u64);
+        m_hdr.set_mode(0o600);
+        m_hdr.set_mtime(now_mtime);
+        m_hdr.set_cksum();
+        builder
+            .append_data(&mut m_hdr, "manifest.json", &manifest_bytes[..])
+            .map_err(|e| format!("append_manifest_failed: {}", e))?;
+
+        let encoder = builder
+            .into_inner()
+            .map_err(|e| format!("tar_finish_failed: {}", e))?;
+        let mut buf_writer = encoder
+            .finish()
+            .map_err(|e| format!("gzip_finish_failed: {}", e))?;
+        buf_writer
+            .flush()
+            .map_err(|e| format!("flush_failed: {}", e))?;
+        let out_file = buf_writer
+            .into_inner()
+            .map_err(|e| format!("into_inner_failed: {}", e.error()))?;
+        out_file
+            .sync_all()
+            .map_err(|e| format!("fsync_failed: {}", e))?;
+        if let Some(parent) = dst_path.parent() {
+            if let Ok(dir_f) = File::open(parent) {
+                let _ = dir_f.sync_all();
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = step {
+        let _ = fs::remove_file(dst_path);
+        return PrivateBackupResult {
+            ok: false,
+            error: Some(err),
+            ..Default::default()
+        };
+    }
+
+    let size = fs::metadata(dst_path).map(|m| m.len()).unwrap_or(0);
+    PrivateBackupResult {
+        ok: true,
+        size,
+        included_count,
+        skipped,
+        critical_warnings,
+        error: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -559,6 +801,64 @@ mod tests {
         assert_eq!(fs::read(dest_dir.join("src").join("sub").join("nested.txt")).unwrap(), b"Nested content data");
 
         // Cleanup
+        let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn test_create_private_backup_tar_gz_and_exclusive_guard() {
+        let tmp_root = std::env::temp_dir().join(format!("rust_priv_backup_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_root);
+        let cfg_dir = tmp_root.join("cfg");
+        let bkp_dir = tmp_root.join("backups");
+        let restore_dir = tmp_root.join("restored");
+        fs::create_dir_all(&cfg_dir).unwrap();
+        fs::create_dir_all(&bkp_dir).unwrap();
+
+        let f1 = cfg_dir.join("auth.conf");
+        fs::write(&f1, b"user=admin\n").unwrap();
+
+        let dst = bkp_dir.join("Backup_NAS 02122026 130000.tar.gz");
+        let entries = vec![
+            BackupInputEntry {
+                src: f1.to_string_lossy().to_string(),
+                arcname: "etc/nas/auth.conf".to_string(),
+                critical: true,
+            },
+            BackupInputEntry {
+                src: cfg_dir.join("missing.conf").to_string_lossy().to_string(),
+                arcname: "etc/nas/missing.conf".to_string(),
+                critical: false,
+            },
+        ];
+        let res = create_private_backup_tar_gz(
+            &dst,
+            &entries,
+            "02/12/2026 13:00:00",
+            "Chainedbox",
+            "/srv/data",
+        );
+        assert!(res.ok);
+        assert_eq!(res.included_count, 1);
+        assert_eq!(res.skipped.len(), 1);
+        assert!(res.size > 32);
+
+        // Must refuse overwriting an existing backup archive (O_EXCL / create_new)
+        let dup = create_private_backup_tar_gz(
+            &dst,
+            &entries,
+            "02/12/2026 13:00:01",
+            "Chainedbox",
+            "/srv/data",
+        );
+        assert!(!dup.ok);
+
+        let ext = extract_tar_safe(&dst, &restore_dir).unwrap();
+        assert_eq!(ext.files_extracted, 2); // auth.conf + manifest.json
+        assert_eq!(
+            fs::read(restore_dir.join("etc/nas/auth.conf")).unwrap(),
+            b"user=admin\n"
+        );
+        assert!(restore_dir.join("manifest.json").is_file());
         let _ = fs::remove_dir_all(&tmp_root);
     }
 }

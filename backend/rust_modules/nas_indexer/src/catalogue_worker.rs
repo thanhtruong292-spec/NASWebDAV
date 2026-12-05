@@ -104,7 +104,7 @@ fn is_mount_point(path: &Path) -> bool {
     }
 }
 
-fn canonicalize_clean(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn canonicalize_clean(path: &Path) -> io::Result<PathBuf> {
     let canon = fs::canonicalize(path)?;
     #[cfg(windows)]
     {

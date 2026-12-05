@@ -206,77 +206,41 @@ pub fn query_photos_timeline_connected(
     limit: usize,
     offset: usize,
 ) -> Result<TimelineResult, String> {
-
-
-
     let effective_limit = limit.clamp(1, 2000);
     let mut items = Vec::with_capacity(effective_limit.min(512));
     let mut total: u64 = 0;
 
-    let has_range = start_ms >= 0 && end_ms > start_ms;
-
-    if has_range {
-        let mut stmt = conn
-            .prepare_cached(&format!(
-                "SELECT path, name, mtime, size FROM {} \
-                 WHERE is_dir=0 AND mtime>=?1 AND mtime<?2 \
-                 ORDER BY mtime DESC, path",
-                time_ordered_table(&conn)
-            ))
-            .map_err(|e| format!("Prepare timeline ranged failed: {}", e))?;
-
-        let mut rows = stmt
-            .query(params![start_ms, end_ms])
-            .map_err(|e| format!("Query timeline ranged failed: {}", e))?;
-
-        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let name_ref = row.get_ref(1).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
-            if !is_image_ext(name_ref) {
-                continue;
-            }
-            if total >= offset as u64 && items.len() < effective_limit {
-                let path: String = row.get(0).map_err(|e| e.to_string())?;
-                let mtime: i64 = row.get::<_, i64>(2).unwrap_or(0);
-                let size: i64 = row.get::<_, i64>(3).unwrap_or(0);
-                items.push(TimelineItem {
-                    path,
-                    mtime: mtime / 1000,
-                    size,
-                });
-            }
-            total += 1;
-        }
+    // (-1, -1) is the bridge's unfiltered sentinel. A real month can start before 1970.
+    let has_range = end_ms > start_ms;
+    let range = if has_range { " AND mtime>=?1 AND mtime<?2" } else { "" };
+    let mut stmt = conn
+        .prepare_cached(&format!(
+            "SELECT path, name, mtime, size FROM {} WHERE is_dir=0{} ORDER BY mtime DESC, path",
+            time_ordered_table(conn),
+            range,
+        ))
+        .map_err(|e| format!("Prepare timeline failed: {}", e))?;
+    let mut rows = if has_range {
+        stmt.query(params![start_ms, end_ms])
     } else {
-        let mut stmt = conn
-            .prepare_cached(&format!(
-                "SELECT path, name, mtime, size FROM {} \
-                 WHERE is_dir=0 \
-                 ORDER BY mtime DESC, path",
-                time_ordered_table(&conn)
-            ))
-            .map_err(|e| format!("Prepare timeline global failed: {}", e))?;
+        stmt.query([])
+    }
+    .map_err(|e| format!("Query timeline failed: {}", e))?;
 
-        let mut rows = stmt
-            .query([])
-            .map_err(|e| format!("Query timeline global failed: {}", e))?;
-
-        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-            let name_ref = row.get_ref(1).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
-            if !is_image_ext(name_ref) {
-                continue;
-            }
-            if total >= offset as u64 && items.len() < effective_limit {
-                let path: String = row.get(0).map_err(|e| e.to_string())?;
-                let mtime: i64 = row.get::<_, i64>(2).unwrap_or(0);
-                let size: i64 = row.get::<_, i64>(3).unwrap_or(0);
-                items.push(TimelineItem {
-                    path,
-                    mtime: mtime / 1000,
-                    size,
-                });
-            }
-            total += 1;
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let name = row.get_ref(1).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
+        if !is_image_ext(name) {
+            continue;
         }
+        if total >= offset as u64 && items.len() < effective_limit {
+            let mtime: i64 = row.get::<_, i64>(2).unwrap_or(0);
+            items.push(TimelineItem {
+                path: row.get(0).map_err(|e| e.to_string())?,
+                mtime: mtime.div_euclid(1000),
+                size: row.get::<_, i64>(3).unwrap_or(0),
+            });
+        }
+        total += 1;
     }
 
     Ok(TimelineResult { total, items })
@@ -285,6 +249,28 @@ pub fn query_photos_timeline_connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeline_preserves_pre_epoch_bounds_and_floors_negative_milliseconds() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE file_index(path TEXT PRIMARY KEY, name TEXT, is_dir INTEGER, mtime INTEGER, size INTEGER);
+             CREATE INDEX idx_file_time_path ON file_index(mtime DESC,path) WHERE is_dir=0;
+             INSERT INTO file_index VALUES
+                ('older.jpg','older.jpg',0,-2001,1),
+                ('start.jpg','start.jpg',0,-2000,2),
+                ('near.jpg','near.jpg',0,-1,3),
+                ('epoch.jpg','epoch.jpg',0,0,4);",
+        ).unwrap();
+
+        let ranged = query_photos_timeline_connected(&conn, -2000, 0, 10, 0).unwrap();
+        let all = query_photos_timeline_connected(&conn, -1, -1, 10, 0).unwrap();
+        let page = query_photos_timeline_connected(&conn, -2000, 0, 1, 1).unwrap();
+        assert_eq!(ranged.total, 2);
+        assert_eq!(ranged.items.iter().map(|row| row.mtime).collect::<Vec<_>>(), [-1, -2]);
+        assert_eq!(all.items.iter().map(|row| row.mtime).collect::<Vec<_>>(), [0, -1, -2, -3]);
+        assert_eq!(page.items[0].path, "start.jpg");
+    }
 
     #[test]
     fn test_recent_media_and_timeline_sample_db() {

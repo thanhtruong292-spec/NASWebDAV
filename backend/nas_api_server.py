@@ -828,10 +828,7 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
                 _inv_coord(INDEX_DB_PATH)
             if _cat_res.get("work_state") == "paused":
                 return _cat_res
-            if (_cat_res.get("index_ready")
-                    and hasattr(_cat_bridge, "schedule_fts_rebuild")
-                    and (int(_cat_res.get("enumerated_dirs", 0) or 0) > 0
-                         or not os.path.isfile(str(INDEX_DB_PATH) + ".fts.db"))):
+            if _cat_res.get("index_ready") and hasattr(_cat_bridge, "schedule_fts_rebuild"):
                 _cat_bridge.schedule_fts_rebuild(INDEX_DB_PATH)
             return _cat_res
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_30", 30.0))
@@ -1021,7 +1018,7 @@ def _scan_file_index_pass(search_root, work_lease=None, ignore_user_idle=False):
             conn.commit()
         result = _index_readiness(conn)
         result.update({"checked_dirs": checked, "enumerated_dirs": enumerated})
-        if result.get("index_ready") and (enumerated > 0 or not os.path.isfile(str(INDEX_DB_PATH) + ".fts.db")):
+        if result.get("index_ready"):
             bridge = globals().get("rust_bridge")
             if bridge and hasattr(bridge, "schedule_fts_rebuild"):
                 bridge.schedule_fts_rebuild(INDEX_DB_PATH)
@@ -1130,6 +1127,13 @@ def _file_indexer_watchdog():
                 result = _unchanged_file_index(root)
                 if result is None:
                     result = _scan_file_index(root)
+                # Metadata updates can advance the catalogue revision without
+                # changing a directory stamp. Let the idle watchdog ask Rust
+                # to verify the sidecar even when no directory was enumerated.
+                if result.get("index_ready") and not result.get("enumerated_dirs"):
+                    bridge = globals().get("rust_bridge")
+                    if bridge and hasattr(bridge, "schedule_fts_rebuild"):
+                        bridge.schedule_fts_rebuild(INDEX_DB_PATH)
             incomplete_reason = result.get("index_incomplete_reason")
             resource_blocked = incomplete_reason in ("nas_busy", "maintenance_busy", "scan_in_progress")
             if incomplete_reason == "maintenance_busy":
@@ -1184,6 +1188,9 @@ def api_fast_search():
     try:
         _refresh_file_index_for_search()
         conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
+        rows = None
+        verified_payload = None
+        public_root = ""
         try:
             conn.execute("BEGIN")
             readiness = _index_readiness(conn)
@@ -1192,14 +1199,21 @@ def api_fast_search():
                 readiness["index_incomplete_reason"] = "scan_in_progress"
             state = conn.execute("SELECT root FROM index_state WHERE id=1").fetchone()
             actual_root = _get_webdav_public_dir()
-            if not actual_root or (state and state[0] != os.path.realpath(actual_root)):
+            public_root = os.path.realpath(actual_root) if actual_root else ""
+            if not actual_root or (state and state[0] != public_root):
                 return jsonify({"success": False, "results": [], "index_ready": False,
                                 "index_incomplete_reason": "root_changed_or_unavailable"}), 503
-            rows = None
             bridge = globals().get("rust_bridge")
-            if bridge and hasattr(bridge, "search_file_index"):
+            if (bridge
+                    and hasattr(bridge, "search_file_index_verified")
+                    and getattr(_index_resolve_directory, "__name__", "") == "_index_resolve_directory"
+                    and getattr(os.lstat, "__name__", "") == "lstat"):
+                verified_payload = bridge.search_file_index_verified(
+                    INDEX_DB_PATH, query, root_param, 300, public_root, webdav_base
+                )
+            if verified_payload is None and bridge and hasattr(bridge, "search_file_index"):
                 rows = bridge.search_file_index(INDEX_DB_PATH, query, root_param, 300)
-            if rows is None:
+            if verified_payload is None and rows is None:
                 cur = conn.cursor()
                 like_pattern = "%%%s%%" % _escape_like(norm_query)
                 if root_param:
@@ -1215,64 +1229,94 @@ def api_fast_search():
         finally:
             conn.close()
 
-        import stat as _search_stat
-        public_root = os.path.realpath(actual_root)
-        storage_boundary = _index_storage_boundary(public_root)
-        checked_parents = {}
         metadata_updates = []
-        for rel_p, name, is_dir, size, mtime, mime in rows:
-            if not is_dir:
-                try:
-                    if os.path.isabs(rel_p) or ".." in rel_p.split("/"):
-                        raise ValueError("Unsafe indexed file path")
-                    full_path = os.path.join(public_root, rel_p)
-                    parent = os.path.dirname(full_path)
-                    if parent not in checked_parents:
-                        checked_parents[parent] = _index_resolve_directory(parent, public_root, storage_boundary)
-                    if checked_parents[parent] is None:
-                        raise ValueError("Indexed file parent is outside the public boundary")
-                    current = os.lstat(full_path)
-                    if not _search_stat.S_ISREG(current.st_mode):
-                        raise ValueError("Indexed file is no longer a regular file")
-                    previous_size, previous_mtime = size, mtime
-                    size = current.st_size
-                    mtime = int(current.st_mtime * 1000)
-                    if (size, mtime) != (previous_size, previous_mtime):
-                        metadata_updates.append((size, mtime, rel_p, previous_size, previous_mtime, public_root))
-                except (OSError, ValueError):
+        if isinstance(verified_payload, dict):
+            results = list(verified_payload.get("results") or [])
+            if verified_payload.get("metadata_unavailable"):
+                readiness["index_ready"] = False
+                readiness["index_incomplete_reason"] = "file_metadata_unavailable"
+            for upd in (verified_payload.get("metadata_updates") or ()):
+                if isinstance(upd, (list, tuple)) and len(upd) == 6:
+                    metadata_updates.append(tuple(upd))
+        else:
+            import stat as _search_stat
+            storage_boundary = _index_storage_boundary(public_root)
+            checked_parents = {}
+            for rel_p, name, is_dir, size, mtime, mime in rows:
+                _clean_rel = rel_p.rstrip("/")
+                if (not _clean_rel
+                        or os.path.isabs(rel_p)
+                        or "\\" in rel_p
+                        or "\x00" in rel_p
+                        or any(seg in ("", ".", "..", "@eaDir", "#recycle") or seg.startswith(".")
+                               for seg in _clean_rel.split("/"))):
                     readiness["index_ready"] = False
                     readiness["index_incomplete_reason"] = "file_metadata_unavailable"
                     continue
-            # FIX-SEARCH-ENCODE: rel_p trong DB la raw (space/dau tieng Viet/#?&
-            # giu nguyen). Ghep tho vao URL gay cut cuon o '#'/'?' va hong VLC/
-            # ExoPlayer (space raw). Encode theo segment, giu '/' de client dung
-            # truc tiep lam playback URL, khop toValidUrl/encodeWebDavSegment.
-            try:
-                quoted_rel = urllib.parse.quote(rel_p, safe="/")
-            except Exception:
-                quoted_rel = rel_p
-            webdav_url = webdav_base.rstrip('/') + '/' + quoted_rel.lstrip('/')
-            results.append({
-                "name": name,
-                "path": webdav_url,
-                "isDirectory": bool(is_dir),
-                "contentType": mime,
-                "contentLength": size,
-                "lastModified": mtime
-            })
+                if not is_dir:
+                    try:
+                        full_path = os.path.join(public_root, rel_p)
+                        parent = os.path.dirname(full_path)
+                        if parent not in checked_parents:
+                            checked_parents[parent] = _index_resolve_directory(parent, public_root, storage_boundary)
+                        if checked_parents[parent] is None:
+                            raise ValueError("Indexed file parent is outside the public boundary")
+                        current = os.lstat(full_path)
+                        if not _search_stat.S_ISREG(current.st_mode):
+                            raise ValueError("Indexed file is no longer a regular file")
+                        previous_size, previous_mtime = size, mtime
+                        size = current.st_size
+                        mtime = int(current.st_mtime * 1000)
+                        if (size, mtime) != (previous_size, previous_mtime):
+                            metadata_updates.append((size, mtime, rel_p, previous_size, previous_mtime, public_root))
+                    except (OSError, ValueError):
+                        readiness["index_ready"] = False
+                        readiness["index_incomplete_reason"] = "file_metadata_unavailable"
+                        continue
+                # FIX-SEARCH-ENCODE: rel_p trong DB la raw (space/dau tieng Viet/#?&
+                # giu nguyen). Ghep tho vao URL gay cut cuon o '#'/'?' va hong VLC/
+                # ExoPlayer (space raw). Encode theo segment, giu '/' de client dung
+                # truc tiep lam playback URL, khop toValidUrl/encodeWebDavSegment.
+                try:
+                    quoted_rel = urllib.parse.quote(rel_p, safe="/")
+                except Exception:
+                    quoted_rel = rel_p
+                webdav_url = webdav_base.rstrip('/') + '/' + quoted_rel.lstrip('/')
+                results.append({
+                    "name": name,
+                    "path": webdav_url,
+                    "isDirectory": bool(is_dir),
+                    "contentType": mime,
+                    "contentLength": size,
+                    "lastModified": mtime
+                })
         if metadata_updates:
             cache_conn = None
+            prev_state = None
+            new_rev = 0
             try:
                 cache_conn = sqlite3.connect(INDEX_DB_PATH, timeout=0.1)
+                cache_conn.execute("BEGIN IMMEDIATE")
+                prev_state = cache_conn.execute(
+                    "SELECT generation, catalogue_revision FROM index_state WHERE id=1"
+                ).fetchone()
                 cursor = cache_conn.executemany("UPDATE file_index SET size=?,mtime=? WHERE path=? AND size=? AND mtime=? AND EXISTS (SELECT 1 FROM index_state WHERE id=1 AND root=?)", metadata_updates)
                 if cursor.rowcount > 0:
-                    nas_work_coordinator.bump_catalogue_revision(cache_conn)
+                    new_rev = nas_work_coordinator.bump_catalogue_revision(cache_conn)
                 cache_conn.commit()
             except sqlite3.Error as error:
+                prev_state = None
+                new_rev = 0
                 log.debug('[SearchAPI] Metadata persistence deferred: %s', error)
             finally:
                 if cache_conn is not None:
                     cache_conn.close()
+            if new_rev > 0 and prev_state:
+                _adv_bridge = globals().get("rust_bridge")
+                if _adv_bridge and hasattr(_adv_bridge, "advance_fts_revision_stat_only"):
+                    _adv_bridge.advance_fts_revision_stat_only(
+                        INDEX_DB_PATH, prev_state[0], prev_state[1], new_rev
+                    )
     except Exception as e:
         log.warning("[SearchAPI] Lỗi truy vấn SQLite index: %s" % str(e))
         return jsonify({"success": False, "results": [], "index_ready": False,
@@ -1708,6 +1752,18 @@ def _cleanup_stale_job_tmp(max_age_hours=24):
             active_dirs = {info.get(key) for info in _livestream_jobs.values()
                            if info.get("status") in _LIVESTREAM_RESTART_STATES
                            for key in ("tmp_dir", "wrapper_dir")}
+        _rb = globals().get("rust_bridge")
+        _clean_fn = getattr(_rb, "clean_aged_shallow_tmp_rust", None) if _rb is not None else None
+        if _clean_fn is not None:
+            _rdel = _clean_fn(
+                [NAS_TMP_ROOT],
+                max_seconds=10.0,
+                min_age_seconds=max_age_hours * 3600.0,
+                exclude_paths=[p for p in active_dirs if p],
+                dirs_only=True,
+            )
+            if _rdel is not None:
+                return _rdel
         now = time.time()
         max_age = max_age_hours * 3600
         deleted = 0
@@ -1745,6 +1801,22 @@ def _cleanup_livestream_junk():
                             active_paths.add(os.path.join(info.get("output_dir", _LIVESTREAM_DIR), out_file))
         except Exception:
             pass
+        _rb_lj = globals().get("rust_bridge")
+        _lj_fn = getattr(_rb_lj, "clean_livestream_junk_rust", None) if _rb_lj is not None else None
+        if _lj_fn is not None:
+            _lj_res = _lj_fn(_LIVESTREAM_DIR, "/tmp", active_paths, active_basenames)
+            if _lj_res is not None:
+                _removed_r, _orphan_ts = _lj_res
+                if _orphan_ts and not active_paths:
+                    try:
+                        mp4_path = _remux_flv_to_mp4(_orphan_ts)
+                        if mp4_path:
+                            log.info("[Livestream] Remuxed orphaned file: %s", os.path.basename(_orphan_ts))
+                    except Exception:
+                        pass
+                if _removed_r:
+                    log.info("[Livestream] Don %d file rac trong Livestream va /tmp.", _removed_r)
+                return
         removed = 0
         remuxed_orphans = 0
         can_remux_orphan = not active_paths
@@ -1825,10 +1897,23 @@ def _cleanup_livestream_junk():
 
 def _cleanup_runtime_tmp_artifacts(max_age_minutes=30):
     """Dọn rác tmp do PyInstaller/ffmpeg để lại, không đụng vào socket hệ thống."""
+    scan_roots = ["/tmp", "/var/tmp/yt-dlp-tmp"]
+    _rb_rt = globals().get("rust_bridge")
+    _rt_fn = getattr(_rb_rt, "clean_aged_shallow_tmp_rust", None) if _rb_rt is not None else None
+    if _rt_fn is not None:
+        _r_deleted = _rt_fn(
+            scan_roots,
+            max_seconds=10.0,
+            min_age_seconds=max_age_minutes * 60.0,
+            prefixes=("_MEI", "ffmpeg", "flv_repair"),
+        )
+        if _r_deleted is not None:
+            if _r_deleted:
+                log.info("[TMP] Đã dọn %d tệp tạm trong /tmp và /var/tmp.", _r_deleted)
+            return _r_deleted
     deleted = 0
     now = time.time()
     max_age = max_age_minutes * 60
-    scan_roots = ["/tmp", "/var/tmp/yt-dlp-tmp"]
     for root in scan_roots:
         try:
             if not os.path.isdir(root):
@@ -3421,7 +3506,7 @@ def _extract_zip_safe(archive_path, dest_dir):
         for info in members:
             name = info.filename
             target_path = _archive_member_target_path(dest_dir, name)
-            if info.is_dir():
+            if name.endswith("/"):
                 os.makedirs(target_path, exist_ok=True)
                 continue
             os.makedirs(os.path.dirname(target_path), exist_ok=True)
@@ -3585,6 +3670,12 @@ def _run_acl_copy(source_dir, target_dir):
 
 def get_cpu_temp():
     """L?y nhi?t để CPU tu thermal zone (Chainedbox rk3328)."""
+    _rb_ct = globals().get("rust_bridge")
+    _ct_fn = getattr(_rb_ct, "get_cpu_temp_mc_rust", None) if _rb_ct is not None else None
+    if _ct_fn is not None:
+        _mc = _ct_fn()
+        if isinstance(_mc, int) and _mc > 0:
+            return "%d\u00b0C" % (_mc // 1000)
     # Phuong phap 1: psutil - uu tien sensor CPU/SoC
     try:
         temps = psutil.sensors_temperatures()
@@ -4392,8 +4483,30 @@ def _update_status_cache():
                     cached_top = get_top_processes(3)
                     cached_torrents = get_torrents()
 
-            # Cap nhat thong tin Fan (moi 4 giay - doc 2 sysfs file nhe)
-            cached_fan = get_fan_info()
+            # Cap nhat thong tin Fan (moi 4 giay - dung snapshot PWM Rust neu co de tranh mo sysfs/JSON)
+            if isinstance(_rust_snap, dict) and _rust_snap.get("pwm_duty") is not None:
+                try:
+                    _fset = _load_fan_settings()
+                    _fmode = _fset.get("mode", "auto")
+                    _fduty = int(_rust_snap.get("pwm_duty") or 0)
+                    _fperiod = max(int(_rust_snap.get("pwm_period") or 10000), 1)
+                    _fen = int(_rust_snap.get("pwm_enable") if _rust_snap.get("pwm_enable") is not None else 1)
+                    _fraw_pct = int((_fduty * 100.0) / _fperiod)
+                    if _fmode not in ("auto", "custom"):
+                        _fmode = "off" if (_fduty == 0 or _fen == 0) else "on"
+                    _fpct = _fan_pwm_level(_fraw_pct if _fen == 1 else 0)
+                    cached_fan = {
+                        "rpm": _fan_rpm_for_percent(_fpct),
+                        "percent": _fpct,
+                        "mode": _fmode,
+                        "on_temp": _fset.get("on_temp", FAN_DEFAULT_ON_TEMP),
+                        "off_temp": _fset.get("off_temp", FAN_DEFAULT_OFF_TEMP),
+                        "status": _fan_status_for_percent(_fpct),
+                    }
+                except Exception:
+                    cached_fan = get_fan_info()
+            else:
+                cached_fan = get_fan_info()
 
             # Cap nhat thong tin ổ cứng (moi 10 phut, bo qua statvfs khi HDD dang idle/ngu)
             if loop_count % 120 == 0 and (cached_disk == "--%|" or hdd_idle_s < 120):
@@ -4521,10 +4634,17 @@ def _clean_trash(webdav_root, max_age_days=30):
     try:
         now = time.time()
         max_age_sec = max_age_days * 86400
+        trash_dirs = [trash_dir for _drive, trash_dir in _iter_hdd_trash_dirs(webdav_root) if os.path.exists(trash_dir)]
+        if not trash_dirs:
+            return 0
+        _rb_tr = globals().get("rust_bridge")
+        _tr_fn = getattr(_rb_tr, "clean_trash_dirs_rust", None) if _rb_tr is not None else None
+        if _tr_fn is not None:
+            _r_del = _tr_fn(trash_dirs, max_age_sec)
+            if _r_del is not None:
+                return _r_del
         deleted = 0
-        for _drive, trash_dir in _iter_hdd_trash_dirs(webdav_root):
-            if not os.path.exists(trash_dir):
-                continue
+        for trash_dir in trash_dirs:
             for fname in os.listdir(trash_dir):
                 fpath = os.path.join(trash_dir, fname)
                 try:
@@ -4777,6 +4897,25 @@ def _clean_managed_tmp_root(max_seconds=20, min_age_seconds=7200):
         pass
     if "/tmp/nas_meta_tmp" not in roots:
         roots.append("/tmp/nas_meta_tmp")
+    _rb_mt = globals().get("rust_bridge")
+    _mt_fn = getattr(_rb_mt, "clean_aged_shallow_tmp_rust", None) if _rb_mt is not None else None
+    if _mt_fn is not None:
+        _real_roots = []
+        for _rt in roots:
+            if _rt:
+                try:
+                    _rr = os.path.realpath(_rt)
+                    if os.path.isdir(_rr) and _rr not in _real_roots:
+                        _real_roots.append(_rr)
+                except OSError:
+                    continue
+        if not _real_roots:
+            return 0
+        _r_rem = _mt_fn(_real_roots, max_seconds=max_seconds, min_age_seconds=min_age_seconds)
+        if _r_rem is not None:
+            if _r_rem:
+                log.info("[NASCleanup] Removed %d stale managed-tmp entries", _r_rem)
+            return _r_rem
     for root in roots:
         if time.time() >= deadline or not root:
             continue
@@ -5007,11 +5146,12 @@ def _cron_worker():
             except Exception:
                 pass
 
-            # --- 4. Don dep Thung rac (mới 24h) ---
+            # --- 4. Don dep Thung rac (mới 24h, chi chay khi NAS ranh khong ghi livestream/USB) ---
             check_interval += 1
+            _cron_idle_ok = _background_heavy_work_allowed()
             with _alert_state_lock:
                 last_clean = _alert_states["trash_last_clean"]
-            if (now_ts - last_clean) > 86400:  # 24h
+            if _cron_idle_ok and (now_ts - last_clean) > 86400:  # 24h
                 deleted = _clean_trash(WEBDAV_FILE_ROOT, max_age_days=30)
                 if deleted > 0:
                     msg = "Tự động dọn dẹp: Đã xóa %d tệp trong Thùng rác (quá 30 ngày)." % deleted
@@ -5024,13 +5164,13 @@ def _cron_worker():
                     trash_deleted_last=int(deleted or 0),
                 )
 
-            # --- 4b. Don dep file tam app-managed + FLV hong cu (moi 24h) ---
+            # --- 4b. Don dep file tam app-managed + FLV hong cu (moi 24h, chi chay khi NAS ranh) ---
             # F2: chi xoa tmp co nguon goc ro (__upload*, .restore-tmp.*) va vung
             # tmp backend (nas_meta_tmp). File 0-byte / thu muc rong cua user
             # KHONG bao gio bi xoa du ten co chua chuoi tam.
             with _alert_state_lock:
                 last_empty = _alert_states["empty_last_clean"]
-            if (now_ts - last_empty) > 86400:  # 24h
+            if _cron_idle_ok and (now_ts - last_empty) > 86400:  # 24h
                 try:
                     df, dd, db = _clean_empty_files_and_dirs(WEBDAV_FILE_ROOT)
                     dt = _clean_managed_tmp_root()
@@ -6838,19 +6978,39 @@ def api_docker_control():
 # ============ FAN CONTROL ============
 
 FAN_SETTINGS_FILE = "/opt/fan_custom.json"
+_FAN_SETTINGS_CACHE = {"sig": None, "data": None}
+_FAN_SETTINGS_CACHE_LOCK = threading.Lock()
+
+
 def _load_fan_settings():
     try:
         if os.path.exists(FAN_SETTINGS_FILE):
+            st = os.stat(FAN_SETTINGS_FILE)
+            sig = (FAN_SETTINGS_FILE, getattr(st, "st_mtime_ns", int(st.st_mtime * 1000000)), st.st_size)
+            with _FAN_SETTINGS_CACHE_LOCK:
+                if _FAN_SETTINGS_CACHE["sig"] == sig and isinstance(_FAN_SETTINGS_CACHE["data"], dict):
+                    return dict(_FAN_SETTINGS_CACHE["data"])
             with open(FAN_SETTINGS_FILE, "r") as f:
-                return json.load(f)
-    except Exception as e: log.debug("[M4] Ignored exception: %s", e)
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                with _FAN_SETTINGS_CACHE_LOCK:
+                    _FAN_SETTINGS_CACHE["sig"] = sig
+                    _FAN_SETTINGS_CACHE["data"] = dict(loaded)
+                return dict(loaded)
+    except Exception as e:
+        log.debug("[M4] Ignored exception: %s", e)
     return {"mode": "auto", "on_temp": FAN_DEFAULT_ON_TEMP, "off_temp": FAN_DEFAULT_OFF_TEMP}
+
 
 def _save_fan_settings(settings):
     try:
         with open(FAN_SETTINGS_FILE, "w") as f:
             json.dump(settings, f)
-    except Exception as e: log.debug("[M4] Ignored exception: %s", e)
+        with _FAN_SETTINGS_CACHE_LOCK:
+            _FAN_SETTINGS_CACHE["sig"] = None
+            _FAN_SETTINGS_CACHE["data"] = None
+    except Exception as e:
+        log.debug("[M4] Ignored exception: %s", e)
 
 
 # ============================================================================
@@ -8124,6 +8284,12 @@ def _path_usage(path):
 
 
 def _folder_size_limited(path, max_files=5000):
+    _rb_fs = globals().get("rust_bridge")
+    _du_fn = getattr(_rb_fs, "dir_usage_rust", None) if _rb_fs is not None else None
+    if _du_fn is not None:
+        _ru = _du_fn(path, max_files=max_files, max_seconds=2.0)
+        if _ru is not None:
+            return _ru
     total = 0
     files = 0
     try:
@@ -8664,17 +8830,21 @@ def _duplicate_work_dir():
 
 def _replay_duplicate_batch_journals():
     """Restore quarantined files or reconcile completed deletions after interruption."""
+    import stat
     if not _get_webdav_public_dir():
         return
     directory = _duplicate_work_dir()
     with os.fdopen(_duplicate_open_namespace_lock(True), 'r'):
-        for entry in os.scandir(directory):
-            if not entry.name.endswith('.json') or not entry.is_file(follow_symlinks=False):
+        for entry_name in os.listdir(directory):
+            if not entry_name.endswith('.json'):
                 continue
+            entry_path = os.path.join(directory, entry_name)
             try:
-                _replay_duplicate_batch_journal(directory, entry.path)
+                if not stat.S_ISREG(os.lstat(entry_path).st_mode):
+                    continue
+                _replay_duplicate_batch_journal(directory, entry_path)
             except (OSError, ValueError, sqlite3.Error) as error:
-                log.warning('[Duplicates] Recovery deferred for %s: %s', entry.name, error)
+                log.warning('[Duplicates] Recovery deferred for %s: %s', entry_name, error)
 
 
 def _record_duplicate_deletion(conn, journal, record):
@@ -8858,6 +9028,7 @@ def _duplicate_cleanup(victim_path, keeper_path, victim_version, keeper_version,
         finally:
             if conn is not None:
                 conn.close()
+        _index_mutation_wake.set()
         try:
             _prune_dup_scan_state_paths([victim_path])
         except Exception as e_prune:
@@ -9242,10 +9413,11 @@ def api_backup_batch_stream():
                         if (os.path.isabs(rel) or chr(92) in rel or
                                 any(part in ("", ".", "..") for part in rel.split("/"))):
                             raise ValueError("Unsafe batch result path")
-                        source = os.path.join(staging, rel)
-                        target = os.path.join(dest_dir, rel)
+                        parts = rel.split("/")
+                        source = os.path.join(staging, *parts)
+                        target = os.path.join(dest_dir, *parts)
                         parent = os.path.dirname(target)
-                        if (os.path.realpath(parent) != parent or
+                        if (os.path.realpath(parent) != os.path.abspath(parent) or
                                 not os.path.isfile(source) or os.path.islink(source) or
                                 os.path.isdir(target)):
                             raise ValueError("Invalid batch destination")
@@ -12614,37 +12786,50 @@ def api_backup_create():
         included = 0
         skipped = []
         all_files = list(_BACKUP_FILES) + _backup_dynamic_files()
-        with _open_private_backup_tar(full_path) as tar:
-            for src, arcname, critical in all_files:
-                if not os.path.exists(src):
-                    skipped.append({"path": src, "reason": "không tồn tại"})
-                    continue
+        _rb_bk = globals().get("rust_bridge")
+        _bk_fn = getattr(_rb_bk, "create_private_backup_tar_gz_rust", None) if _rb_bk is not None else None
+        _used_rust_backup = False
+        if _bk_fn is not None:
+            _bk_res = _bk_fn(full_path, all_files, manifest["created_at"], manifest["hostname"], WEBDAV_FILE_ROOT)
+            if isinstance(_bk_res, dict) and _bk_res.get("ok"):
+                _used_rust_backup = True
+                size = int(_bk_res.get("size", 0) or os.path.getsize(full_path))
+                included = int(_bk_res.get("included_count", 0))
+                skipped = list(_bk_res.get("skipped") or [])
+                for _cw in (_bk_res.get("critical_warnings") or []):
+                    log.warning("[Backup] File critical bị lỗi: %s", _cw)
+        if not _used_rust_backup:
+            with _open_private_backup_tar(full_path) as tar:
+                for src, arcname, critical in all_files:
+                    if not os.path.exists(src):
+                        skipped.append({"path": src, "reason": "không tồn tại"})
+                        continue
+                    try:
+                        tar.add(src, arcname=arcname)
+                        sz = 0
+                        try: sz = os.path.getsize(src)
+                        except Exception as e: log.debug("[M4] Ignored exception: %s", e)
+                        manifest["files"].append({
+                            "src": src,
+                            "archive_path": arcname,
+                            "size": sz,
+                        })
+                        included += 1
+                    except Exception as e:
+                        skipped.append({"path": src, "reason": str(e)[:100]})
+                        if critical:
+                            log.warning("[Backup] File critical bị lỗi: %s -> %s", src, e)
+                # Th?m manifest vao tarball cuoi cung
+                manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
+                info = tarfile.TarInfo(name="manifest.json")
+                info.size = len(manifest_bytes)
+                info.mtime = int(time.time())
                 try:
-                    tar.add(src, arcname=arcname)
-                    sz = 0
-                    try: sz = os.path.getsize(src)
-                    except Exception as e: log.debug("[M4] Ignored exception: %s", e)
-                    manifest["files"].append({
-                        "src": src,
-                        "archive_path": arcname,
-                        "size": sz,
-                    })
-                    included += 1
+                    import io as _io
+                    tar.addfile(info, _io.BytesIO(manifest_bytes))
                 except Exception as e:
-                    skipped.append({"path": src, "reason": str(e)[:100]})
-                    if critical:
-                        log.warning("[Backup] File critical bị lỗi: %s -> %s", src, e)
-            # Th?m manifest vao tarball cuoi cung
-            manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
-            info = tarfile.TarInfo(name="manifest.json")
-            info.size = len(manifest_bytes)
-            info.mtime = int(time.time())
-            try:
-                import io as _io
-                tar.addfile(info, _io.BytesIO(manifest_bytes))
-            except Exception as e:
-                log.warning("[Backup] Không add được manifest: %s", e)
-        size = os.path.getsize(full_path)
+                    log.warning("[Backup] Không add được manifest: %s", e)
+            size = os.path.getsize(full_path)
         # CC-005 P1/P2: _BACKUP_FILES gom auth.conf (chua credential) — backup
         # download da requires_admin; chi log canh bao ten file, KHONG ghi noi
         # dung credential ra log.
@@ -13680,7 +13865,11 @@ def api_unzip():
         ext = file_path.lower()
         extracted = 0
         if ext.endswith(".zip"):
-            extracted = _extract_zip_safe(file_path, dest_dir)
+            import zipfile
+            try:
+                extracted = _extract_zip_safe(file_path, dest_dir)
+            except zipfile.BadZipFile:
+                return jsonify({"error": "Tệp ZIP bị hỏng hoặc tải lên chưa hoàn tất"}), 400
         elif ext.endswith((".tar.gz", ".tgz", ".tar", ".tar.bz2", ".tbz2", ".txz")):
             extracted = _extract_tar_safe(file_path, dest_dir)
         elif ext.endswith(".rar"):
@@ -13739,24 +13928,33 @@ def api_zip():
         if not _validate_file_path(os.path.dirname(dst_zip)):
             return jsonify({"error": "Thu muc luu file zip khong hop le"}), 403
 
-        bridge = globals().get("rust_bridge")
-        res = None
-        if bridge and hasattr(bridge, "create_zip_from_dir_rust"):
-            res = bridge.create_zip_from_dir_rust(src_dir, dst_zip)
+        dest_parent = os.path.dirname(dst_zip)
+        src_real = os.path.normcase(os.path.realpath(src_dir))
+        parent_real = os.path.normcase(os.path.realpath(dest_parent))
+        if parent_real == src_real or parent_real.startswith(src_real + os.sep):
+            return jsonify({"error": "Thư mục lưu ZIP phải nằm ngoài thư mục cần nén"}), 400
 
-        if res is None:
-            import zipfile
-            with zipfile.ZipFile(dst_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-                count = 0
-                total_b = 0
-                for root, dirs, files in os.walk(src_dir):
-                    for f in files:
-                        fp = os.path.join(root, f)
-                        rel = os.path.relpath(fp, src_dir)
-                        zf.write(fp, rel)
-                        count += 1
-                        total_b += os.path.getsize(fp)
-                res = {"files_compressed": count, "total_bytes": total_b, "zip_size": os.path.getsize(dst_zip)}
+        # Publish only after the central directory has been written successfully.
+        os.makedirs(dest_parent, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".nas-zip-", dir=dest_parent) as staging:
+            staged_zip = os.path.join(staging, "archive.zip")
+            bridge = globals().get("rust_bridge")
+            res = None
+            if bridge and hasattr(bridge, "create_zip_from_dir_rust"):
+                res = bridge.create_zip_from_dir_rust(src_dir, staged_zip)
+
+            if res is None:
+                import zipfile
+                with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+                    count = 0
+                    for root, dirs, files in os.walk(src_dir):
+                        for filename in files:
+                            source = os.path.join(root, filename)
+                            zf.write(source, os.path.relpath(source, os.path.dirname(src_dir)))
+                            count += 1
+                res = {"files_compressed": count, "zip_size": os.path.getsize(staged_zip)}
+
+            os.replace(staged_zip, dst_zip)
 
         return jsonify({
             "result": "ok",
@@ -15012,6 +15210,54 @@ def _smart_organize_candidates(base_dir, allowed_exts):
     if not base_dir:
         raise ValueError("catalogue_root_unavailable")
     root = os.path.realpath(base_dir)
+    _rb_so = globals().get("rust_bridge")
+    _so_page_fn = getattr(_rb_so, "smart_organize_candidates_page_rust", None) if _rb_so is not None else None
+    if _so_page_fn is not None and allowed_exts in (_IMAGE_EXTS, _VIDEO_EXTS, _ALL_MEDIA_EXTS):
+        _fmode = 1 if allowed_exts == _IMAGE_EXTS else (2 if allowed_exts == _VIDEO_EXTS else 0)
+        _now_so = time.time()
+        _tz_so = int((datetime.datetime.fromtimestamp(_now_so) - datetime.datetime.utcfromtimestamp(_now_so)).total_seconds())
+        _after_so = ""
+        _gen_so = None
+        _rev_so = None
+        _used_rust_so = False
+        while True:
+            _page = _so_page_fn(
+                INDEX_DB_PATH,
+                root,
+                filter_mode=_fmode,
+                after_path=_after_so,
+                limit=512,
+                expected_generation=_gen_so,
+                expected_revision=_rev_so,
+                now_secs=_now_so,
+                freshness_secs=FILE_INDEX_FRESHNESS_SECONDS,
+                tz_offset_secs=_tz_so,
+            )
+            if not isinstance(_page, dict):
+                if _used_rust_so:
+                    raise ValueError("catalogue_changed")
+                break
+            if not _page.get("success"):
+                _err_so = str(_page.get("error") or "")
+                if _err_so == "catalogue_refresh_pending":
+                    _refresh_file_index_for_search()
+                    raise ValueError("catalogue_refresh_pending")
+                if _err_so in ("catalogue_changed", "Invalid indexed path", "catalogue_root_unavailable"):
+                    raise ValueError(_err_so)
+                if _used_rust_so:
+                    raise ValueError("catalogue_changed")
+                break
+            _used_rust_so = True
+            _gen_so = int(_page.get("generation", 0))
+            _rev_so = int(_page.get("catalogue_revision", 0))
+            for _item in (_page.get("items") or []):
+                yield _item[0], int(_item[1]), int(_item[2]), _item[3]
+            if _page.get("done"):
+                return
+            _next_after = str(_page.get("next_after") or "")
+            if not _next_after or _next_after == _after_so:
+                return
+            _after_so = _next_after
     predicate = " OR ".join(["lower(name) LIKE ?"] * len(allowed_exts))
     extensions = ["%" + ext for ext in sorted(allowed_exts)]
     after = ""
@@ -15608,7 +15854,8 @@ def generate_fast_index(force=False):
                 break
             chunks = []
             for path, name, size, mtime, mime in rows:
-                if os.path.isabs(path) or '\\' in path or any(part in ('', '.', '..') for part in path.split('/')):
+                if (os.path.splitdrive(path)[0] or '\\' in path or '\0' in path or
+                        any(part in ('', '.', '..') for part in path.split('/'))):
                     raise ValueError('Invalid indexed path')
                 chunks.append(('' if first else ',') + json.dumps({'name': name,
                     'path': '/webdav/' + path, 'size': size, 'mtime': mtime, 'mime': mime}, ensure_ascii=False))
@@ -15720,7 +15967,8 @@ def api_disk_trash_batch():
         finally:
             if conn is not None:
                 conn.close()
-            
+        _index_mutation_wake.set()
+
     return jsonify({
         "success_count": success,
         "errors": errors
@@ -15823,6 +16071,7 @@ def api_hash_batch():
 
 
 _DUP_SCAN_LOCK = threading.Lock()
+_DUP_SCAN_VERIFY_LOCK = threading.Lock()
 _DUP_SCAN_STATE = {
     "status": "idle",
     "job_id": 0,
@@ -15928,18 +16177,10 @@ def _prune_dup_scan_state_paths(deleted_rel_paths):
         return _prune_dup_scan_state_paths_locked(deleted_rel_paths)
 
 
-def _verify_and_prune_dup_scan_result_locked():
-    """Kiem tra thuc te tren o dia cho toan bo tep trong _DUP_SCAN_STATE['result'].
-    Loc bo ngay tuc thi cac tep khong con ton tai tren dia ma khong can quet lai tu dau."""
-    res = _DUP_SCAN_STATE.get("result")
-    if not isinstance(res, dict):
-        return
-    groups = res.get("groups")
-    if not isinstance(groups, list) or not groups:
-        return
+def _duplicate_report_missing_paths(groups):
     webdav_root = _get_webdav_public_dir()
     if not webdav_root or not os.path.isdir(webdav_root):
-        return
+        return []
     norm_root = os.path.realpath(webdav_root)
 
     missing = []
@@ -15959,75 +16200,38 @@ def _verify_and_prune_dup_scan_result_locked():
                 missing.append(norm_f)
             except OSError:
                 continue
-    if missing:
-        _prune_dup_scan_state_paths_locked(missing)
+    return missing
 
 
-def _persist_rust_duplicate_report(target_dir, report):
-    """Dong bo ket qua quet trung lap Rust vao bang cache file_hashes (KHONG ghi vao
-    verified_file_hashes tu stat muon — verified_file_hashes chi nhan bang chung co F_SETLEASE)."""
-    groups = report.get("groups") or []
-    if not groups:
+def _refresh_duplicate_report_from_disk():
+    # Coalesce concurrent polls. Keep disk I/O outside the scan state lock.
+    if not _DUP_SCAN_VERIFY_LOCK.acquire(False):
         return
-    webdav_root = _get_webdav_public_dir() or target_dir
-    norm_root = os.path.realpath(webdav_root)
-    norm_target = os.path.realpath(target_dir)
-    prefix = ""
-    if norm_target != norm_root and norm_target.startswith(norm_root + os.sep):
-        prefix = os.path.relpath(norm_target, norm_root).replace("\\", "/").strip("/")
-
-    now_int = int(time.time())
-    fh_rows = []
-    for grp in groups:
-        sha = str(grp.get("sha256") or "").strip().lower()
-        if len(sha) != 64:
-            continue
-        new_files = []
-        for rel in (grp.get("files") or []):
-            rel_clean = str(rel or "")
-            if not rel_clean:
-                continue
-            full_rel = (prefix + "/" + rel_clean) if prefix else rel_clean
-            new_files.append(full_rel)
-            phys = os.path.join(norm_root, full_rel)
-            try:
-                st = os.stat(phys)
-                sz = int(st.st_size)
-                mt = int(st.st_mtime)
-                fh_rows.append((full_rel, sz, mt, sha, "", now_int))
-            except Exception:
-                continue
-        grp["files"] = new_files
-
-    if not fh_rows:
-        return
-    conn = _hash_db()
     try:
-        conn.executemany(
-            "INSERT OR REPLACE INTO file_hashes "
-            "(path, size, mtime, sha256, partial, scanned_at) VALUES ("
-            "?, ?, ?, ?, "
-            "COALESCE((SELECT partial FROM file_hashes WHERE path = ? AND size = ? AND mtime = ?), ''), ?)",
-            [(p, sz, mt, sha, p, sz, mt, ts) for (p, sz, mt, sha, _part, ts) in fh_rows],
-        )
-        conn.commit()
-    except Exception as e:
-        log.warning("[DupScanRust] Persist file_hashes failed: %s", e)
+        with _DUP_SCAN_LOCK:
+            report = _DUP_SCAN_STATE.get("result")
+            if _DUP_SCAN_STATE.get("status") != "done" or not isinstance(report, dict):
+                return
+            groups = report.get("groups")
+            if not isinstance(groups, list) or not groups:
+                return
+            if len(groups) > 500:
+                now = time.monotonic()
+                if now < report.get("next_verify", 0):
+                    return
+                report["next_verify"] = now + 60
+        missing = _duplicate_report_missing_paths(groups)
+        if missing:
+            with _DUP_SCAN_LOCK:
+                if _DUP_SCAN_STATE.get("result") is report:
+                    _prune_dup_scan_state_paths_locked(missing)
+    except Exception as e_prune:
+        log.warning("[DupScan] Snapshot verify prune failed: %s", e_prune)
     finally:
-        conn.close()
+        _DUP_SCAN_VERIFY_LOCK.release()
 
 
 def _snapshot_dup_scan_state_locked():
-    report = _DUP_SCAN_STATE.get("result") or {}
-    now = time.monotonic()
-    if (_DUP_SCAN_STATE.get("status") == "done" and
-            (len(report.get("groups", [])) <= 500 or now >= report.get("next_verify", 0))):
-        try:
-            if len(report.get("groups", [])) > 500:
-                report["next_verify"] = now + 60
-            _verify_and_prune_dup_scan_result_locked()
-        except Exception as e_prune:
-            log.warning("[DupScan] Snapshot verify prune failed: %s", e_prune)
     snap = dict(_DUP_SCAN_STATE)
     snap.pop("cancel_token", None)
     snap.pop("active_job", None)
@@ -16044,90 +16248,115 @@ def _snapshot_dup_scan_state_locked():
     return snap
 
 
-def _export_dup_hash_cache_tsv(target_dir, tsv_path):
-    """Xuat cache (path, size, mtime, partial, sha256) tu file_hashes ra TSV cho Rust tai su dung."""
+def _duplicate_cache_prefix(target_dir):
     webdav_root = _get_webdav_public_dir() or target_dir
     norm_root = os.path.realpath(webdav_root)
     norm_target = os.path.realpath(target_dir)
-    prefix = ""
     if norm_target != norm_root and norm_target.startswith(norm_root + os.sep):
-        prefix = os.path.relpath(norm_target, norm_root).replace("\\", "/").strip("/") + "/"
+        return os.path.relpath(norm_target, norm_root).replace("\\", "/").strip("/") + "/"
+    return ""
+
+
+def _transfer_duplicate_cache_rust(operation, tsv_path, prefix, scanned_at=0):
+    transfer = getattr(globals().get("rust_bridge"), "transfer_duplicate_cache_rust", None)
+    if transfer is None:
+        return None
+    _hash_db().close()  # Keep schema creation and legacy migration in the shared hash store.
+    return transfer(operation, INDEX_DB_PATH, tsv_path, prefix, scanned_at,
+                    _cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+
+
+def _export_dup_hash_cache_tsv(target_dir, tsv_path):
+    """Stream cached hashes to the duplicate scanner."""
+    prefix = _duplicate_cache_prefix(target_dir)
+    count = _transfer_duplicate_cache_rust("export", tsv_path, prefix)
+    if count is not None:
+        return count
+    count = 0
     conn = _hash_db()
     try:
         rows = conn.execute(
             "SELECT path, size, mtime, partial, sha256 FROM file_hashes "
             "WHERE partial != '' OR sha256 != ''"
-        ).fetchall()
-    finally:
-        conn.close()
-    count = 0
-    with open(tsv_path, "wb") as fp:
-        for p, sz, mt, part, sha in rows:
-            rel = str(p or "").replace("\\", "/").lstrip("/")
-            if rel.startswith("webdav/"):
-                rel = rel[7:]
-            if prefix:
+        )
+        with open(tsv_path, "wb") as fp:
+            for p, sz, mt, part, sha in rows:
+                rel = str(p or "").replace("\\", "/").lstrip("/")
+                if rel.startswith("webdav/"):
+                    rel = rel[7:]
                 if not rel.startswith(prefix):
                     continue
                 rel = rel[len(prefix):]
-            if not rel or "\t" in rel or "\n" in rel:
-                continue
-            line = "%s\t%d\t%d\t%s\t%s\n" % (
-                rel, int(sz or 0), int(mt or 0), str(part or ""), str(sha or "")
-            )
-            fp.write(line.encode("utf-8", errors="ignore"))
-            count += 1
+                if not rel:
+                    continue
+                row = (rel, int(sz or 0), int(mt or 0), str(part or ""), str(sha or ""))
+                if any(char in rel for char in "\t\r\n"):
+                    line = "\t" + json.dumps(row, ensure_ascii=False)
+                else:
+                    line = "%s\t%d\t%d\t%s\t%s" % row
+                fp.write((line + "\n").encode("utf-8"))
+                count += 1
+    finally:
+        conn.close()
     return count
 
 
 def _import_dup_hash_cache_tsv(target_dir, tsv_path):
     """Nhap lai toan bo ma bam partial 64KB + sha256 moi tu Rust vao file_hashes (de lan quet sau 0-byte I/O)."""
-    if not tsv_path or not os.path.isfile(tsv_path):
+    if not tsv_path or not os.path.isfile(tsv_path) or os.path.getsize(tsv_path) == 0:
         return 0
-    webdav_root = _get_webdav_public_dir() or target_dir
-    norm_root = os.path.realpath(webdav_root)
-    norm_target = os.path.realpath(target_dir)
-    prefix = ""
-    if norm_target != norm_root and norm_target.startswith(norm_root + os.sep):
-        prefix = os.path.relpath(norm_target, norm_root).replace("\\", "/").strip("/") + "/"
+    prefix = _duplicate_cache_prefix(target_dir)
     now_int = int(time.time())
-    batch = []
-    with open(tsv_path, "rb") as fp:
-        for raw in fp:
-            line = raw.decode("utf-8", errors="ignore").rstrip("\r\n")
-            if not line:
-                continue
-            parts = line.split("\t", 4)
-            if len(parts) < 5:
-                continue
-            rel, sz_s, mt_s, part, sha = parts
-            full_rel = (prefix + rel) if prefix else rel
-            try:
-                sz = int(sz_s)
-                mt = int(mt_s)
-            except Exception:
-                continue
-            batch.append((full_rel, sz, mt, sha, part, now_int))
-    if not batch:
+    try:
+        count = _transfer_duplicate_cache_rust("import", tsv_path, prefix, now_int)
+        if count is not None:
+            return count
+    except Exception as e:
+        log.warning("[DupScanRust] Cannot initialize cache import: %s", e)
         return 0
+
+    def cache_rows():
+        with open(tsv_path, "rb") as fp:
+            for raw in fp:
+                if not raw.endswith(b"\n"):
+                    continue
+                try:
+                    line = raw.decode("utf-8").rstrip("\r\n")
+                    if line.startswith("\t"):
+                        rel, sz, mt, part, sha = json.loads(line[1:])
+                        if (not all(isinstance(value, str) for value in (rel, part, sha)) or
+                                type(sz) is not int or type(mt) is not int):
+                            continue
+                    else:
+                        rel, sz_s, mt_s, part, sha = line.split("\t", 4)
+                        sz, mt = int(sz_s), int(mt_s)
+                except (TypeError, ValueError):
+                    continue
+                if rel and -(2 ** 63) <= sz < 2 ** 63 and -(2 ** 63) <= mt < 2 ** 63:
+                    yield {"path": prefix + rel, "size": sz, "mtime": mt,
+                           "sha": sha, "partial": part, "scanned_at": now_int}
+
     conn = _hash_db()
     try:
-        conn.executemany(
+        cursor = conn.executemany(
             "INSERT OR REPLACE INTO file_hashes "
             "(path, size, mtime, sha256, partial, scanned_at) VALUES ("
-            "?, ?, ?, "
-            "CASE WHEN ? != '' THEN ? ELSE COALESCE((SELECT sha256 FROM file_hashes WHERE path = ? AND size = ? AND mtime = ?), '') END, "
-            "CASE WHEN ? != '' THEN ? ELSE COALESCE((SELECT partial FROM file_hashes WHERE path = ? AND size = ? AND mtime = ?), '') END, "
-            "?)",
-            [(p, sz, mt, sha, sha, p, sz, mt, part, part, p, sz, mt, ts) for (p, sz, mt, sha, part, ts) in batch],
+            ":path, :size, :mtime, "
+            "CASE WHEN :sha != '' THEN :sha ELSE COALESCE((SELECT sha256 FROM file_hashes "
+            "WHERE path=:path AND size=:size AND mtime=:mtime "
+            "AND (:partial NOT LIKE 'v2:%' OR substr(partial,1,instr(partial,'|'))="
+            "substr(:partial,1,instr(:partial,'|')))), '') END, "
+            "CASE WHEN :partial != '' THEN :partial ELSE COALESCE((SELECT partial FROM file_hashes "
+            "WHERE path=:path AND size=:size AND mtime=:mtime), '') END, :scanned_at)",
+            cache_rows(),
         )
         conn.commit()
+        return cursor.rowcount
     except Exception as e:
         log.warning("[DupScanRust] Import cache TSV failed: %s", e)
         return 0
     finally:
         conn.close()
-    return len(batch)
 
 
 class DuplicateCataloguePending(ValueError):
@@ -16144,16 +16373,50 @@ def _duplicate_catalogue_state(conn, root, require_fresh=False):
     return state[1], state[4]
 
 
+def _check_duplicate_manifest_cancelled(job_id):
+    with _DUP_SCAN_LOCK:
+        if _DUP_SCAN_STATE.get("job_id") != job_id or _DUP_SCAN_STATE.get("status") == "cancelling":
+            raise ValueError("Phiên quét đã bị hủy")
+
+
+def _duplicate_inventory(total, snapshot):
+    generation, revision = snapshot
+    return {"protocol": 1, "source": "file_index", "complete": True, "total": total,
+            "generation": generation, "catalogue_revision": revision}
+
+
+def _prepare_duplicate_catalogue_manifest(root, scope, boundary, destination, job_id):
+    writer = getattr(globals().get("rust_bridge"), "write_duplicate_manifest_rust", None)
+    if writer is not None:
+        timeout = _cfg_sqlite_timeout("sqlite_timeout_5", 5.0)
+        conn = sqlite3.connect(INDEX_DB_PATH, timeout=timeout)
+        try:
+            snapshot = _duplicate_catalogue_state(conn, root, require_fresh=True)
+        finally:
+            conn.close()
+        total = writer(INDEX_DB_PATH, root, boundary, scope, destination, snapshot, timeout,
+                       lambda: _check_duplicate_manifest_cancelled(job_id))
+        if total == -1:
+            raise DuplicateCataloguePending("Catalogue NAS đang chờ đồng bộ")
+        if total is not None:
+            inventory = _duplicate_inventory(total, snapshot)
+            _require_duplicate_catalogue_revision(root, inventory)
+            return inventory
+    with open(destination, "w", encoding="utf-8") as manifest:
+        return _write_duplicate_catalogue_manifest(root, scope, manifest, job_id)
+
+
 def _write_duplicate_catalogue_manifest(root, scope, destination, job_id):
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_5", 5.0))
     try:
         conn.execute("BEGIN")
-        generation, revision = _duplicate_catalogue_state(conn, root, require_fresh=True)
+        snapshot = _duplicate_catalogue_state(conn, root, require_fresh=True)
         base_sql = "SELECT path FROM file_index WHERE is_dir=0"
         if scope:
             prefix = scope + "/"
-            rows = conn.execute(base_sql + " AND substr(path,1,?)=? ORDER BY path",
-                                (len(prefix), prefix))
+            # '0' immediately follows '/' in the binary collation of the path index.
+            rows = conn.execute(base_sql + " AND path>=? AND path<? ORDER BY path",
+                                (prefix, scope + "0"))
         else:
             rows = conn.execute(base_sql + " ORDER BY path")
         boundary = _index_storage_boundary(root)
@@ -16164,9 +16427,7 @@ def _write_duplicate_catalogue_manifest(root, scope, destination, job_id):
             batch = rows.fetchmany(512)
             if not batch:
                 break
-            with _DUP_SCAN_LOCK:
-                if _DUP_SCAN_STATE.get("job_id") != job_id or _DUP_SCAN_STATE.get("status") == "cancelling":
-                    raise ValueError("Phiên quét đã bị hủy")
+            _check_duplicate_manifest_cancelled(job_id)
             for (path,) in batch:
                 if (_norm_rel_dup_path(path) != path or not path or any(
                         part.startswith(".") or part in ("@eaDir", "#recycle") for part in path.split("/"))):
@@ -16179,8 +16440,7 @@ def _write_duplicate_catalogue_manifest(root, scope, destination, job_id):
                     raise ValueError("Thư mục trong catalogue đã thay đổi")
                 destination.write(json.dumps((path, resolved_parent)) + "\n")
                 total += 1
-        return {"protocol": 1, "source": "file_index", "complete": True, "total": total,
-                "generation": generation, "catalogue_revision": revision}
+        return _duplicate_inventory(total, snapshot)
     finally:
         conn.close()
 
@@ -16233,8 +16493,7 @@ def _run_rust_duplicate_scan_worker(job_id, target_dir, min_size, workers, limit
                 _DUP_SCAN_STATE["current_file"] = rel_path
             return False
 
-    manifest_path = None
-    cache_in = None
+    scratch = None
     cache_out = None
     cache_out_imported = False
     try:
@@ -16247,20 +16506,30 @@ def _run_rust_duplicate_scan_worker(job_id, target_dir, min_size, workers, limit
         root = os.path.realpath(configured_root)
         with _DUP_SCAN_LOCK:
             scope = _DUP_SCAN_STATE.get("path", "").strip("/")
-        admitted_scope = _index_resolve_directory(os.path.join(root, scope), root, _index_storage_boundary(root))
+        boundary = _index_storage_boundary(root)
+        admitted_scope = _index_resolve_directory(os.path.join(root, scope), root, boundary)
         if admitted_scope != os.path.realpath(target_dir):
             raise ValueError("Thư mục quét đã thay đổi")
+        # Keep scan scratch off tmpfs without changing the catalogue root's directory stamp.
+        scratch_parent = boundary or os.path.dirname(root)
+        if scratch_parent == root:
+            scratch_parent = os.path.join(root, ".nas_meta")
+            if os.path.islink(scratch_parent):
+                scratch_parent = None
         try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False) as manifest:
-                manifest_path = manifest.name
-                inventory = _write_duplicate_catalogue_manifest(root, scope, manifest, job_id)
+            scratch = tempfile.TemporaryDirectory(prefix=".nas-duplicate-", dir=scratch_parent)
+        except OSError:
+            scratch = tempfile.TemporaryDirectory(prefix="nas-duplicate-")
+        manifest_path = os.path.join(scratch.name, "catalogue.jsonl")
+        try:
+            inventory = _prepare_duplicate_catalogue_manifest(root, scope, boundary, manifest_path, job_id)
         except DuplicateCataloguePending:
             _refresh_file_index_for_search()
             raise
-        tmp_dir = tempfile.gettempdir()
-        cache_out = os.path.join(tmp_dir, "nas_dup_cache_out_%d.tsv" % job_id)
+        cache_out = os.path.join(scratch.name, "cache-out.tsv")
+        cache_in = None
         if not force:
-            cache_in = os.path.join(tmp_dir, "nas_dup_cache_in_%d.tsv" % job_id)
+            cache_in = os.path.join(scratch.name, "cache-in.tsv")
             try:
                 _export_dup_hash_cache_tsv(root, cache_in)
             except Exception as ce:
@@ -16302,9 +16571,9 @@ def _run_rust_duplicate_scan_worker(job_id, target_dir, min_size, workers, limit
         report["detected_wasted_bytes"] = report["total_wasted_bytes"]
         report["server_auto_clean"] = bool(_load_dup_schedule().get("auto_clean") and not client_cleanup)
         report["engine"] = "rust_rayon"
+        # Cache rows carry metadata captured by the worker while it checked the digest.
         _import_dup_hash_cache_tsv(root, cache_out)
         cache_out_imported = True
-        _persist_rust_duplicate_report(root, report)
         elapsed = round(max(0.0, time.time() - t0), 2)
         with _DUP_SCAN_LOCK:
             if _DUP_SCAN_STATE.get("job_id") != job_id or _DUP_SCAN_STATE.get("status") == "cancelling":
@@ -16354,12 +16623,11 @@ def _run_rust_duplicate_scan_worker(job_id, target_dir, min_size, workers, limit
                 _import_dup_hash_cache_tsv(root, cache_out)
             except Exception:
                 pass
-        for _tmp_f in (manifest_path, cache_in, cache_out):
-            if _tmp_f and os.path.isfile(_tmp_f):
-                try:
-                    os.remove(_tmp_f)
-                except Exception:
-                    pass
+        if scratch is not None:
+            try:
+                scratch.cleanup()
+            except OSError as e:
+                log.warning("[DupScanRust] Cannot remove scan scratch directory: %s", e)
         with _DUP_SCAN_LOCK:
             if _DUP_SCAN_STATE.get("active_job") == job_id:
                 _DUP_SCAN_STATE.pop("active_job", None)
@@ -16591,6 +16859,7 @@ def _maybe_trigger_scheduled_dup_scan(now_dt, now_ts):
 @requires_admin
 def api_disk_scan_duplicates_status():
     """Trả trạng thái & kết quả quét trùng lặp Rust hiện tại trên NAS."""
+    _refresh_duplicate_report_from_disk()
     with _DUP_SCAN_LOCK:
         snap = _snapshot_dup_scan_state_locked()
     snap["schedule"] = _load_dup_schedule()
@@ -17174,6 +17443,10 @@ def api_disk_scan_duplicates_cancel():
 
 
 # ============ FILE HASH STORE — cùng DB với file_index và work queue =========
+def _hash_table_columns(conn):
+    return {row[1] for row in conn.execute("PRAGMA table_info(file_hashes)")}
+
+
 def _hash_db():
     """Open the shared index database and migrate the legacy hash table once."""
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
@@ -17182,6 +17455,15 @@ def _hash_db():
             path TEXT PRIMARY KEY, size INTEGER NOT NULL DEFAULT 0,
             mtime INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL DEFAULT '',
             partial TEXT NOT NULL DEFAULT '', scanned_at INTEGER NOT NULL DEFAULT 0)""")
+        columns = _hash_table_columns(conn)
+        for name, declaration in (("partial", "TEXT NOT NULL DEFAULT ''"),
+                                  ("scanned_at", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in columns:
+                try:
+                    conn.execute("ALTER TABLE file_hashes ADD COLUMN " + name + " " + declaration)
+                except sqlite3.OperationalError:
+                    if name not in _hash_table_columns(conn):
+                        raise
         conn.execute("CREATE INDEX IF NOT EXISTS idx_hashes_sha ON file_hashes(sha256)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_hashes_size ON file_hashes(size)")
         conn.execute("CREATE TABLE IF NOT EXISTS file_hash_migrations (name TEXT PRIMARY KEY, migrated_at REAL NOT NULL)")
@@ -17292,6 +17574,8 @@ def api_hash_duplicates():
         conn = _hash_db()
         cached_meta = {}
         try:
+            conn.execute("BEGIN")
+            partial_column = "partial" if "partial" in _hash_table_columns(conn) else "''"
             rows = conn.execute(
                 "SELECT sha256, GROUP_CONCAT(path, char(31)), "
                 "SUM(size), COUNT(*) FROM file_hashes "
@@ -17309,10 +17593,10 @@ def api_hash_duplicates():
                 _chunk = all_paths[_i:_i + 500]
                 _ph = ",".join(["?"] * len(_chunk))
                 for _r in conn.execute(
-                    "SELECT path, size, mtime FROM file_hashes WHERE path IN (%s)" % _ph,
+                    "SELECT path, size, mtime, %s FROM file_hashes WHERE path IN (%s)" % (partial_column, _ph),
                     _chunk,
                 ).fetchall():
-                    cached_meta[_r[0]] = (_r[1], _r[2])
+                    cached_meta[_r[0]] = (_r[1], _r[2], _r[3])
         finally:
             conn.close()
         groups = []
@@ -17322,15 +17606,18 @@ def api_hash_duplicates():
             paths = (paths_blob or "").split(chr(31))
             verified = []
             for p in paths:
+                meta = cached_meta.get(p)
+                if meta is None:
+                    continue
                 try:
-                    info = _verify_hash_row(p, sha, cached_meta=cached_meta.get(p))
+                    info = _verify_hash_row(p, sha, cached_meta=meta)
                 except Exception:
                     continue
                 if info is None:
-                    missing_paths.append(p)
+                    missing_paths.append((p, sha) + meta)
                     continue  # file mat hoac doc loi — bo qua lan nay
                 if info.get("stale"):
-                    stale_paths.append(p)
+                    stale_paths.append((p, sha) + meta)
                     continue  # da doi noi dung — khong bao trung
                 verified.append(info)
             if len(verified) < 2:
@@ -17344,21 +17631,11 @@ def api_hash_duplicates():
         # Don cac row tep khong con ton tai tren disk khoi file_hashes va memory scan state
         if missing_paths:
             try:
-                conn_del = _hash_db()
-                try:
-                    del_tuples = []
-                    for mp in missing_paths:
-                        c_mp = str(mp).replace("\\", "/").strip("/")
-                        del_tuples.append((c_mp,))
-                        del_tuples.append(("/webdav/" + c_mp,))
-                    conn_del.executemany("DELETE FROM file_hashes WHERE path = ?", del_tuples)
-                    conn_del.commit()
-                finally:
-                    conn_del.close()
+                _refresh_stale_rows(missing_paths)
             except Exception as e_del:
                 log.warning("[Hash] Xoa missing file_hashes loi: %s", e_del)
             try:
-                _prune_dup_scan_state_paths(missing_paths)
+                _prune_dup_scan_state_paths([row[0] for row in missing_paths])
             except Exception:
                 pass
         # Refresh async cac row stale (khong chan response).
@@ -17378,44 +17655,56 @@ def _verify_hash_row(webdav_path, expected_sha, cached_meta=None):
     """Re-stat file tren disk, so size/mtime voi kho hash.
     Tra None neu file mat/doc loi; {"stale": True} neu da doi noi dung;
     dict day du kem etag hien tai neu khop."""
-    real = _resolve_webdav_request_path(webdav_path)
-    if not real or not os.path.isfile(real):
-        return None
-    try:
-        st = os.stat(real)
-    except Exception:
-        return None
-    size = st.st_size
-    mtime = int(st.st_mtime)
     if cached_meta is not None:
         row = cached_meta
     else:
         conn = _hash_db()
         try:
+            partial_column = "partial" if "partial" in _hash_table_columns(conn) else "''"
             row = conn.execute(
-                "SELECT size, mtime FROM file_hashes WHERE path = ?",
-                (webdav_path,)).fetchone()
+                "SELECT size, mtime, %s FROM file_hashes WHERE path=? AND sha256=?" % partial_column,
+                (webdav_path, expected_sha)).fetchone()
         finally:
             if conn is not None:
                 conn.close()
     if not row:
         return None
+    version = (row[2] or "").partition("|")[0]
+    versioned = version.startswith("v2:")
+    # Scanner paths are literal. The WebDAV resolver decodes percent escapes.
+    request_path = urllib.parse.quote(webdav_path, safe="/") if versioned else webdav_path
+    real = _resolve_webdav_request_path(request_path)
+    if not real:
+        return None
+    try:
+        st = os.stat(real)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    size, mtime = st.st_size, int(st.st_mtime)
     if int(row[0] or 0) != size or int(row[1] or 0) != mtime:
         return {"stale": True, "path": webdav_path}
+    if versioned:
+        ctime, nsec = divmod(st.st_ctime_ns, 1000000000)
+        current = "v2:%d:%d:%d:%d" % (st.st_dev, st.st_ino, ctime, nsec)
+        if current != version:
+            return {"stale": True, "path": webdav_path}
     # CC-005 P1: ETag them inode (copy/replace trung size-mtime khong sai cache)
     etag = '"%x-%x-%x"' % (getattr(st, "st_ino", 0), size, mtime)
     return {"path": webdav_path, "size": size, "mtime": mtime,
             "etag": etag, "sha256": expected_sha}
 
 
-def _refresh_stale_rows(paths):
+def _refresh_stale_rows(rows):
     """Xoa row stale de lan quet sau tinh lai (khong giu hash cu gay bao sai)."""
-    if not paths:
+    if not rows:
         return
     conn = _hash_db()
     try:
-        conn.executemany("DELETE FROM file_hashes WHERE path = ?",
-                         [(p,) for p in paths])
+        partial_column = "partial" if "partial" in _hash_table_columns(conn) else "''"
+        conn.executemany("DELETE FROM file_hashes WHERE path=? AND sha256=? "
+                         "AND size=? AND mtime=? AND %s=?" % partial_column, rows)
         conn.commit()
     finally:
         if conn is not None:
@@ -17427,7 +17716,7 @@ def _refresh_stale_rows(paths):
 def api_hash_lookup():
     """Tra cuu hash cua 1 file: ?path=/webdav/a.jpg -> row da luu (neu co)."""
     try:
-        p = (request.args.get("path", "") or "").strip()
+        p = request.args.get("path", "") or ""
         if not p:
             return jsonify({"error": "Thieu path"}), 400
         conn = _hash_db()
@@ -17439,6 +17728,10 @@ def api_hash_lookup():
             conn.close()
         if not row:
             return jsonify({"found": False})
+        if (row[4] or "").startswith("v2:"):
+            info = _verify_hash_row(p, row[3], cached_meta=(row[1], row[2], row[4]))
+            if not info or info.get("stale"):
+                return jsonify({"found": False})
         return jsonify({"found": True, "path": row[0], "size": row[1],
                         "mtime": row[2], "sha256": row[3], "partial": row[4],
                         "scanned_at": row[5]})
@@ -17572,7 +17865,7 @@ def _apply_orphan_hash_sweep(conn, plan):
     )
     for rows, sql, path_index in groups:
         for offset in range(0, len(rows), 32):
-            if not _background_heavy_work_allowed():
+            if (_active_livestream_state()[0] or offset >= 32) and not _background_heavy_work_allowed():
                 return deleted_hashes, deleted_thumbs
             candidates = []
             for row in rows[offset:offset + 32]:
@@ -17605,14 +17898,26 @@ def _prune_orphaned_hashes_and_thumbs():
     base_real = os.path.realpath(base)
     conn = _hash_db()
     try:
+        actual_db_path = INDEX_DB_PATH
+        try:
+            for _seq, _dbname, _dbfile in conn.execute("PRAGMA database_list").fetchall():
+                if _dbname == "main" and _dbfile:
+                    actual_db_path = _dbfile
+                    break
+        except Exception:
+            pass
         plan_hashes = getattr(globals().get("rust_bridge"), "plan_orphan_hash_sweep_rust", None)
         plan = None
-        if plan_hashes is not None and _background_heavy_work_allowed():
-            plan = plan_hashes(INDEX_DB_PATH, os.path.realpath(get_webdav_root()), (
+        if plan_hashes is not None:
+            try:
+                _hash_base = os.path.realpath(get_webdav_root()) if actual_db_path == INDEX_DB_PATH else base_real
+            except Exception:
+                _hash_base = base_real
+            plan = plan_hashes(actual_db_path, _hash_base, (
                 "/srv/dev-disk-by-label-data", "/sharedfolders/Data", "/var/www/webdav/public"))
         if plan is not None:
             pruned_hashes, pruned_thumbs = _apply_orphan_hash_sweep(conn, plan)
-        else:
+        elif not _active_livestream_state()[0]:
             # 1. Don orphan trong file_hashes (theo trang 500 dong, khong ngam RAM)
             orphan_fh = []
             cursor = conn.execute("SELECT path FROM file_hashes")
@@ -17656,13 +17961,16 @@ def _prune_orphaned_hashes_and_thumbs():
         # 3. Don file .thumbs/*.jpg mo coi (chi chay khi file_index da ready=1 de dam bao an toan tuyet doi)
         thumb_dir = os.path.join(base_real, THUMB_DIR_NAME)
         plan_sweep = getattr(globals().get("rust_bridge"), "plan_orphan_thumbnail_sweep_rust", None)
-        if (plan_sweep is not None and THUMB_DIR_NAME == ".thumbs" and os.path.isdir(thumb_dir)
-                and not os.path.islink(thumb_dir) and _background_heavy_work_allowed()):
-            plan = plan_sweep(INDEX_DB_PATH, base_real)
+        if (plan_sweep is not None and THUMB_DIR_NAME in (".thumbs", ".thumbnails") and os.path.isdir(thumb_dir)
+                and not os.path.islink(thumb_dir)):
+            try:
+                plan = plan_sweep(actual_db_path, base_real, THUMB_DIR_NAME)
+            except TypeError:
+                plan = plan_sweep(actual_db_path, base_real)
             if plan is not None:
                 cutoff = time.time() - 3600.0
                 for offset in range(0, len(plan["names"]), 32):
-                    if not _background_heavy_work_allowed():
+                    if _active_livestream_state()[0] and offset >= 256:
                         break
                     try:
                         _, revision = _duplicate_catalogue_state(conn, base_real)
@@ -17682,7 +17990,8 @@ def _prune_orphaned_hashes_and_thumbs():
                         except OSError:
                             continue
                 return pruned_hashes, pruned_thumbs
-        if os.path.isdir(thumb_dir) and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_state'").fetchone():
+        if (not _active_livestream_state()[0] and os.path.isdir(thumb_dir)
+                and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_state'").fetchone()):
             st_row = conn.execute("SELECT ready FROM index_state WHERE id=1").fetchone()
             if st_row and int(st_row[0] or 0) == 1:
                 has_nf = "New folder" in base_real
@@ -17841,6 +18150,15 @@ def _scrub_stale_zero_byte_files(roots, max_seconds=10, min_age_seconds=600):
     P1-5: ban cu xoa MOI file 0-byte (ke ca file user co y de trong). Quy tac
     moi: chi xoa file khop pattern tam app (_is_app_temp_zero_byte) VA du tuoi.
     """
+    _rb_sc = globals().get("rust_bridge")
+    _sc_fn = getattr(_rb_sc, "scrub_stale_zero_byte_files_rust", None) if _rb_sc is not None else None
+    if _sc_fn is not None:
+        _sc_res = _sc_fn(roots, max_seconds=max_seconds, min_age_seconds=min_age_seconds)
+        if _sc_res is not None:
+            _sc_removed, _sc_scanned = _sc_res
+            if _sc_removed:
+                log.info("[NASCleanup] Removed %d stale zero-byte files (scanned=%d)", _sc_removed, _sc_scanned)
+            return _sc_removed
     excluded = {THUMB_DIR_NAME, ".thumbs", ".thumbnails", ".trash", ".nas_meta", ".git", ".recycle", "@eaDir", "#recycle"}
     deadline = time.time() + max_seconds
     removed = 0
@@ -19981,9 +20299,18 @@ def _system_health_watchdog():
 
     while True:
         try:
-            # 1. Kiểm tra tailscaled process
-            result = subprocess.run(["pgrep", "-x", "tailscaled"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
-            if result.returncode != 0:
+            hdd_path = "/srv/dev-disk-by-label-data"
+            _rb_hw = globals().get("rust_bridge")
+            _hw_probe_fn = getattr(_rb_hw, "probe_system_health_rust", None) if _rb_hw is not None else None
+            _hw_probe = _hw_probe_fn(hdd_path, "eth0") if _hw_probe_fn is not None else None
+
+            # 1. Kiểm tra tailscaled process (uu tien Rust /proc zero-fork, fallback pgrep)
+            if isinstance(_hw_probe, dict):
+                _ts_alive = bool(_hw_probe.get("tailscaled_alive"))
+            else:
+                result = subprocess.run(["pgrep", "-x", "tailscaled"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+                _ts_alive = (result.returncode == 0)
+            if not _ts_alive:
                 log.warning("[Watchdog] tailscaled đã tắt, đang khởi động lại...")
                 restart_result = subprocess.run(["systemctl", "restart", "tailscaled"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
                 _tailscale_restart_count += 1
@@ -20000,15 +20327,22 @@ def _system_health_watchdog():
                     except Exception as e: log.debug("[M4] Ignored exception: %s", e)
             
             # 2. Kiểm tra nginx process (Dam bao WebDAV an toan, khong bi OMV chet tren boot)
-            nginx_res = subprocess.run(["systemctl", "is-active", "nginx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
-            if nginx_res.stdout.decode().strip() != "active":
+            if isinstance(_hw_probe, dict):
+                _nginx_alive = bool(_hw_probe.get("nginx_alive"))
+            else:
+                nginx_res = subprocess.run(["systemctl", "is-active", "nginx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+                _nginx_alive = (nginx_res.stdout.decode().strip() == "active")
+            if not _nginx_alive:
                 log.warning("[Watchdog] Nginx (WebDAV) đã tắt hoặc lỗi, đang khởi động lại...")
                 subprocess.run(["systemctl", "start", "nginx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
                 
             global _system_alert
-            # 3. Kiểm tra HDD (Mount point co ban)
-            hdd_path = "/srv/dev-disk-by-label-data"
-            if not os.path.exists(hdd_path) or not os.path.ismount(hdd_path):
+            # 3. Kiểm tra HDD (Mount point co ban, uu tien /proc/mounts khong wake dia)
+            if isinstance(_hw_probe, dict):
+                _hdd_ok = bool(_hw_probe.get("hdd_mounted"))
+            else:
+                _hdd_ok = (os.path.exists(hdd_path) and os.path.ismount(hdd_path))
+            if not _hdd_ok:
                 hdd_error_cycles += 1
                 log.warning("[Watchdog] Không tìm thấy ổ cứng hoặc ổ cứng chưa mount (lần %d)", hdd_error_cycles)
                 _system_alert = "⚠️ Lỗi Ổ cứng (Tự động Reboot sau %ds)" % ((6 - hdd_error_cycles) * 10)
@@ -20018,9 +20352,13 @@ def _system_health_watchdog():
             else:
                 hdd_error_cycles = 0
                 
-            # 4. Kiểm tra LAN IP (eth0)
-            ip_res = subprocess.run(["ip", "-4", "addr", "show", "eth0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
-            if "inet " not in ip_res.stdout.decode() and hdd_error_cycles == 0:
+            # 4. Kiểm tra LAN IP (eth0, uu tien ioctl SIOCGIFADDR zero-fork)
+            if isinstance(_hw_probe, dict):
+                _lan_ok = bool(_hw_probe.get("iface_has_ipv4"))
+            else:
+                ip_res = subprocess.run(["ip", "-4", "addr", "show", "eth0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+                _lan_ok = ("inet " in ip_res.stdout.decode())
+            if not _lan_ok and hdd_error_cycles == 0:
                 lan_error_cycles += 1
                 log.warning("[Watchdog] Mất kết nối IP LAN eth0 (lần %d)", lan_error_cycles)
                 _system_alert = "⚠️ Mất mạng LAN (Tự động Reboot sau %ds)" % ((6 - lan_error_cycles) * 10)
@@ -20663,6 +21001,12 @@ def _livestream_pids_in_group(pgid):
     member co PPID==API, nhung recorder direct tao bang Popen tu API co PPID
     chinh la API -> direct ffmpeg khong con bi coi la group rong du con chay,
     dan toi stop/watchdog bo qua recorder con song."""
+    _rb_pg = globals().get("rust_bridge")
+    _pg_fn = getattr(_rb_pg, "list_proc_group_members_rust", None) if _rb_pg is not None else None
+    if _pg_fn is not None:
+        _r_members = _pg_fn(pgid)
+        if _r_members is not None:
+            return _r_members
     out = []
     try:
         me = os.getpid()
@@ -20849,6 +21193,14 @@ def _livestream_current_output_size(info):
     # 2) Nhanh yt-dlp / file thuc te: match chinh xac file cua job nay bang
     #    file_stem (startswith), KHONG dung substring timestamp_str.
     if stem and os.path.isdir(out_dir):
+        _rb_ps = globals().get("rust_bridge")
+        _ps_fn = getattr(_rb_ps, "max_prefix_file_size_rust", None) if _rb_ps is not None else None
+        if _ps_fn is not None:
+            _rsz = _ps_fn(out_dir, stem)
+            if isinstance(_rsz, int):
+                if _rsz > best:
+                    best = _rsz
+                return best
         try:
             for fn in os.listdir(out_dir):
                 if fn.startswith(stem) and os.path.isfile(os.path.join(out_dir, fn)):
@@ -22878,6 +23230,33 @@ def _check_tiktok_users_live(usernames):
             codes = (proc.stdout or b"").decode("ascii", errors="ignore").splitlines()
             if len(codes) != len(usernames):
                 raise ValueError("missing per-account HTTP status")
+            _rb_tt = globals().get("rust_bridge")
+            _tt_batch_fn = getattr(_rb_tt, "eval_tiktok_watch_batch_rust", None) if _rb_tt is not None else None
+            if (_tt_batch_fn is not None
+                    and getattr(_parse_tiktok_watch_response, "__name__", "") == "_parse_tiktok_watch_response"):
+                _tt_req = [
+                    {"username": u, "file_path": out if c != "000" else "", "http_code": c}
+                    for u, out, c in zip(usernames, outputs, codes)
+                ]
+                _tt_evals = _tt_batch_fn(_tt_req, html_cap)
+                if isinstance(_tt_evals, list) and len(_tt_evals) == len(usernames):
+                    results = {}
+                    for _ev in _tt_evals:
+                        _un = str(_ev.get("username") or "").lower()
+                        if _ev.get("verdict") == "probe_urls":
+                            _live_ok = False
+                            for _surl in (_ev.get("media_urls") or [])[:2]:
+                                _ok_u, _ = _tiktok_stream_url_seems_live(_surl, cookies_path, user_agent)
+                                if _ok_u:
+                                    _live_ok = True
+                                    break
+                            if _live_ok:
+                                results[_un] = (True, "")
+                            else:
+                                results[_un] = (False, str(_ev.get("reason") or ""))
+                        else:
+                            results[_un] = (bool(_ev.get("is_live")), str(_ev.get("reason") or ""))
+                    return results
             results = {}
             for username, output, code in zip(usernames, outputs, codes):
                 html = ""

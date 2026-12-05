@@ -5,6 +5,32 @@
 
 ---
 
+## [2026-12-05] ANTIGRAVITY-064 — Hoàn Thiện 3 Luồng Tối Ưu Tìm Kiếm Rust (`nas_indexer` FTS5 Thích Ứng, Xác Thực Metadata & URL, Khắc Phục Subprocess Windows)
+**Phiên bản crate `nas_indexer`:** `0.1.1` → `0.1.2` (PATCH — tăng tốc cả 3 điểm nghẽn tìm kiếm được Codex ghi nhận dở dang, giữ nguyên 100% hợp đồng API `/api/search` & Python 3.5.3):
+(1) **Khắc phục lỗi `WinError 50` / `WinError 6` khi chạy pytest có capture stdin:** Bổ sung `stdin=subprocess.DEVNULL` cho toàn bộ các lệnh `subprocess.run` không đọc stdin trong `backend/rust_bridge.py` (`build_fts_index`, `scan_photo_tags_rust`, các capability probe) và `tests/test_rust_indexer_bridge.py`;
+(2) **Đồng bộ sidecar FTS5 trigram (`<db_path>.fts.db`) thông minh không rebuild thừa:**
+   - Bổ sung `fts_sidecar_is_current` trong `backend/rust_bridge.py` kiểm tra nhanh `(generation, catalogue_revision, row_count)` trước khi spawn nền; bỏ qua điều kiện `enumerated > 0` ở `_scan_file_index_pass` (`backend/nas_api_server.py`) để tự phát hiện lệch revision;
+   - Bổ sung `advance_fts_revision` (`backend/rust_modules/nas_indexer/src/search.rs`, RPC `advance_fts_revision` trong `main.rs`) cập nhật tăng dần `fts_meta.catalogue_revision` tức thì khi `/api/search` chỉ cập nhật `size`/`mtime` tại chỗ (không đổi tên/đường dẫn), tránh rebuild lại 400k+ dòng mà vẫn bảo đảm nhất quán phiên bản;
+(3) **Bộ chọn truy vấn FTS5 thích ứng theo độ chọn lọc (`try_search_via_fts` trong `search.rs`):** Thăm dò tối đa `min(6144, max(2*limit, 256, sqrt(limit*N*0.5)))` rowid từ `file_fts`; từ khóa cụ thể (như `kim anh`) lấy point-lookup + sort in-memory nhanh gấp nhiều lần; từ khóa phổ biến (như `jpg`, `mp4`) nhường thẳng cho `idx_file_search_order` không cần sort toàn bộ tập kết quả;
+(4) **Chuyển xác thực ranh giới, `lstat` đa luồng & mã hóa URL tìm kiếm sang Rust (`search_file_index_verified` / RPC `search_verified`):**
+   - Triển khai `ParentBoundaryMemo` (cache tiền tố thư mục cha + kiểm tra `dev()` / `resolve_directory`), `batch_symlink_metadata` (`std::thread::scope` tối đa 4 luồng cho `>=16` tệp), lọc nghiêm ngặt đường dẫn ẩn/`.hidden`/`@eaDir`/`#recycle`/`..`/`\`/`\0` cho cả tệp lẫn thư mục (`is_unsafe_indexed_rel_path`), và `build_webdav_url` trong Rust; nối vào `api_fast_search` (`backend/nas_api_server.py`) với fallback Python đầy đủ;
+(5) **Kiểm chứng & Benchmark (100.000 dòng tổng hợp):**
+   - Rust unit tests: **17/17 PASS** (`cargo test --offline --lib`).
+   - Full Python pytest (`NAS_INDEXER_TEST_BINARY` + `NAS_DUPLICATE_TEST_BINARY`): **377 passed, 6 skipped, 0 failed** (bao gồm Python 3.5.3 AST compliance).
+   - Benchmark RPC 100k (chưa cache): `kim anh` = **4,88 ms**, `jpg` = **17,32 ms**; xác thực 300 kết quả (SQL + ranh giới + `lstat` + URL): Python **590,78 ms** → Rust `search_verified` **59,93 ms** uncached (**24,84 ms** cached), khớp 300/300 kết quả.
+   - Cross-compile ARM64 Debian 9 (`aarch64-unknown-linux-gnu.2.24`): `nas_indexer` & `libnas_indexer_core.so` xác nhận `EM_AARCH64`, ABI tối đa `GLIBC_2.18` (≤ `2.24`).
+(6) **Triển khai tách riêng & đo thực tế trên NAS RK3328 (`100.90.135.102`, 404.218 dòng catalogue):**
+   - Đã tách riêng phần vá tìm kiếm/FTS5 lên `/opt/` (không gộp WIP dọn rác/livestream chưa deploy), lưu backup hoàn tác tại `/opt/nas-search-rollback.20261205/`, kiểm tra `ctypes.CDLL` & `py_compile` Python 3.5.3 thành công, và restart `nas_api.service` (`KillMode=process` giữ nguyên `ffmpeg` livestream đang ghi).
+   - Đo thực tế trên NAS: `search('jpg')` uncached giảm từ **853–1690 ms** xuống **13,85–28,23 ms**; qua `/opt/rust_bridge.py` `search_file_index_verified`: `kim anh` **17,19 ms** lượt đầu / **1,18–1,37 ms** lặp lại, `jpg` **34,91 ms** / **12,12–12,79 ms**, `kim` (300 mục SQL + ranh giới + `lstat` + URL) **20,51 ms** / **12,30–12,51 ms**.
+(7) **Đồng bộ 100% MD5 toàn bộ backend & `nas_hasher` lên NAS (`ANTIGRAVITY-066`):**
+   - Kiểm thử & cross-compile lại `nas_hasher` (21/21 Rust unit tests PASS; ARM64 `glibc 2.24` `EM_AARCH64`, tối đa `GLIBC_2.18`), full `pytest` đạt **377 passed, 6 skipped, 0 failed**.
+   - Backup `/opt/nas-full-rollback.20261205/`, kiểm tra `CDLL` & `py_compile` Python 3.5.3 trên Debian 9, và đồng bộ khớp 100% MD5 cả 7 tệp (`/opt/nas_api_server.py`, `/opt/rust_bridge.py`, `/opt/nas_work_coordinator.py`, `nas_hasher`, `libnas_hasher_core.so`, `nas_indexer`, `libnas_indexer_core.so`).
+   - Xác minh HTTP thật có xác thực trên NAS (`127.0.0.1:5050`): `GET /api/search` trả `200 OK` (`kim anh`: **19,47–20,06 ms**, `jpg`: **44,43–44,66 ms**, `kim` 300 mục: **42,04–44,22 ms**), `GET /api/status` **9,20 ms**, `GET /api/media/recent?kind=image` **71,24 ms**; livestream `ffmpeg` vẫn chạy liên tục không gián đoạn.
+   - Kiểm tra thao tác ghi/xóa thật trên NAS qua thư mục cô lập: `POST /api/files/sync_mutation` (`synced=6`), `POST /api/zip` + `POST /api/file/unzip` (`3` tệp, CRC & tên UTF-8 khớp 100%), `clean_aged_shallow_tmp_rust` dọn `/tmp` đúng tệp quá hạn, `POST /api/disk/scan_duplicates` (`rust_rayon`, `read_errors=0`, `server_auto_clean=True` giữ `dup_a.bin` & xóa bản trùng) và `POST /api/disk/trash_batch` (`success_count=2`). Đã dọn sạch dữ liệu thử nghiệm.
+**Tác nhân thực hiện:** Antigravity (Gemini 4 Hydrogen (High)).
+
+---
+
 ## [2026-11-24] ANTIGRAVITY-063 — Thiết Kế Lại Toàn Diện Thanh Điều Hướng & Công Cụ Tệp (Files Path & Actions Toolbar Chuẩn Clean Slate Glass)
 **Phiên bản:** `1.3.15` → `1.3.16` (PATCH — thay thế toàn bộ cụm điều hướng và nút thao tác tệp cũ thô kệch bằng thanh công cụ kính mờ hiện đại, thanh thoát):
 (1) **Khắc phục triệt để cụm giao diện cũ bị lỗi thẩm mỹ:** Cụm 5 nút cũ (`<`, `+`, `☑`, `⊞`, `↻`) bị co giãn thành 5 khối hộp vuông đen to tướng (`min-height: 48px`, kéo dãn gần 60px) chiếm hơn 200px chiều cao đầu trang, bên trong chỉ chứa ký tự unicode đơn sơ, chèn ép mất hơn 40% diện tích màn hình hiển thị danh sách tệp;
