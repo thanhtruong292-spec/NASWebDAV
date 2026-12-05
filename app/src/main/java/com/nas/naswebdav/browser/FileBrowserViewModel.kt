@@ -352,13 +352,14 @@ class FileBrowserViewModel(
         val searchToken = ++searchGeneration
         searchJob?.cancel()
         searchCallGroup?.let(WebDavManager::cancelActiveCalls)
-        val searchRootUrl = currentUrl.ifBlank { WebDavManager.currentBaseUrl }
+        val searchRootUrl = WebDavManager.currentBaseUrl
         if (searchRootUrl.isBlank()) {
             clearSearch()
             return
         }
         searchCatalogueIncomplete = false
         _isSearchActive.value = true
+        activeSearchQuery = normalizedQuery
         _searchResults.value = emptyList()
         // Token chong job cu (bi cancel cham) de ket qua cu len sau khi job
         // moi da xong — moi pass kiem tra token truoc khi post Main.
@@ -653,6 +654,9 @@ class FileBrowserViewModel(
 
     // ═══ RECURSIVE SEARCH STATE ═══
 
+    var activeSearchQuery by androidx.compose.runtime.mutableStateOf("")
+        private set
+
     private val _searchResults = MutableStateFlow<List<NasFile>>(emptyList())
     val searchResults: StateFlow<List<NasFile>> = _searchResults.asStateFlow()
 
@@ -675,6 +679,7 @@ class FileBrowserViewModel(
         searchJob?.cancel()
         searchCallGroup?.let(WebDavManager::cancelActiveCalls)
         searchCallGroup = null
+        activeSearchQuery = ""
         searchCatalogueIncomplete = false
         _isSearchActive.value = false
         _searchResults.value = emptyList()
@@ -782,6 +787,7 @@ class FileBrowserViewModel(
     }
 
     private fun loadCurrentUrl(forceRefresh: Boolean = false) {
+        clearSearch()
         directoryJob?.cancel()
         val gen = incrementLoadGeneration()
         val folder = currentUrl

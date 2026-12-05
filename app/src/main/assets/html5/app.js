@@ -4089,6 +4089,15 @@
       renderState();
       if (currentView === "files" && connectionChanged) renderFiles();
     },
+    resetFileSearch: function () {
+      document.getElementById("fileSearchInput").value = "";
+      pendingFilePage = 0;
+      fileFilter = "all";
+      document.querySelectorAll("[data-ffilter]").forEach(function (button) {
+        button.classList.toggle("active", button.getAttribute("data-ffilter") === fileFilter);
+      });
+      if (window.NasSearchAutocomplete) window.NasSearchAutocomplete.closeAll();
+    },
     updateFiles: function (files) {
       fileSnapshot = files;
       if (files.requestId === pendingFilePage) pendingFilePage = 0;

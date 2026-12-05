@@ -311,20 +311,28 @@ fun NasHtmlDashboardScreen(
     }
 
     if (pageLoaded && viewName == "files") {
-        val files = fileBrowserVM.fileList
+        val searchQuery = fileBrowserVM.activeSearchQuery
+        val searching = searchQuery.isNotEmpty()
+        val searchResults by fileBrowserVM.searchResults.collectAsState()
+        val searchLoading by fileBrowserVM.isSearchActive.collectAsState()
+        val files = if (searching) searchResults else fileBrowserVM.fileList
         val folder = fileBrowserVM.currentUrl
-        val title = fileBrowserVM.specialTitle.takeIf { fileBrowserVM.isSpecialMode }.orEmpty()
-        val loading = fileBrowserVM.isLoading
+        val title = if (searching) "Tìm kiếm: $searchQuery" else
+            fileBrowserVM.specialTitle.takeIf { fileBrowserVM.isSpecialMode }.orEmpty()
+        val loading = if (searching) searchLoading else fileBrowserVM.isLoading
         val sort = fileBrowserVM.fileSort.collectAsState().value
         val request = filePageRequest
         val page = request.page.takeIf { request.folder == folder && request.baseUrl == session.baseUrl &&
             request.user == session.user } ?: 0
         LaunchedEffect(webViewRef, session, files, folder, title, loading, sort, request) {
             val payload = withContext(Dispatchers.Default) {
-                buildHtml5FilesJson(files, sort, folder, title, loading, session, request, page)
+                buildHtml5FilesJson(files, sort, folder, title, loading, session,
+                    if (searching) request.copy(query = "") else request, page)
             }
             if (session == WebDavManager.currentAuthState() && folder == fileBrowserVM.currentUrl &&
-                files === fileBrowserVM.fileList && request == filePageRequest) {
+                searchQuery == fileBrowserVM.activeSearchQuery &&
+                files === (if (searching) fileBrowserVM.searchResults.value else fileBrowserVM.fileList) &&
+                request == filePageRequest) {
                 webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.updateFiles($payload);", null)
             }
         }
@@ -414,11 +422,17 @@ fun NasHtmlDashboardScreen(
                         }
                     }
 
+                    private fun visibleFiles(): List<NasFile> =
+                        if (fileBrowserVM.activeSearchQuery.isNotEmpty()) fileBrowserVM.searchResults.value
+                        else fileBrowserVM.fileList
+
                     @JavascriptInterface
                     fun openFile(path: String) {
                         post {
-                            val item = fileBrowserVM.fileList.firstOrNull { it.path == path } ?: return@post
+                            val item = visibleFiles().firstOrNull { it.path == path } ?: return@post
                             if (item.isDirectory) {
+                                filePageRequest = Html5FilePageRequest()
+                                webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.resetFileSearch();", null)
                                 fileBrowserVM.openFolder(item)
                             } else {
                                 val lower = item.name.lowercase()
@@ -460,8 +474,13 @@ fun NasHtmlDashboardScreen(
                     fun filePage(page: Int, query: String, filter: String, requestId: Int) {
                         post {
                             val currentSession = WebDavManager.currentAuthState()
+                            val keyword = query.take(512).trim()
+                            if (page == 0 && keyword != filePageRequest.query) {
+                                if (keyword.isEmpty()) fileBrowserVM.clearSearch()
+                                else if (keyword != fileBrowserVM.activeSearchQuery) fileBrowserVM.searchGlobal(keyword)
+                            }
                             filePageRequest = Html5FilePageRequest(
-                                page.coerceAtLeast(0), query.take(512), filter, requestId,
+                                page.coerceAtLeast(0), keyword, filter, requestId,
                                 fileBrowserVM.currentUrl, currentSession.baseUrl, currentSession.user
                             )
                         }
@@ -480,7 +499,7 @@ fun NasHtmlDashboardScreen(
                     @JavascriptInterface
                     fun fileDelete(path: String) {
                         post {
-                            val item = fileBrowserVM.fileList.firstOrNull { it.path == path } ?: return@post
+                            val item = visibleFiles().firstOrNull { it.path == path } ?: return@post
                             fileBrowserVM.deleteFile(context, item)
                         }
                     }
@@ -492,7 +511,7 @@ fun NasHtmlDashboardScreen(
                             val path = obj.optString("path", "")
                             val newName = obj.optString("name", "").trim()
                             if (path.isBlank() || newName.isBlank()) return@post
-                            val item = fileBrowserVM.fileList.firstOrNull { it.path == path } ?: return@post
+                            val item = visibleFiles().firstOrNull { it.path == path } ?: return@post
                             fileBrowserVM.renameFile(context, item, newName)
                         }
                     }
@@ -572,7 +591,7 @@ fun NasHtmlDashboardScreen(
                             val arr = runCatching { JSONArray(pathsJson) }.getOrNull() ?: return@post
                             val pathSet = mutableSetOf<String>()
                             for (i in 0 until arr.length()) pathSet.add(arr.optString(i))
-                            val items = fileBrowserVM.fileList.filter { it.path in pathSet }
+                            val items = visibleFiles().filter { it.path in pathSet }
                             if (items.isNotEmpty()) fileBrowserVM.deleteMultipleFiles(context, items)
                         }
                     }

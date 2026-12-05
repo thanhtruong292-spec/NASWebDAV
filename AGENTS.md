@@ -36,3 +36,7 @@ Backend [`backend/nas_api_server.py`](backend/nas_api_server.py) và các script
 
 - Chạy `python -m pytest tests/ -v` (đảm bảo toàn bộ bài test trong `tests/test_audit_20261026_fixes.py` PASS 100%).
 - Xem thêm chi tiết về quy chuẩn Android Kotlin/Compose/WorkManager tại [`DEVELOPMENT_GUIDELINES.md`](DEVELOPMENT_GUIDELINES.md), [`KNOWBASE.md`](KNOWBASE.md) và [`CLAUDE.md`](CLAUDE.md).
+
+## Bàn giao tính năng đã xác nhận
+
+Khi người dùng xác nhận OK một tính năng đã hoàn thành, ghi hành vi đã chốt, cách kiểm tra lại và kết quả đã xác minh vào `KNOWBASE.md` trong cùng lần bàn giao.

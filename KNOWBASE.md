@@ -84,3 +84,10 @@ APK kiểm thử mới nhất đã cài qua ADB là `NASWebDAV-upload-032-aligne
    - Đã thêm `/etc/systemd/system/tailscaled.service.d/10-nas-priority.conf` (`Nice=-5`, `OOMScoreAdjust=-500`, `IOSchedulingPriority=2`). **CẤM gỡ bỏ hai cấu hình này.**
 3. **Đồng bộ nguồn (`3/3` tệp backend khớp MD5)**:
    - Commit `34e5c45` đã hợp nhất đầy đủ Rust `nas_indexer` 2-worker RPC, `nas_hasher` `advise_consumed`, bảo mật API/firewall và bản vá Android (`SmartNetworkManager` probe 1 lượt không gửi `Authorization` rõ). Luôn đối khớp MD5 giữa `D:\Android\NASWebDAV\backend\` và `/opt/` trước khi đóng phiên.
+
+## 05/12/2026 — Tìm kiếm và mở thư mục trên Android
+
+- Ô tìm ở Trang chủ và ô tìm trong tab Tệp đều tìm tên trên toàn NAS. Khi gõ trong tab Tệp, màn hình hiển thị danh sách kết quả tìm kiếm. Nguồn dữ liệu để mở một kết quả phải là chính danh sách đang hiển thị.
+- Khi người dùng bấm vào thư mục, xóa từ khóa và yêu cầu phân trang cũ, đóng gợi ý, chọn lại **Tất cả**, rồi hiển thị nội dung thư mục từ trang đầu.
+- Kiểm tra hồi quy trên Galaxy S21 Ultra qua ADB: trong tab Tệp, tìm `Kim Anh`, bấm đúng thư mục trong kết quả. Ô tìm phải trống, **Tất cả** được chọn và danh sách phải khớp khi duyệt trực tiếp. Lần xác nhận này thư mục có 204 mục. Cần thử cả ô tìm ở Trang chủ và ô tìm ngay trong tab Tệp vì chúng có đường xử lý riêng.
+- Quy ước từ nay: mỗi tính năng hoàn thành và được người dùng xác nhận OK phải có mục trong KNOWBASE.md ghi hành vi đã chốt, cách kiểm tra lại và kết quả thực tế để tránh tái diễn lỗi.
