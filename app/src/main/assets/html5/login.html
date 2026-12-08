@@ -1,27 +1,28 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>NASWebDAV Login</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="login-403.css" />
   <link rel="stylesheet" href="biometric-407.css" />
+  <link rel="stylesheet" href="hold-confirm-003.css" />
   <style>
+    html { height: 100%; }
     body {
-      padding: clamp(24px, 6vh, 48px) 16px 28px;
+      padding: clamp(18px, 5%, 32px) 16px 24px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      min-height: 100vh;
+      min-height: 100%;
     }
-    .login-wrap { width: 100%; max-width: 384px; display: flex; flex-direction: column; gap: 16px; }
+    .login-wrap { width: 100%; max-width: 384px; display: flex; flex-direction: column; gap: 12px; }
     .login-hero { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
     .login-brand { font-size: 11px; font-weight: 800; letter-spacing: 1.8px; color: var(--ux-cyan); }
-    .login-title { font-size: 24px; font-weight: 800; color: var(--ux-text); margin: 2px 0; }
-    .login-sub { font-size: 13px; color: var(--ux-text-2); }
+    .login-title { font-size: 21px; font-weight: 800; color: var(--ux-text); margin: 2px 0; }
     .login-hero-ico {
-      width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+      width: 40px; height: 40px; border-radius: var(--ux-radius-inner); flex-shrink: 0;
       background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.28);
       display: flex; align-items: center; justify-content: center; color: var(--ux-cyan);
     }
@@ -46,8 +47,8 @@
       min-height: 44px; padding: 4px; border-radius: 12px; background: var(--ux-surface);
       font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
     }
-    .emerg-btn.cyan { border: 1px solid var(--ux-border); color: var(--ux-text-2); }
-    .emerg-btn.orange { border: 1px solid var(--ux-border); color: var(--ux-text-2); }
+    .emerg-btn.cyan { border: 1px solid rgba(34, 211, 238, 0.28); color: var(--ux-cyan); background: rgba(34, 211, 238, 0.08); }
+    .emerg-btn.orange { border: 1px solid rgba(251, 146, 60, 0.28); color: var(--ux-orange); background: rgba(251, 146, 60, 0.08); }
   </style>
 </head>
 <body>
@@ -59,7 +60,6 @@
       <div>
         <div class="login-brand">NASWEB</div>
         <div class="login-title">Kết nối máy chủ</div>
-        <div class="login-sub">Truy cập an toàn vào WebDAV của bạn</div>
       </div>
 
     </div>
@@ -120,8 +120,8 @@
     <div class="login-remote">
       <div class="login-remote-label">Điều khiển từ xa</div>
     <div class="emerg-row">
-      <button class="emerg-btn cyan" id="wolBtn" type="button">⏻ Bật nguồn</button>
-      <button class="emerg-btn orange" id="rebootBtn" type="button">↻ Khởi động lại</button>
+      <button class="emerg-btn cyan" id="wolBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg> Bật nguồn</button>
+      <button class="emerg-btn orange" id="rebootBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Khởi động lại</button>
     </div>
     <div id="emergMsg" class="hidden" style="text-align:center;font-size:12px;font-weight:600;"></div>
     </div>
@@ -154,11 +154,12 @@
       <div style="font-size:12.5px;color:var(--ux-text-2);margin-bottom:14px;">Bạn chắc chắn muốn gửi lệnh khởi động lại NAS ngay bây giờ?</div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button class="btn-pill" id="rebootCancelBtn" type="button">Hủy</button>
-        <button class="btn-pill danger" id="rebootSendBtn" type="button">Khởi động lại</button>
+        <button class="btn-pill danger" id="rebootSendBtn" type="button" data-u003-hold="1200">Giữ để khởi động lại</button>
       </div>
     </div>
   </div>
 
+  <script src="hold-confirm-003.js"></script>
   <script>
   (function () {
     var st = { historyIps: [], pings: {}, isLoading: false, showBio: false, mac: "", emergMsg: "", emergErr: false, version: "" };
@@ -258,9 +259,16 @@
     userEl.addEventListener("input", onInputChanged);
     passEl.addEventListener("input", onInputChanged);
 
-    dropBtn.addEventListener("click", function () {
+    dropBtn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
       var hidden = dropEl.classList.toggle("hidden");
       dropBtn.setAttribute("aria-expanded", String(!hidden));
+    });
+    document.addEventListener("click", function (ev) {
+      if (!dropEl.classList.contains("hidden") && !dropEl.contains(ev.target) && ev.target !== dropBtn) {
+        dropEl.classList.add("hidden");
+        dropBtn.setAttribute("aria-expanded", "false");
+      }
     });
     document.getElementById("togglePassBtn").addEventListener("click", function () {
       var show = passEl.type === "password";

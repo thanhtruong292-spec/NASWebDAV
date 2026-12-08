@@ -9,6 +9,7 @@ import android.webkit.*
 import android.widget.Toast
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.dialogs.*
+import com.nas.naswebdav.ui.html5.rememberNasDownloadAction
 import com.nas.naswebdav.utils.FormatUtils
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -123,6 +124,8 @@ fun ImageViewerScreen(
     val context = LocalContext.current
     val fileBrowserVM = LocalFileBrowserVM.current
     val smartToolsVM = LocalSmartToolsVM.current
+    val globalUiVM = LocalGlobalUiVM.current
+    val downloadFiles = rememberNasDownloadAction { message, _ -> globalUiVM.postToast(message) }
     var showExifDialog by remember { mutableStateOf(false) }
     var showSimilarDialog by remember { mutableStateOf(false) }
 
@@ -143,8 +146,24 @@ fun ImageViewerScreen(
     )
 
     // ============ IMAGE LIST ============
-    val imageFiles = remember(fileBrowserVM.fileList) {
-        fileBrowserVM.fileList.filter { com.nas.naswebdav.utils.MediaUtils.isImage(it.name) }
+    val sourceFiles = if (fileBrowserVM.activeSearchQuery.isNotEmpty()) {
+        val searchItems by fileBrowserVM.searchResults.collectAsState()
+        searchItems
+    } else {
+        fileBrowserVM.fileList
+    }
+    val imageFiles = remember(sourceFiles) {
+        sourceFiles.filter { com.nas.naswebdav.utils.MediaUtils.isImage(it.name) }
+    }
+
+    val isValidImageTarget = remember(initialUrl) {
+        com.nas.naswebdav.utils.MediaUtils.isImage(initialUrl.substringBefore('?').substringBefore('#'))
+    }
+    if (!isValidImageTarget || imageFiles.isEmpty()) {
+        LaunchedEffect(initialUrl, isValidImageTarget, imageFiles.size) {
+            onBack()
+        }
+        return
     }
 
     val initialPage = remember(imageFiles, initialUrl) {
@@ -543,6 +562,10 @@ fun ImageViewerScreen(
                             fontSize = 12.sp,
                             maxLines = 1
                         )
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { downloadFiles(listOf(currentFile.path)) }) {
+                            Icon(Icons.Default.Download, contentDescription = "Tải ảnh về máy", tint = TextPrimary)
+                        }
                     }
                 }
             }

@@ -152,21 +152,56 @@ internal fun toValidUrl(rawUrl: String): String {
 internal fun buildWebDavTrashTargetUrl(baseUrl: String, sourcePath: String, fileName: String, isDirectory: Boolean): String {
     val normalizedBase = baseUrl.trimEnd('/')
     val relativePath = sourcePath.removePrefix(baseUrl).removePrefix(normalizedBase).trimStart('/')
-    val driveName = relativePath.substringBefore('/')
-    val encodedDriveName = encodeWebDavSegment(driveName)
+    val cleanRel = relativePath.trimEnd('/')
     val encodedName = encodeWebDavSegment(fileName)
-    var targetUrl = "$normalizedBase/$encodedDriveName/.trash/$encodedName"
+    var targetUrl = if ('/' !in cleanRel) {
+        "$normalizedBase/.trash/$encodedName"
+    } else {
+        val driveName = cleanRel.substringBefore('/')
+        val encodedDriveName = encodeWebDavSegment(driveName)
+        "$normalizedBase/$encodedDriveName/.trash/$encodedName"
+    }
     if (isDirectory && !targetUrl.endsWith("/")) targetUrl += "/"
     return targetUrl
+}
+
+internal fun buildWebDavTrashUrl(baseUrl: String, sourcePath: String): String? {
+    val normalizedBase = baseUrl.trimEnd('/')
+    val relativePath = sourcePath.removePrefix(baseUrl).removePrefix(normalizedBase).trimStart('/')
+    val cleanRel = relativePath.trimEnd('/')
+    if (cleanRel.isBlank()) return null
+    val hasParentFolder = '/' in cleanRel
+    val fileName = cleanRel.substringAfterLast('/')
+    val parentPath = if (hasParentFolder) cleanRel.substringBeforeLast('/', "") else ""
+    val parentHash = parentPath.hashCode().toUInt().toString(36)
+    val dot = fileName.lastIndexOf('.')
+    val uniqueName = if (dot > 0) {
+        fileName.substring(0, dot) + "__" + parentHash + fileName.substring(dot)
+    } else {
+        fileName + "__" + parentHash
+    }
+    val safeName = uniqueName.replace('/', '_').take(200)
+    return if (!hasParentFolder) {
+        "$normalizedBase/.trash/${encodeWebDavSegment(safeName)}"
+    } else {
+        val driveName = cleanRel.substringBefore('/')
+        if (driveName.isBlank()) null
+        else "$normalizedBase/${encodeWebDavSegment(driveName)}/.trash/${encodeWebDavSegment(safeName)}"
+    }
 }
 
 internal fun buildWebDavRestoreTargetUrl(baseUrl: String, sourcePath: String, fileName: String, isDirectory: Boolean): String {
     val normalizedBase = baseUrl.trimEnd('/')
     val relativePath = sourcePath.removePrefix(baseUrl).removePrefix(normalizedBase).trimStart('/')
-    val driveName = relativePath.substringBefore('/')
-    val encodedDriveName = encodeWebDavSegment(driveName)
+    val cleanRel = relativePath.trimEnd('/')
     val encodedName = encodeWebDavSegment(fileName)
-    var targetUrl = "$normalizedBase/$encodedDriveName/$encodedName"
+    var targetUrl = if (cleanRel.startsWith(".trash/")) {
+        "$normalizedBase/$encodedName"
+    } else {
+        val driveName = cleanRel.substringBefore('/')
+        val encodedDriveName = encodeWebDavSegment(driveName)
+        "$normalizedBase/$encodedDriveName/$encodedName"
+    }
     if (isDirectory && !targetUrl.endsWith("/")) targetUrl += "/"
     return targetUrl
 }
@@ -299,7 +334,7 @@ object WebDavManager {
 
             maxRequests = 32       // OPTIMIZE: cho phép HTTP/2 multiplexing trên LAN
 
-            maxRequestsPerHost = 8  // STD-1 fix: giảm 16 → 8. Chia sẻ quota với sharedHttpClient + fastApiClient (cùng NAS host). NAS RK3328 yếu, 16 concurrent gây TCP retransmit.
+            maxRequestsPerHost = 5  // Match the NAS WebDAV PHP-FPM pool.
 
         }
 

@@ -1,0 +1,105 @@
+/* Lucian UX/UI Prompt #336 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#336 */
+.ux-modal-backdrop.u336-sheet {
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.ux-modal-backdrop.u336-sheet.hidden {
+  display: none !important;
+}
+
+/* Note: Avoid CSS vh/dvh units here because Android Compose WebView resolves 1vh to 0px;
+   percentage against the position:fixed (inset:0; height:100%) backdrop is exact. */
+.u336-sheet > .ux-modal {
+  --u336-max-h: 78%;
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 540px !important;
+  max-height: var(--u336-max-h);
+  margin: 0;
+  padding: 6px clamp(12px, 3vw, 18px) calc(18px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  border-bottom: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translate3d(0, var(--u336-drag-y, 0px), 0);
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: u336-rise 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.u336-sheet[data-detent="peek"] > .ux-modal {
+  --u336-max-h: 52%;
+}
+
+.u336-sheet[data-detent="half"] > .ux-modal {
+  --u336-max-h: 78%;
+}
+
+#toolboxModal.u336-sheet[data-detent="half"] > .ux-modal {
+  --u336-max-h: 86%;
+}
+
+.u336-sheet[data-detent="full"] > .ux-modal {
+  --u336-max-h: 94%;
+}
+
+.u336-sheet.is-dragging > .ux-modal {
+  transition: none !important;
+}
+
+@keyframes u336-rise {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+.u336-grabber {
+  position: sticky;
+  top: -6px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 6px 0 10px;
+  margin-bottom: 2px;
+  background: linear-gradient(180deg, rgba(15, 22, 37, 0.98) 70%, rgba(15, 22, 37, 0));
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.u336-grabber:active {
+  cursor: grabbing;
+}
+
+.u336-pill {
+  width: 40px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.42);
+  transition: width 0.2s var(--ux-ease), background-color 0.2s ease;
+}
+
+.u336-sheet.is-dragging .u336-pill,
+.u336-grabber:hover .u336-pill {
+  width: 50px;
+  background: var(--ux-cyan);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u336-sheet > .ux-modal,
+  .u336-pill {
+    transition: none !important;
+    animation: none !important;
+  }
+}

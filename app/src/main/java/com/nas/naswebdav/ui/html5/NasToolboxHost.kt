@@ -242,7 +242,6 @@ fun rememberNasToolboxHost(
             }
         )
     }
-    if (deviceVM.showLogDialog) SystemLogDialog(onDismiss = { deviceVM.showLogDialog = false })
     if (deviceVM.showFailedUploadsDialog) {
         FailedUploadsDialog(
             failedUploads = deviceVM.failedUploads,

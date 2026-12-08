@@ -1,0 +1,80 @@
+/* Lucian UX/UI Prompt #085 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#085 */
+.u085-ptr {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: var(--ux-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.72), 0 0 16px rgba(34, 211, 238, 0.16);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, -26px, 0) scale(0.86);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, border-color 0.18s ease;
+}
+
+.u085-ptr.is-pulling {
+  transition: border-color 0.16s ease;
+}
+
+.u085-ptr.is-ready {
+  border-color: var(--ux-cyan);
+  color: var(--ux-cyan);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.75), 0 0 20px rgba(34, 211, 238, 0.28);
+}
+
+.u085-ptr.is-loading {
+  opacity: 1;
+  transform: translate3d(-50%, 10px, 0) scale(1);
+  border-color: var(--ux-cyan);
+  color: var(--ux-cyan);
+}
+
+.u085-orb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(34, 211, 238, 0.14);
+  color: var(--ux-cyan);
+  flex-shrink: 0;
+}
+
+.u085-orb svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.16s var(--ux-ease);
+}
+
+.u085-ptr.is-loading .u085-orb svg {
+  animation: u085-spin 0.72s linear infinite;
+}
+
+@keyframes u085-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u085-ptr,
+  .u085-orb svg {
+    transition: none !important;
+  }
+}

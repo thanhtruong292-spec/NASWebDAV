@@ -101,7 +101,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 modelClass.isAssignableFrom(com.nas.naswebdav.monitor.SystemMonitorViewModel::class.java) -> com.nas.naswebdav.monitor.SystemMonitorViewModel(repository) as T
                 modelClass.isAssignableFrom(com.nas.naswebdav.GlobalUiViewModel::class.java) -> globalUiVM as T
                 modelClass.isAssignableFrom(com.nas.naswebdav.device.DeviceManagementViewModel::class.java) -> com.nas.naswebdav.device.DeviceManagementViewModel(repository, globalUiVM) as T
-                modelClass.isAssignableFrom(com.nas.naswebdav.smarttools.SmartToolsViewModel::class.java) -> com.nas.naswebdav.smarttools.SmartToolsViewModel(repository) as T
+                modelClass.isAssignableFrom(com.nas.naswebdav.smarttools.SmartToolsViewModel::class.java) -> com.nas.naswebdav.smarttools.SmartToolsViewModel(repository).apply { attachGlobalUi(globalUiVM) } as T
                 modelClass.isAssignableFrom(com.nas.naswebdav.livestream.LivestreamViewModel::class.java) -> com.nas.naswebdav.livestream.LivestreamViewModel(repository) as T
                 modelClass.isAssignableFrom(com.nas.naswebdav.backup.AutoBackupViewModel::class.java) -> com.nas.naswebdav.backup.AutoBackupViewModel(repository) as T
                 else -> throw IllegalArgumentException("Unknown VM class")
@@ -218,11 +218,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             if (granted) {
                 requestScreenRecordPermissionActual()
             } else {
-                android.widget.Toast.makeText(
-                    this,
-                    "Chưa cấp quyền thông báo: vẫn tiếp tục chuẩn bị quay màn hình, nhưng thông báo nền có thể không hiển thị đầy đủ.",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
+                domainProvider.globalUi.postToast(
+                    "Chưa cấp quyền thông báo: vẫn tiếp tục chuẩn bị quay màn hình, nhưng thông báo nền có thể không hiển thị đầy đủ."
+                )
                 requestScreenRecordPermissionActual()
             }
         }
@@ -255,8 +253,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         Box(modifier = Modifier.fillMaxSize()) {
                             NasAppNavigation(domainProvider, onStartScreenRecord = { requestScreenRecordPermission() })
 
-                            // Floating Screen Recording overlay (global)
-                            ScreenRecordFloatingOverlay()
+                            if (!domainProvider.globalUi.html5ToastSinkActive) {
+                                com.nas.naswebdav.ui.components.NasToastHost(
+                                    globalUi = domainProvider.globalUi,
+                                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 76.dp),
+                                )
+                            }
+
+                            // Floating Screen Recording overlay (dự phòng khi ngoài HTML5 SPA)
+                            if (!domainProvider.globalUi.html5ToastSinkActive) {
+                                ScreenRecordFloatingOverlay()
+                            }
                         }
                     }
                 }
@@ -413,11 +420,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
         if (!android.provider.Settings.canDrawOverlays(this)) {
-            android.widget.Toast.makeText(
-                this,
-                "Không có quyền hiển thị trên cùng: chip REC sẽ không hiện, quay vẫn hoạt động.",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+            domainProvider.globalUi.postToast(
+                "Không có quyền hiển thị trên cùng: chip REC sẽ không hiện, quay vẫn hoạt động."
+            )
         }
         requestScreenRecordPermissionActual()
     }
@@ -544,7 +549,8 @@ fun NasAppNavigation(domainProvider: DomainViewModelProvider, onStartScreenRecor
                                 refreshNasStateOnForeground(
                                     domainProvider,
                                     mContext.applicationContext,
-                                    refreshFileBrowser = navController.currentDestination?.route == com.nas.naswebdav.ui.navigation.NasRoutes.FILES,
+                                    refreshFileBrowser = navController.currentDestination?.route == com.nas.naswebdav.ui.navigation.NasRoutes.FILES ||
+                                        domainProvider.globalUi.activeHtmlTab == "files",
                                     force = true
                                 )
                             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -589,34 +595,21 @@ fun NasAppNavigation(domainProvider: DomainViewModelProvider, onStartScreenRecor
 
 
 
-    // ============ DIALOG PHÊ DUYỆT IP LẠ (TOÀN CỤC - HIỂN THỊ TRÊN MỌI SCREEN) ============
-
-    if (deviceMgmtVM.showApprovalDialog) {
-
-        com.nas.naswebdav.ui.dialogs.IpApprovalDialog(
-
-            onDismiss = { deviceMgmtVM.showApprovalDialog = false }
-
-        )
-
-    }
-
-
-
-    // Dialog thông báo chung từ GlobalUiVM (Phase 7d.3)
+    // ============ DIALOG PHÊ DUYỆT IP LẠ & TRẠNG THÁI (CHỈ DỰ PHÒNG KHI NGOÀI HTML5 SPA) ============
     val globalUiVM = LocalGlobalUiVM.current
-    if (globalUiVM.showCommonDialog) {
-
-        com.nas.naswebdav.ui.dialogs.AppStatusDialog(
-
-            type = globalUiVM.commonDialogType,
-
-            message = globalUiVM.commonDialogMessage,
-
-            onDismiss = { globalUiVM.dismiss() }
-
-        )
-
+    if (!globalUiVM.html5ToastSinkActive) {
+        if (deviceMgmtVM.showApprovalDialog) {
+            com.nas.naswebdav.ui.dialogs.IpApprovalDialog(
+                onDismiss = { deviceMgmtVM.showApprovalDialog = false }
+            )
+        }
+        if (globalUiVM.showCommonDialog) {
+            com.nas.naswebdav.ui.dialogs.AppStatusDialog(
+                type = globalUiVM.commonDialogType,
+                message = globalUiVM.commonDialogMessage,
+                onDismiss = { globalUiVM.dismiss() }
+            )
+        }
     }
 
 
@@ -640,13 +633,69 @@ fun NasAppNavigation(domainProvider: DomainViewModelProvider, onStartScreenRecor
         startDestination = conditionalStart,
     )
 
-    // Hiển thị lớp Khóa Sinh trắc học đè lên trên mọi giao diện
+    // Hiển thị lớp Khóa Sinh trắc học (HTML5 modal khi trong SPA, Compose fallback khi ngoài SPA)
+    val biometricActivity = mContext as androidx.fragment.app.FragmentActivity
+    val htmlBiometricController = remember(biometricActivity, globalUiVM, navController) {
+        com.nas.naswebdav.ui.dialogs.NasBiometricAuthController(
+            activity = biometricActivity,
+            onAuthenticated = {
+                showBiometricLock = false
+                requireBiometricOnReturn = false
+                globalUiVM.biometricLockVisible = false
+                globalUiVM.biometricLockError = ""
+            },
+            onErrorChanged = { err ->
+                globalUiVM.biometricLockError = err
+            },
+            onFallbackToLogin = {
+                showBiometricLock = false
+                requireBiometricOnReturn = false
+                globalUiVM.biometricLockVisible = false
+                globalUiVM.biometricLockError = ""
+                navController.navigate(com.nas.naswebdav.ui.navigation.NasRoutes.LOGIN) {
+                    popUpTo(0)
+                }
+            }
+        )
+    }
 
-    if (showBiometricLock) {
+    LaunchedEffect(showBiometricLock, globalUiVM.html5ToastSinkActive) {
+        val useHtmlLock = showBiometricLock && globalUiVM.html5ToastSinkActive
+        globalUiVM.biometricLockVisible = useHtmlLock
+        if (useHtmlLock) {
+            globalUiVM.onBiometricUnlockRequest = { htmlBiometricController.authenticate() }
+            globalUiVM.onBiometricFallbackRequest = {
+                htmlBiometricController.reset()
+                showBiometricLock = false
+                requireBiometricOnReturn = false
+                globalUiVM.biometricLockVisible = false
+                globalUiVM.biometricLockError = ""
+                navController.navigate(com.nas.naswebdav.ui.navigation.NasRoutes.LOGIN) {
+                    popUpTo(0)
+                }
+            }
+            htmlBiometricController.authenticate()
+        } else {
+            if (!showBiometricLock) {
+                htmlBiometricController.reset()
+                globalUiVM.biometricLockError = ""
+            } else {
+                htmlBiometricController.cancel()
+            }
+            globalUiVM.onBiometricUnlockRequest = null
+            globalUiVM.onBiometricFallbackRequest = null
+        }
+    }
+
+    DisposableEffect(htmlBiometricController) {
+        onDispose { htmlBiometricController.cancel() }
+    }
+
+    if (showBiometricLock && !globalUiVM.html5ToastSinkActive) {
 
         BiometricLockScreen(
 
-            activity = mContext as androidx.fragment.app.FragmentActivity,
+            activity = biometricActivity,
 
             onAuthenticated = {
 

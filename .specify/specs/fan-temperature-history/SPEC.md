@@ -1,0 +1,1 @@
+Biểu đồ nhiệt độ hiển thị đường xung Bật/Tắt theo thời gian áp dụng PWM. Lưu giờ và nhiệt độ HDD khi bật, dùng trạng thái gần nhất trước cửa sổ, để trống lịch sử chưa biết. Giữ nguyên điều khiển quạt và các khung giờ/thu phóng.

@@ -1,0 +1,198 @@
+/* Lucian UX/UI Prompt #429 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#429 */
+.search-wrap.u429 {
+  position: relative;
+  z-index: 5;
+  min-height: 48px;
+  overflow: visible;
+}
+
+.search-wrap.u429.is-open {
+  z-index: 30;
+}
+
+.u429 .u429-kbd {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--ux-border);
+  border-radius: 8px;
+  background: var(--ux-surface-elevated);
+  color: var(--ux-text-3);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.search-wrap.u429:focus-within,
+.search-wrap.u429.is-open {
+  border-color: color-mix(in srgb, var(--ux-cyan) 58%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ux-cyan) 50%, transparent),
+    0 0 0 5px color-mix(in srgb, var(--ux-cyan) 12%, transparent),
+    inset 0 1px 0 var(--ux-highlight);
+}
+
+.u429 .u429-input,
+.u429 .u429-input:focus,
+.u429 .u429-input:focus-visible {
+  min-width: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.u429 .u429-input::-webkit-search-decoration,
+.u429 .u429-input::-webkit-search-results-button,
+.u429 .u429-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+}
+
+.u429 .u429-dd {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  z-index: 10020;
+  max-height: var(--u429-max-h, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--ux-border);
+  border-radius: 14px;
+  background: var(--ux-bg);
+  box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.78);
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
+  transform-origin: 50% 0;
+  visibility: hidden;
+  transition: opacity 0.16s var(--ux-ease), transform 0.2s var(--ux-ease), visibility 0s linear 0.2s;
+}
+
+.u429.is-open .u429-dd {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: opacity 0.18s var(--ux-ease), transform 0.5s cubic-bezier(0.3, 1.4, 0.5, 1), visibility 0s;
+}
+
+.u429 .u429-list {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.u429 .u429-pill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 44px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ux-text) 8%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--u429-pill-y, 0px));
+  transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.15s;
+}
+
+.u429.has-active .u429-pill { opacity: 1; }
+
+.u429 .u429-option {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ux-text-2);
+  text-align: left;
+  cursor: pointer;
+  animation: u429-row 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  animation-delay: calc(var(--u429-i, 0) * 35ms);
+}
+
+.u429 .u429-option[aria-selected="true"] { color: var(--ux-text); }
+.u429 .u429-option:focus-visible { outline: 2px solid var(--ux-cyan); outline-offset: -2px; }
+
+.u429 .u429-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--ux-surface-elevated);
+  color: var(--ux-text-2);
+}
+
+.u429 .u429-ic svg { width: 15px; height: 15px; }
+.u429 .u429-ic svg path,
+.u429 .u429-ic svg circle,
+.u429 .u429-ic svg rect { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.u429 .u429-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.u429 .u429-label mark { background: transparent; color: var(--ux-text); font-weight: 800; }
+.u429 .u429-meta { flex: none; max-width: 34%; overflow: hidden; color: var(--ux-text-3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+.u429 .u429-enter {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--ux-border);
+  border-radius: 7px;
+  color: var(--ux-text-3);
+  font-size: 11px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s, transform 0.35s cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+
+.u429 .u429-option[aria-selected="true"] .u429-enter { opacity: 1; transform: none; }
+.u429 .u429-empty { padding: 12px 10px; color: var(--ux-text-3); font-size: 13px; }
+.u429 .u429-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@keyframes u429-row { from { opacity: 0; transform: translateY(-6px); } }
+
+@media (max-width: 420px) {
+  .u429 .u429-kbd { display: none; }
+  .u429 .u429-meta { max-width: 28%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u429 .u429-input,
+  .u429 .u429-dd,
+  .u429 .u429-pill,
+  .u429 .u429-option,
+  .u429 .u429-enter {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

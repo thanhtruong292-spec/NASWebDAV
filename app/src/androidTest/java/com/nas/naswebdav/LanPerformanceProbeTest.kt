@@ -36,8 +36,7 @@ class LanPerformanceProbeTest {
                 val parsed = java.net.URL(url)
                 val start = SystemClock.elapsedRealtimeNanos()
                 val reachable = isApiOrWebDavReachable(client,
-                    "${parsed.protocol}://${parsed.host}:${AppConfig.API_PORT}/api/ping", url,
-                    WebDavManager.AuthState(user=user,pass=pass).authHeader)
+                    "${parsed.protocol}://${parsed.host}:${AppConfig.API_PORT}/api/ping", url)
                 emit("route_candidate", index, JSONObject().put("host",parsed.host)
                     .put("port",parsed.port).put("scheme",parsed.protocol).put("path",parsed.path).put("reachable",reachable)
                     .put("milliseconds",(SystemClock.elapsedRealtimeNanos()-start)/1_000_000.0))

@@ -1,0 +1,161 @@
+/* Lucian UX/UI Prompt #046 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#046 */
+.ux-modal-backdrop.u046-backdrop {
+  z-index: 260;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 12px 16px;
+  overflow: hidden;
+}
+
+.ux-modal-backdrop.u046-backdrop.hidden {
+  display: none !important;
+}
+
+.u046-modal {
+  width: 100%;
+  max-width: 460px;
+  max-height: 86%;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 18px;
+}
+
+.u046-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(8, 13, 26, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1);
+}
+
+.u046-input,
+.u046-input:focus,
+.u046-input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none !important;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ux-text);
+  font-size: 14px;
+  font-weight: 600;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.u046-input::placeholder {
+  color: var(--ux-text-3);
+}
+
+.u046-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.u046-group {
+  padding: 6px 8px 3px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: var(--ux-text-3);
+  text-transform: uppercase;
+}
+
+.u046-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ux-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s var(--ux-ease);
+}
+
+.u046-item:hover,
+.u046-item.is-active {
+  background: rgba(34, 211, 238, 0.14);
+  border-color: rgba(34, 211, 238, 0.36);
+}
+
+.u046-item:active {
+  transform: scale(0.98);
+}
+
+.u046-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: rgba(30, 41, 59, 0.85);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.u046-txt {
+  flex: 1;
+  min-width: 0;
+}
+
+.u046-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ux-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.u046-sub {
+  font-size: 10.5px;
+  color: var(--ux-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.u046-enter {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--ux-text-3);
+  flex-shrink: 0;
+}
+
+.u046-item.is-active .u046-enter {
+  background: rgba(34, 211, 238, 0.22);
+  color: var(--ux-cyan);
+}
+
+.u046-empty {
+  padding: 22px 12px;
+  text-align: center;
+  color: var(--ux-text-3);
+  font-size: 12px;
+}
+
+.u429 .u429-kbd {
+  cursor: pointer;
+}

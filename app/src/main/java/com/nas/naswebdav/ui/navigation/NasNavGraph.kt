@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -91,7 +92,15 @@ fun NasNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute in BOTTOM_NAV_ROUTES
+    val openSystemLogs = remember { mutableStateMapOf<NavBackStackEntry, Unit>() }
+    fun setSystemLogOpen(entry: NavBackStackEntry, open: Boolean) {
+        if (open) openSystemLogs[entry] = Unit else openSystemLogs.remove(entry)
+    }
+    val systemLogOpen = navBackStackEntry?.let(openSystemLogs::containsKey) == true
+    var activeSpaTab by remember { mutableStateOf("dashboard") }
+    LaunchedEffect(activeSpaTab) {
+        domainProvider.globalUi.activeHtmlTab = activeSpaTab
+    }
     val accountContext = androidx.compose.ui.platform.LocalContext.current
     val onAccountAction: (String) -> Unit = { action ->
         when (action) {
@@ -109,6 +118,7 @@ fun NasNavHost(
                     )
                 }
                 performLogout(domainProvider)
+                activeSpaTab = "dashboard"
                 navController.navigate(NasRoutes.LOGIN) { popUpTo(0) }
             }
         }
@@ -117,282 +127,114 @@ fun NasNavHost(
 
     Scaffold(
         containerColor = DarkSurface,
-        bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it }),
-            ) {
-                NasNavigationBar(
-                    currentRoute = currentRoute,
-                    onTabSelected = { tab ->
-                        // Dismiss dialog host khi chuyển tab (tránh dialog/sheet màn cũ đè màn mới).
-                        runCatching {
-                            domainProvider.globalUi.dismiss()
-                            domainProvider.deviceManagement.dismissIpApproval()
-                        }
-                        if (tab.route == NasRoutes.FILES && domainProvider.fileBrowser.currentUrl.isBlank()) {
-                            domainProvider.fileBrowser.resetToDefaultMode()
-                        }
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
     ) { innerPadding ->
         val mContext = androidx.compose.ui.platform.LocalContext.current
-        val toolboxHost = com.nas.naswebdav.ui.html5.rememberNasToolboxHost(
-            context = mContext,
-            onOpenFiles = {
-                domainProvider.fileBrowser.resetToDefaultMode()
-                navController.navigate(NasRoutes.FILES)
-            },
-            onOpenLatestPhotos = {
-                domainProvider.fileBrowser.showLatestPhotos()
-                navController.navigate(NasRoutes.FILES)
-            },
-            onOpenRecentVideos = {
-                domainProvider.fileBrowser.showRecentVideos()
-                navController.navigate(NasRoutes.FILES)
-            },
-            onOpenTrash = {
-                val trashUrl = buildWebDavTrashTargetUrl(
-                    WebDavManager.currentBaseUrl,
-                    domainProvider.fileBrowser.currentUrl.ifBlank { WebDavManager.currentBaseUrl },
-                    "",
-                    false
-                )
-                domainProvider.fileBrowser.openSpecificUrl(trashUrl, "Thùng rác")
-                navController.navigate(NasRoutes.FILES)
+        val htmlActionHandler: (String, String?) -> Unit = { act, arg ->
+            when (act) {
+                "screenRecord" -> onStartScreenRecord()
+                "openVideo" -> if (!arg.isNullOrBlank()) {
+                    val auth = WebDavManager.currentAuthState()
+                    openExternalVideoPlayer(
+                        context = mContext,
+                        url = arg,
+                        user = auth.user,
+                        pass = auth.pass,
+                        onError = {
+                            onSetMediaUrl(arg)
+                            navController.navigate(NasRoutes.VIDEO)
+                        }
+                    )
+                }
+                "files" -> {
+                    domainProvider.fileBrowser.resetToDefaultMode()
+                    activeSpaTab = "files"
+                }
+                "photos" -> {
+                    domainProvider.fileBrowser.showLatestPhotos()
+                    activeSpaTab = "files"
+                }
+                "videos" -> {
+                    domainProvider.fileBrowser.showRecentVideos()
+                    activeSpaTab = "files"
+                }
+                "trash" -> {
+                    val trashUrl = buildWebDavTrashTargetUrl(
+                        WebDavManager.currentBaseUrl,
+                        domainProvider.fileBrowser.currentUrl.ifBlank { WebDavManager.currentBaseUrl },
+                        "",
+                        false
+                    )
+                    domainProvider.fileBrowser.openSpecificUrl(trashUrl, "Thùng rác")
+                    activeSpaTab = "files"
+                }
+                "search" -> if (!arg.isNullOrBlank()) {
+                    domainProvider.fileBrowser.searchGlobal(arg)
+                    activeSpaTab = "files"
+                }
+                "backToMenu" -> {
+                    domainProvider.fileBrowser.resetToDefaultMode()
+                    activeSpaTab = "dashboard"
+                }
             }
-        )
+        }
 
         NavHost(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             enterTransition = {
-                fadeIn(animationSpec = tween(300)) + slideInHorizontally(
-                    initialOffsetX = { 60 },
-                    animationSpec = tween(300)
-                )
+                fadeIn(animationSpec = tween(220))
             },
             exitTransition = {
-                fadeOut(animationSpec = tween(200))
+                fadeOut(animationSpec = tween(180))
             },
             popEnterTransition = {
-                fadeIn(animationSpec = tween(300)) + slideInHorizontally(
-                    initialOffsetX = { -60 },
-                    animationSpec = tween(300)
-                )
+                fadeIn(animationSpec = tween(220))
             },
             popExitTransition = {
-                fadeOut(animationSpec = tween(200))
+                fadeOut(animationSpec = tween(180))
             },
         ) {
-            // ── LOGIN ──────────────────────────────────────────────────
+            // ── LOGIN (100% HTML5 Clean Slate Glass) ───────────────────
             composable(NasRoutes.LOGIN) {
                 com.nas.naswebdav.ui.html5.NasHtmlLoginScreen {
+                    activeSpaTab = "dashboard"
                     navController.navigate(NasRoutes.DASHBOARD) {
                         popUpTo(NasRoutes.LOGIN) { inclusive = true }
                     }
                 }
             }
 
-            // ── DASHBOARD (Trang chủ) ──────────────────────────────────
-            composable(NasRoutes.DASHBOARD) {
-                // CC-005 P1: double-tap back để thoát (lần 1 toast, lần 2 finish).
-                val dashContext = androidx.compose.ui.platform.LocalContext.current
-                var dashLastBack by remember { mutableLongStateOf(0L) }
-                androidx.activity.compose.BackHandler {
-                    val now = System.currentTimeMillis()
-                    if (now - dashLastBack < 2000L) {
-                        (dashContext as? android.app.Activity)?.finish()
-                    } else {
-                        dashLastBack = now
-                        android.widget.Toast.makeText(
-                            dashContext, "Nhấn Back lần nữa để thoát", android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                val htmlActionHandler: (String, String?) -> Unit = { act, arg ->
-                    when (act) {
-                        "files" -> {
-                            domainProvider.fileBrowser.resetToDefaultMode()
-                            navController.navigate(NasRoutes.FILES)
-                        }
-                        "search" -> if (!arg.isNullOrBlank()) {
-                            domainProvider.fileBrowser.searchGlobal(arg)
-                            navController.navigate(NasRoutes.FILES)
-                        }
-                        "photos" -> {
-                            domainProvider.fileBrowser.showLatestPhotos()
-                            navController.navigate(NasRoutes.FILES)
-                        }
-                        "videos" -> {
-                            domainProvider.fileBrowser.showRecentVideos()
-                            navController.navigate(NasRoutes.FILES)
-                        }
-                        "trash" -> {
-                            val trashUrl = buildWebDavTrashTargetUrl(
-                                WebDavManager.currentBaseUrl,
-                                domainProvider.fileBrowser.currentUrl.ifBlank { WebDavManager.currentBaseUrl },
-                                "",
-                                false
-                            )
-                            domainProvider.fileBrowser.openSpecificUrl(trashUrl, "Thùng rác")
-                            navController.navigate(NasRoutes.FILES)
-                        }
-                        "performance" -> navController.navigate(NasRoutes.PERFORMANCE)
-                        "organizer" -> navController.navigate(NasRoutes.SMART_ORGANIZER)
-                        "guest" -> navController.navigate(NasRoutes.GUEST_PASS)
-                        "social" -> navController.navigate(NasRoutes.SOCIAL_EXTRACTOR)
-                        "screenRecord" -> onStartScreenRecord()
-                        "toolbox", "livestream", "stream", "backup", "sync",
-                        "duplicate", "usbImport", "smb", "nasBackup",
-                        "sleepSchedule", "bandwidth", "download", "lanWhitelist",
-                        "logs", "failedUploads", "docker" -> toolboxHost.dispatch(act)
-                        "diskProfile", "smartDetails", "procCpu", "procMem" -> navController.navigate(NasRoutes.PERFORMANCE)
-                    }
-                }
+            // ── UNIFIED 5-TAB HTML5 SPA (1 WebView duy nhất) ───────────
+            composable(NasRoutes.DASHBOARD) { entry ->
                 com.nas.naswebdav.ui.html5.NasHtmlDashboardScreen(
-                    viewName = "dashboard",
+                    viewName = activeSpaTab,
                     onAccountAction = onAccountAction,
+                    onSystemLogVisibilityChanged = { open -> setSystemLogOpen(entry, open) },
                     onAction = htmlActionHandler,
                 )
             }
 
-            // ── APPS (Ứng dụng) ────────────────────────────────────────
-            composable(NasRoutes.APPS) {
-                com.nas.naswebdav.ui.html5.NasHtmlDashboardScreen(
-                    viewName = "apps",
-                    onAccountAction = onAccountAction,
-                    onAction = { act, _ ->
-                        if (!toolboxHost.dispatch(act)) {
-                            when (act) {
-                                "organizer" -> navController.navigate(NasRoutes.SMART_ORGANIZER)
-                                "guest" -> navController.navigate(NasRoutes.GUEST_PASS)
-                                "social" -> navController.navigate(NasRoutes.SOCIAL_EXTRACTOR)
-                                "screenRecord" -> onStartScreenRecord()
-                                "files" -> {
-                                    domainProvider.fileBrowser.resetToDefaultMode()
-                                    navController.navigate(NasRoutes.FILES)
-                                }
-                                "performance" -> navController.navigate(NasRoutes.PERFORMANCE)
-                            }
+            // ── Route aliases chuyển thẳng vào cùng 1 SPA WebView ──────
+            for (tabRoute in listOf(NasRoutes.APPS, NasRoutes.FILES, NasRoutes.SYSTEM, NasRoutes.MORE)) {
+                composable(tabRoute) {
+                    LaunchedEffect(tabRoute) {
+                        if (tabRoute == NasRoutes.FILES && domainProvider.fileBrowser.currentUrl.isBlank()) {
+                            domainProvider.fileBrowser.resetToDefaultMode()
                         }
-                    }
-                )
-            }
-
-            // ── FILES (File browser - HTML5 WebView) ───────────────────
-            composable(NasRoutes.FILES) {
-                androidx.activity.compose.BackHandler {
-                    if (!domainProvider.fileBrowser.goBack()) {
-                        domainProvider.fileBrowser.resetToDefaultMode()
+                        activeSpaTab = tabRoute
                         navController.navigate(NasRoutes.DASHBOARD) {
-                            popUpTo(NasRoutes.DASHBOARD) { inclusive = true }
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
                     }
                 }
-                com.nas.naswebdav.ui.html5.NasHtmlDashboardScreen(
-                    viewName = "files",
-                    onAccountAction = onAccountAction,
-                    onAction = { act, arg ->
-                        when (act) {
-                            "openVideo" -> if (!arg.isNullOrBlank()) {
-                                val auth = WebDavManager.currentAuthState()
-                                openExternalVideoPlayer(
-                                    context = mContext,
-                                    url = arg,
-                                    user = auth.user,
-                                    pass = auth.pass,
-                                    onError = {
-                                        onSetMediaUrl(arg)
-                                        navController.navigate(NasRoutes.VIDEO)
-                                    }
-                                )
-                            }
-                            "openImage" -> if (!arg.isNullOrBlank()) {
-                                onSetMediaUrl(arg)
-                                navController.navigate(NasRoutes.IMAGE)
-                            }
-                            "search" -> if (!arg.isNullOrBlank()) {
-                                domainProvider.fileBrowser.searchGlobal(arg)
-                            }
-                            "backToMenu" -> {
-                                domainProvider.fileBrowser.resetToDefaultMode()
-                                navController.navigate(NasRoutes.DASHBOARD) {
-                                    popUpTo(NasRoutes.DASHBOARD) { inclusive = true }
-                                }
-                            }
-                        }
-                    }
-                )
             }
 
-            // ── SYSTEM (Hệ thống) ──────────────────────────────────────
-            composable(NasRoutes.SYSTEM) {
-                com.nas.naswebdav.ui.html5.NasHtmlDashboardScreen(
-                    viewName = "system",
-                    onAccountAction = onAccountAction,
-                    onAction = { act, _ ->
-                        if (!toolboxHost.dispatch(act)) {
-                            when (act) {
-                                "performance", "diskProfile", "smartDetails" -> navController.navigate(NasRoutes.PERFORMANCE)
-                            }
-                        }
-                    }
-                )
-            }
-
-            // ── MORE (Thêm) ────────────────────────────────────────────
-            composable(NasRoutes.MORE) {
-                var showAboutDialog by remember { mutableStateOf(false) }
-                com.nas.naswebdav.ui.html5.NasHtmlDashboardScreen(
-                    viewName = "more",
-                    onAccountAction = onAccountAction,
-                    onAction = { act, _ ->
-                        when (act) {
-                            "performance" -> navController.navigate(NasRoutes.PERFORMANCE)
-                            "about" -> showAboutDialog = true
-                        }
-                    }
-                )
-                if (showAboutDialog) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { showAboutDialog = false },
-                        title = { androidx.compose.material3.Text("NAS WebDAV") },
-                        text = {
-                            androidx.compose.material3.Text(
-                                "Ứng dụng quản lý NAS qua WebDAV.\n" +
-                                "Phiên bản: " + runCatching {
-                                    accountContext.packageManager
-                                        .getPackageInfo(accountContext.packageName, 0).versionName
-                                }.getOrDefault("?")
-                            )
-                        },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(
-                                onClick = { showAboutDialog = false }) {
-                                androidx.compose.material3.Text("Đóng")
-                            }
-                        }
-                    )
-                }
-            }
-
-            // ── FULL-SCREEN DESTINATIONS (no bottom nav) ────────────────
-            composable(NasRoutes.PERFORMANCE) {
-                PerformanceScreen(onBack = { navController.popBackStack() })
-            }
-
+            // ── FULL-SCREEN VIDEO PLAYER (ExoPlayer Native dự phòng) ───
             composable(NasRoutes.VIDEO) {
                 val auth = remember { WebDavManager.currentAuthState() }
                 ExoPlayerScreen(
@@ -401,6 +243,10 @@ fun NasNavHost(
                     pass = auth.pass,
                     onBack = { navController.popBackStack() },
                 )
+            }
+
+            composable(NasRoutes.PERFORMANCE) {
+                PerformanceScreen(onBack = { navController.popBackStack() })
             }
 
             composable(NasRoutes.IMAGE) {
@@ -424,10 +270,10 @@ fun NasNavHost(
                 SmartOrganizerScreen(onBack = { navController.popBackStack() })
             }
 
-            // ── CC-005 P1: alias route cũ (migrate dần) ────────────────────
-            // main_menu -> DASHBOARD, browser -> FILES (launchSingleTop + save/restore + popUpTo start).
+            // ── CC-005 P1: alias route cũ ──────────────────────────────
             composable("main_menu") {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
+                    activeSpaTab = "dashboard"
                     navController.navigate(NasRoutes.DASHBOARD) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
@@ -439,7 +285,9 @@ fun NasNavHost(
             }
             composable("browser") {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
-                    navController.navigate(NasRoutes.FILES) {
+                    domainProvider.fileBrowser.resetToDefaultMode()
+                    activeSpaTab = "files"
+                    navController.navigate(NasRoutes.DASHBOARD) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
                         }

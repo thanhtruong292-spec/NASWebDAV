@@ -165,7 +165,6 @@ class DuplicateScanWorker(appContext: Context, workerParams: WorkerParameters) :
                 }
             }
 
-            setThumbnailActivity("sync", true)
             val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val notificationBuilder = NotificationCompat.Builder(applicationContext, channelId)
                 .setSmallIcon(android.R.drawable.ic_search_category_default)
@@ -245,9 +244,6 @@ class DuplicateScanWorker(appContext: Context, workerParams: WorkerParameters) :
                     }
                     delay(1500)
                     pollTicks++
-                    if (pollTicks % 120 == 0) {
-                        setThumbnailActivity("sync", true)
-                    }
 
                     val pollReq = okhttp3.Request.Builder()
                         .url("$apiBaseUrl/api/disk/scan_duplicates/status")
@@ -412,8 +408,6 @@ class DuplicateScanWorker(appContext: Context, workerParams: WorkerParameters) :
                 DuplicateProgressState.percent.value = 0f
                 SystemLogger.log("ERROR", "DuplicateScan", "Quét trùng lặp Rust thất bại (không fallback): $msg")
                 return@withContext Result.failure(workDataOf("error" to msg))
-            } finally {
-                setThumbnailActivity("sync", false)
             }
         }
     }
@@ -466,28 +460,6 @@ abstract class NasWorker(appContext: Context, params: WorkerParameters) :
         return manager
     }
 
-    protected suspend fun setThumbnailActivity(source: String, active: Boolean) = withContext(Dispatchers.IO) {
-        val url = SmartNetworkManager.getActiveBaseUrl(applicationContext)
-            .ifEmpty { SecurePrefsHelper.getUrl(applicationContext) }
-        val user = SecurePrefsHelper.getUser(applicationContext)
-        val pass = SecurePrefsHelper.getPass(applicationContext)
-        if (url.isEmpty() || user.isEmpty() || pass.isEmpty()) return@withContext
-        try {
-            val body = JSONObject()
-                .put("source", source)
-                .put("active", active)
-                .toString()
-                .toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-            val request = okhttp3.Request.Builder()
-                .url("${url.toApiBaseUrl()}/api/thumb/activity")
-                .post(body)
-                .header("Authorization", WebDavManager.AuthState(user = user, pass = pass).authHeader)
-                .build()
-            NasApplication.instance.sharedHttpClient.newCall(request).execute().use { }
-        } catch (e: Exception) {
-            android.util.Log.w("DuplicateScan", "thumb activity heartbeat failed: ${e.message}")
-        }
-    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

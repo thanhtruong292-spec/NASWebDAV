@@ -258,7 +258,7 @@ fun ToolboxDialog(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.SM)) {
                 MainMenuSettingsMenuCard(
                     title = "Nhật ký hệ thống",
-                    subtitle = "Lịch sử tiến trình",
+                    subtitle = "Mở chuông thông báo",
                     icon = Icons.Default.Assignment,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f),
@@ -277,6 +277,8 @@ fun ToolboxDialog(
                     onClick = { onDismiss(); showDuplicateScanDialog() }
                 )
             }
+            Spacer(Modifier.height(AppSpacing.SM))
+            com.nas.naswebdav.ui.dialogs.CrashReportingSection()
             Spacer(Modifier.height(AppSpacing.SM))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.SM)) {
                 MainMenuSettingsMenuCard(

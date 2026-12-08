@@ -37,8 +37,8 @@
   --u403-success-ink: light-dark(#fff,#0b0c12);
   --u403-danger: light-dark(#bb2641,#ff7d8c);
 }
-.u403 .u403-form { display: grid; gap: 10px; width: 100%; margin: 0; }
-.u403 .u403-f { position:relative;height:52px;border-radius:12px;background:var(--u403-surface);box-shadow:inset 0 0 0 1px var(--u403-line);transition:box-shadow .2s; }
+.u403 .u403-form { display: grid; gap: 8px; width: 100%; margin: 0; }
+.u403 .u403-f { position:relative;height:46px;border-radius:10px;background:var(--u403-surface);box-shadow:inset 0 0 0 1px var(--u403-line);transition:box-shadow .2s; }
 .u403 .u403-f:hover { box-shadow:inset 0 0 0 1px var(--u403-ink-3); }
 .u403 .u403-f:focus-within { box-shadow:inset 0 0 0 1.5px var(--u403-accent),0 0 0 4px var(--u403-accent-soft); }
 .u403 .u403-f.is-err { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--u403-danger) 55%,transparent); }
@@ -46,15 +46,15 @@
 .u403 .u403-f.is-err::after { transform:scaleX(1); }
 .u403 .u403-f.is-shake { animation:u403-shake .45s cubic-bezier(.36,.07,.19,.97); }
 @keyframes u403-shake { 15%{transform:translateX(-7px)}35%{transform:translateX(6px)}55%{transform:translateX(-4px)}75%{transform:translateX(2px)} }
-.u403 .u403-f label { position:absolute;left:15px;top:17px;font-size:14px;color:var(--u403-ink-3);transform-origin:left top;transition:transform .4s var(--u403-spring),color .2s;pointer-events:none; }
+.u403 .u403-f label { position:absolute;left:15px;top:13px;font-size:14px;color:var(--u403-ink-3);transform-origin:left top;transition:transform .4s var(--u403-spring),color .2s;pointer-events:none; }
 .u403 .u403-f:focus-within label, .u403 .u403-in:not(:placeholder-shown) + label { transform:translateY(-10px) scale(.76);color:var(--u403-ink-2); }
 .u403 .u403-f:focus-within label { color:var(--u403-accent); }
 .u403 .u403-f.is-err label { color:var(--u403-danger); }
-.u403 .u403-in { position:absolute;inset:0;width:100%;padding:21px 15px 6px;border:0;border-radius:12px;background:none;outline:none;font:inherit;font-size:14px;color:var(--u403-ink); }
+.u403 .u403-in { position:absolute;inset:0;width:100%;padding:17px 15px 4px;border:0;border-radius:10px;background:none;outline:none;font:inherit;font-size:14px;color:var(--u403-ink); }
 .u403 .u403-in:focus-visible { outline:none; }
 .u403 .u403-in[type="password"] { letter-spacing:.14em; }
 .u403 .u403-pw .u403-in, .u403 .u403-host .u403-in { padding-right:48px; }
-.u403 .u403-eye { position:absolute;right:8px;top:9px;width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:9px;background:none;color:var(--u403-ink-3);transition:color .2s,background .2s;cursor:pointer; }
+.u403 .u403-eye { position:absolute;right:8px;top:6px;width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:var(--u403-ink-3);transition:color .2s,background .2s;cursor:pointer; }
 .u403 .u403-eye:hover { color:var(--u403-ink);background:var(--u403-surface-2); }
 .u403 .u403-eye:focus-visible { outline:2px solid var(--u403-accent);outline-offset:-2px; }
 .u403 .u403-eye svg { width:20px;height:20px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round; }

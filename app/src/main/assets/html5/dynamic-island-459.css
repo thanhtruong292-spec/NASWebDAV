@@ -1,0 +1,135 @@
+/* Lucian UX/UI Prompt #459 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#459 */
+#bgTasksCard.u459-island {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(155deg, #060913 0%, #0d1526 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow:
+    0 14px 32px -10px rgba(0, 0, 0, 0.78),
+    0 0 22px rgba(34, 211, 238, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    border-radius 0.38s cubic-bezier(0.32, 1.28, 0.48, 1),
+    padding 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 0.38s cubic-bezier(0.32, 1.28, 0.48, 1),
+    box-shadow 0.28s ease;
+}
+
+#bgTasksCard.u459-island.is-collapsed {
+  max-width: min(368px, 100%);
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border-color: rgba(34, 211, 238, 0.44);
+  box-shadow:
+    0 12px 26px -8px rgba(0, 0, 0, 0.82),
+    0 0 20px rgba(34, 211, 238, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+#bgTasksCard.u459-island.is-expanded {
+  max-width: 100%;
+  border-radius: 20px;
+}
+
+#bgTasksCard.u459-island.is-collapsed #bgTasksHeader {
+  margin-bottom: 0;
+}
+
+#bgTasksCard.u459-island.is-collapsed .card-title {
+  display: none;
+}
+
+.u459-pill-left {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+#bgTasksCard.u459-island.is-collapsed .u459-pill-left {
+  display: flex;
+}
+
+.u459-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.u459-eq i {
+  display: block;
+  width: 2.5px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ux-cyan);
+  animation: u459-wave 0.95s ease-in-out infinite;
+}
+
+.u459-eq i:nth-child(2) {
+  height: 14px;
+  background: var(--ux-green);
+  animation-delay: 0.18s;
+}
+
+.u459-eq i:nth-child(3) {
+  height: 8px;
+  background: var(--ux-purple);
+  animation-delay: 0.34s;
+}
+
+@keyframes u459-wave {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
+.u459-ticker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ux-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.u459-ring {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+.u459-ring circle {
+  fill: none;
+  stroke-width: 2.6;
+}
+
+.u459-ring .u459-ring-bg {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+.u459-ring .u459-ring-fg {
+  stroke: var(--ux-green);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s var(--ux-ease);
+}
+
+#bgTasksCard.u459-island.is-expanded .u459-ring {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bgTasksCard.u459-island,
+  .u459-eq i,
+  .u459-ring .u459-ring-fg {
+    transition: none !important;
+    animation: none !important;
+  }
+}

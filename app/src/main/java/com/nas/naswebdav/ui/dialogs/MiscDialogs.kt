@@ -210,64 +210,196 @@ fun AppStatusDialog(type: DialogType, message: String, onConfirm: (() -> Unit)? 
 // SharedComponents — BiometricLockScreen + NotificationDialog
 // ════════════════════════════════════════════════════════════════════════════
 
-@Composable
-fun BiometricLockScreen(activity: androidx.fragment.app.FragmentActivity, onAuthenticated: () -> Unit, onFallbackToLogin: () -> Unit) {
-    val executor = remember { androidx.core.content.ContextCompat.getMainExecutor(activity) }
-    val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
-    val currentOnFallbackToLogin by rememberUpdatedState(onFallbackToLogin)
-    var authError by remember { mutableStateOf("") }
-    var failCount by remember { mutableStateOf(0) }
-    var authInFlight by remember { mutableStateOf(false) }
-    var activePrompt by remember { mutableStateOf<androidx.biometric.BiometricPrompt?>(null) }
-    val clearActivePrompt = {
-        authInFlight = false
+internal class NasBiometricAuthController(
+    private val activity: androidx.fragment.app.FragmentActivity,
+    private val onAuthenticated: () -> Unit,
+    private val onErrorChanged: (String) -> Unit,
+    private val onFallbackToLogin: () -> Unit,
+) {
+    private val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
+    private var failCount = 0
+    private var authInFlight = false
+    private var activePrompt: androidx.biometric.BiometricPrompt? = null
+
+    fun cancel() {
+        activePrompt?.cancelAuthentication()
         activePrompt = null
+        authInFlight = false
     }
-    val authenticate = authenticate@{
-        if (authInFlight) return@authenticate
+
+    fun reset() {
+        cancel()
+        failCount = 0
+        onErrorChanged("")
+    }
+
+    fun authenticate() {
+        if (authInFlight) return
         authInFlight = true
         try {
             val promptInfo = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-                .setTitle(activity.getString(R.string.biometric_prompt_title)).setSubtitle(activity.getString(R.string.biometric_prompt_subtitle))
+                .setTitle(activity.getString(R.string.biometric_prompt_title))
+                .setSubtitle(activity.getString(R.string.biometric_prompt_subtitle))
                 .setConfirmationRequired(false)
-                .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
-            val biometricPrompt = androidx.biometric.BiometricPrompt(activity, executor,
+                .setAllowedAuthenticators(
+                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                ).build()
+            val prompt = androidx.biometric.BiometricPrompt(
+                activity,
+                executor,
                 object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) { super.onAuthenticationSucceeded(result); clearActivePrompt(); failCount = 0; currentOnAuthenticated() }
+                    override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        reset()
+                        onAuthenticated()
+                    }
+
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                         super.onAuthenticationError(errorCode, errString)
-                        clearActivePrompt()
-                        if (errorCode == androidx.biometric.BiometricPrompt.ERROR_USER_CANCELED || errorCode == androidx.biometric.BiometricPrompt.ERROR_NEGATIVE_BUTTON) currentOnFallbackToLogin()
-                        else { failCount++; authError = activity.getString(R.string.biometric_error_with_count, errString.toString(), failCount); if (failCount >= 3) currentOnFallbackToLogin() }
+                        activePrompt = null
+                        authInFlight = false
+                        if (errorCode == androidx.biometric.BiometricPrompt.ERROR_USER_CANCELED ||
+                            errorCode == androidx.biometric.BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                        ) {
+                            onFallbackToLogin()
+                        } else {
+                            failCount++
+                            onErrorChanged(
+                                activity.getString(
+                                    R.string.biometric_error_with_count,
+                                    errString.toString(),
+                                    failCount
+                                )
+                            )
+                            if (failCount >= 3) onFallbackToLogin()
+                        }
                     }
-                    override fun onAuthenticationFailed() { super.onAuthenticationFailed(); failCount++; authError = activity.getString(R.string.biometric_finger_mismatch, failCount); if (failCount >= 3) { clearActivePrompt(); currentOnFallbackToLogin() } }
-                })
-            activePrompt = biometricPrompt
-            biometricPrompt.authenticate(promptInfo)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            clearActivePrompt()
-            authError = activity.getString(
-                R.string.biometric_error_with_count,
-                e.message ?: activity.getString(R.string.biometric_open_fingerprint_failed),
-                failCount
+
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                        failCount++
+                        onErrorChanged(activity.getString(R.string.biometric_finger_mismatch, failCount))
+                        if (failCount >= 3) {
+                            reset()
+                            onFallbackToLogin()
+                        }
+                    }
+                }
+            )
+            activePrompt = prompt
+            prompt.authenticate(promptInfo)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            activePrompt = null
+            authInFlight = false
+            onErrorChanged(
+                activity.getString(
+                    R.string.biometric_error_with_count,
+                    e.message ?: activity.getString(R.string.biometric_open_fingerprint_failed),
+                    failCount
+                )
             )
         }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            activePrompt?.cancelAuthentication()
-            activePrompt = null
-            authInFlight = false
-        }
+}
+
+@Composable
+fun BiometricLockScreen(activity: androidx.fragment.app.FragmentActivity, onAuthenticated: () -> Unit, onFallbackToLogin: () -> Unit) {
+    val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
+    val currentOnFallbackToLogin by rememberUpdatedState(onFallbackToLogin)
+    var authError by remember { mutableStateOf("") }
+    val controller = remember(activity) {
+        NasBiometricAuthController(
+            activity = activity,
+            onAuthenticated = { currentOnAuthenticated() },
+            onErrorChanged = { authError = it },
+            onFallbackToLogin = { currentOnFallbackToLogin() },
+        )
+    }
+    val authenticate = { controller.authenticate() }
+    DisposableEffect(controller) {
+        onDispose { controller.cancel() }
     }
     var hasStartedAuth by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!hasStartedAuth) { hasStartedAuth = true; authenticate() } }
-    Box(modifier = Modifier.fillMaxSize().background(DarkSurface).pointerInput(Unit) { detectTapGestures { authenticate() } }, contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = authenticate, modifier = Modifier.size(140.dp)) {
-                Icon(Icons.Default.Fingerprint, contentDescription = stringResource(R.string.biometric_finger_cd), modifier = Modifier.size(120.dp), tint = AccentCyan)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF080D1A))
+            .pointerInput(Unit) { detectTapGestures { authenticate() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF10192B)),
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.25f)),
+            modifier = Modifier
+                .padding(horizontal = 28.dp)
+                .widthIn(max = 360.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFF22D3EE).copy(alpha = 0.22f), Color(0xFF0E7490).copy(alpha = 0.06f))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF22D3EE).copy(alpha = 0.35f), CircleShape)
+                        .clickable(onClick = authenticate),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Fingerprint,
+                        contentDescription = stringResource(R.string.biometric_finger_cd),
+                        modifier = Modifier.size(48.dp),
+                        tint = AccentCyan
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "KHÓA BẢO MẬT NAS",
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Chạm biểu tượng vân tay để xác thực phiên làm việc",
+                    color = TextTertiary,
+                    fontSize = 12.5.sp,
+                    textAlign = TextAlign.Center
+                )
+                if (authError.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(authError, color = AccentRed, fontSize = 12.5.sp, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onFallbackToLogin,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, TextTertiary.copy(alpha = 0.3f))
+                    ) {
+                        Text("Đăng nhập lại", color = TextSecondary, fontSize = 12.5.sp)
+                    }
+                    Button(
+                        onClick = authenticate,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0891B2))
+                    ) {
+                        Text("Mở khóa", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-            if (authError.isNotEmpty()) { Spacer(Modifier.height(16.dp)); Text(authError, color = AccentRed, fontSize = 14.sp) }
         }
     }
 }
@@ -354,7 +486,7 @@ fun IpApprovalDialog(onDismiss: () -> Unit) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.CheckCircle, null, tint = AccentGreen, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Cho phép: Thêm vào whitelist, cho truy cập NAS", fontSize = 12.sp, color = TextSecondary) }
                         Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = AccentRed, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Chặn: Ban IP vĩnh viễn bằng iptables", fontSize = 12.sp, color = TextSecondary) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = AccentRed, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Chặn thiết bị theo MAC bằng iptables", fontSize = 12.sp, color = TextSecondary) }
                     }
                 }
             }
@@ -368,14 +500,14 @@ fun IpApprovalDialog(onDismiss: () -> Unit) {
         dismissButton = {
             Button(onClick = { deviceVM.denyDeviceIp(ip) }, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent), contentPadding = PaddingValues(),
                 modifier = Modifier.background(Brush.linearGradient(listOf(AccentRed, AccentRed)), RoundedCornerShape(24.dp))) {
-                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chặn IP", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chặn thiết bị", color = TextPrimary, fontWeight = FontWeight.Bold) }
             }
         }
     )
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// LanWhitelistDialog — Quản lý danh sách IP/Subnet được truy cập nội bộ
+// LanWhitelistDialog — Quản lý danh sách IP/MAC/Subnet được truy cập nội bộ
 // ════════════════════════════════════════════════════════════════════════════
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -404,7 +536,7 @@ fun LanWhitelistDialog(
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text("LAN Whitelist", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("IP truy cập không cần Tailscale", color = TextTertiary, fontSize = 12.sp)
+                    Text("IP + MAC hoặc subnet được phép truy cập LAN", color = TextTertiary, fontSize = 12.sp)
                 }
             }
 
@@ -412,7 +544,7 @@ fun LanWhitelistDialog(
                 com.nas.naswebdav.ui.components.CompactTextField(
                     value = newEntry,
                     onValueChange = { newEntry = it },
-                    placeholder = "192.168.1.0/24",
+                    placeholder = "IP MAC hoặc subnet (IP MAC)",
                     accentColor = AccentGreen,
                     shape = RoundedCornerShape(12.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
@@ -422,7 +554,12 @@ fun LanWhitelistDialog(
                 IconButton(
                     onClick = {
                         if (newEntry.isNotBlank()) {
-                            deviceVM.addLanWhitelistEntry(newEntry.trim())
+                            val parts = newEntry.trim().split(Regex("\\s+"))
+                            if (parts.size == 2 && !parts[0].contains("/")) {
+                                deviceVM.addLanWhitelistDevice(parts[0], parts[1])
+                            } else {
+                                deviceVM.addLanWhitelistEntry(newEntry.trim())
+                            }
                             newEntry = ""
                         }
                     },
@@ -485,7 +622,7 @@ fun LanWhitelistDialog(
                                     Row(Modifier.fillMaxWidth().background(DarkSurface, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Computer, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(ip, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                        Text(ip + (deviceVM.lanWhitelistDevices[ip]?.let { " · $it" } ?: ""), color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     }
                                 }
                                 Spacer(Modifier.height(3.dp))

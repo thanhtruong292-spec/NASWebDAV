@@ -1,5 +1,6 @@
 package com.nas.naswebdav
 
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.core.content.edit
@@ -194,31 +195,10 @@ internal fun persistDetectedWakeOnLanMac(network: List<OmvNetworkInfo>): String?
 
 // ─── Thumbnail Download ──────────────────────────────────────────────────
 
-private fun executeThumbDownload(apiThumbUrl: String, auth: String, thumbFile: java.io.File, isVideo: Boolean): Boolean {
-    val apiRequest = okhttp3.Request.Builder()
-        .url(apiThumbUrl)
-        .header("Authorization", auth)
-        .build()
-    NasApplication.instance.thumbnailApiClient.newCall(apiRequest).execute().use { apiResponse ->
-        // FIX-THUMB-SPINNER: server returns application/json for errors (503 busy,
-        // 400 missing path, 404 not found). Only accept image responses — prevents
-        // writing error JSON to thumbFile which then blocks retry via exists() check.
-        val contentType = apiResponse.header("Content-Type") ?: ""
-        if (!apiResponse.isSuccessful || apiResponse.body == null) return false
-        if (!contentType.contains("image/")) return false
+private val thumbnailDownloadSlots = kotlinx.coroutines.sync.Semaphore(3)
 
-        apiResponse.body?.byteStream()?.use { input ->
-            java.io.FileOutputStream(thumbFile).use { out -> input.copyTo(out) }
-        } ?: return false
-        return thumbFile.length() > 0
-    }
-}
-
-suspend fun downloadThumbnailFromNas(url: String, thumbFile: java.io.File, auth: String, isVideo: Boolean): Boolean = withContext(Dispatchers.IO) {
+suspend fun downloadThumbnailFromNas(url: String, thumbFile: java.io.File, auth: String): Boolean = withContext(Dispatchers.IO) {
     try {
-        // CC-004 P1-3: encode theo segment (giu '/') thay vi URLEncoder.encode
-        // ca path (-> %2F) + replace space tho (vo voi '#?&%'). Khop backend
-        // quote(rel, safe="/") va toValidUrl/encodeWebDavSegment.
         val normalized = com.nas.naswebdav.toValidUrl(url)
         val webdavPath = runCatching { java.net.URL(normalized).path }.getOrNull()
             ?: runCatching { android.net.Uri.parse(normalized).path }.getOrNull()
@@ -231,49 +211,35 @@ suspend fun downloadThumbnailFromNas(url: String, thumbFile: java.io.File, auth:
                 ).replace("+", "%20")
             }.getOrDefault(segment)
         }
-        val apiThumbUrl = "${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/thumb?path=$encodedPath"
+        val apiThumbUrl = "${WebDavManager.currentBaseUrl.toMediaApiBaseUrl()}/api/thumb?path=$encodedPath"
 
-        // CRITICAL FIX: giam toi da xuong 2 lan thu. Lan thu 1 bat dau tao anh thu nho,
-        // lan thu 2 kiem tra da co chua. Khong bao giu retry ngay lap tuc khi NAS tra
-        // 503/retry_later -> phai poll /api/thumb/status thay vi goi lai /api/thumb.
-        val maxAttempts = 2
-        var retryDelayMs = 4000L
-        for (attempt in 1..maxAttempts) {
-            if (executeThumbDownload(apiThumbUrl, auth, thumbFile, isVideo)) return@withContext true
-            if (attempt < maxAttempts) {
-                // Neu server tra 503 co retry_later -> poll /api/thumb/status thay vi retry ngay.
-                val shouldPoll = runCatching {
-                    val body = org.json.JSONObject(responseBodyOf(apiThumbUrl, auth))
-                    body.optBoolean("retry_later", false)
-                }.getOrDefault(false)
-                if (shouldPoll) {
-                    // Poll trang thai den 2 lan, cach nhau 3s, neu xong moi goi lai /api/thumb.
-                    for (poll in 1..2) {
-                        kotlinx.coroutines.delay(3000L)
-                        val statusOk = runCatching {
-                            val body = org.json.JSONObject(responseBodyOf("${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/thumb/status", auth))
-                            body.optBoolean("running", false)
-                        }.getOrDefault(false)
-                        if (!statusOk) break // daemon da dung -> co the co anh thu nho moi
+        val request = okhttp3.Request.Builder().url(apiThumbUrl).header("Authorization", auth).build()
+        repeat(2) { attempt ->
+            val retryAfterMs = thumbnailDownloadSlots.withPermit {
+                if (thumbFile.isFile && thumbFile.length() > 0) return@withContext true
+                NasApplication.instance.thumbnailApiClient.newCall(request).execute().use { response ->
+                    if (response.code == 503 || response.code == 429) {
+                        return@use response.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 30L)?.times(1000L) ?: 3000L
                     }
-                } else {
-                    kotlinx.coroutines.delay(retryDelayMs)
-                    retryDelayMs = (retryDelayMs * 2).coerceAtMost(8000L)
+                    val body = response.body ?: return@withContext false
+                    if (!response.isSuccessful || body.contentType()?.type != "image") return@withContext false
+                    val staged = java.io.File.createTempFile("thumb_", ".jpg", thumbFile.parentFile)
+                    try {
+                        body.byteStream().use { input -> staged.outputStream().use { input.copyTo(it) } }
+                        return@withContext staged.length() > 0 && staged.renameTo(thumbFile)
+                    } finally {
+                        staged.delete()
+                    }
                 }
             }
+            if (attempt == 0) kotlinx.coroutines.delay(retryAfterMs + kotlin.random.Random.nextLong(250L, 1250L))
+            else return@withContext false
         }
         false
-    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-}
-
-/** GET no body tra ve chuoi response (dung cho /api/thumb/status trong retry flow). */
-private fun responseBodyOf(apiUrl: String, auth: String): String {
-    val request = okhttp3.Request.Builder()
-        .url(apiUrl)
-        .header("Authorization", auth)
-        .build()
-    return NasApplication.instance.thumbnailApiClient.newCall(request).execute().use { response ->
-        response.body?.string() ?: ""
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 }
 

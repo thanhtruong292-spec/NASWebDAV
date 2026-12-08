@@ -52,6 +52,8 @@ class SystemMonitorViewModel(
 
     // ═══ METRICS ═══
 
+    var fanEvents by androidx.compose.runtime.mutableStateOf("[]")
+        private set
     var metricsHistory = androidx.compose.runtime.mutableStateListOf<MetricsSnapshot>()
         private set
     var metricsHours by androidx.compose.runtime.mutableIntStateOf(1)
@@ -438,6 +440,7 @@ class SystemMonitorViewModel(
                         ))
                     }
                     withContext(Dispatchers.Main) {
+                        fanEvents = json.optJSONArray("fan_events")?.toString() ?: "[]"
                         metricsHistory.clear()
                         metricsHistory.addAll(parsedPoints)
                         lastHistoryRefreshAt = System.currentTimeMillis()
@@ -946,17 +949,17 @@ class SystemMonitorViewModel(
                     val body = resp.body?.string() ?: ""
                     withContext(Dispatchers.Main) {
                         if (resp.isSuccessful) {
-                            android.widget.Toast.makeText(context, "Đã kill tiến trình PID $pid", android.widget.Toast.LENGTH_SHORT).show()
+                            com.nas.naswebdav.GlobalUiViewModel.emitToast("Đã dừng tiến trình PID $pid")
                             fetchSystemProcesses(context)
                         } else {
-                            val err = org.json.JSONObject(body).optString("error", "Lỗi kill tiến trình")
-                            android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_LONG).show()
+                            val err = org.json.JSONObject(body).optString("error", "Lỗi dừng tiến trình")
+                            com.nas.naswebdav.GlobalUiViewModel.emitToast(err)
                         }
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    android.widget.Toast.makeText(context, "Lỗi kết nối: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                    com.nas.naswebdav.GlobalUiViewModel.emitToast("Lỗi kết nối: ${e.message}")
                 }
             }
         }

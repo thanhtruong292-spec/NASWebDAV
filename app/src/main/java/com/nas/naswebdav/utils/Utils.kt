@@ -175,8 +175,8 @@ object HashUtils {
 // MediaUtils — nhận diện loại file media
 // ─────────────────────────────────────────────────────────────────────────────
 object MediaUtils {
-    private val VIDEO_EXTENSIONS = setOf(".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".m4v", ".webm")
-    private val IMAGE_EXTENSIONS = setOf(".jpg", ".jpeg", ".png", ".webp", ".heic", ".gif", ".bmp")
+    private val VIDEO_EXTENSIONS = setOf(".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".m4v", ".webm", ".3gp")
+    private val IMAGE_EXTENSIONS = setOf(".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".gif", ".bmp")
 
     fun isVideo(fileName: String): Boolean = VIDEO_EXTENSIONS.any { fileName.lowercase().endsWith(it) }
     fun isImage(fileName: String): Boolean = IMAGE_EXTENSIONS.any { fileName.lowercase().endsWith(it) }
@@ -195,12 +195,45 @@ object MediaUtils {
             lower.endsWith(".flv") -> "video/x-flv"
             lower.endsWith(".ts") -> "video/mp2ts"
             lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".3gp") -> "video/3gpp"
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
             lower.endsWith(".png") -> "image/png"
             lower.endsWith(".webp") -> "image/webp"
             lower.endsWith(".gif") -> "image/gif"
             lower.endsWith(".heic") -> "image/heic"
+            lower.endsWith(".heif") -> "image/heif"
             else -> "video/*"
+        }
+    }
+
+    fun mimeForAnyFile(name: String): String {
+        val lower = name.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            lower.endsWith(".zip") -> "application/zip"
+            lower.endsWith(".rar") -> "application/vnd.rar"
+            lower.endsWith(".7z") -> "application/x-7z-compressed"
+            lower.endsWith(".tar") -> "application/x-tar"
+            lower.endsWith(".gz") || lower.endsWith(".tgz") -> "application/gzip"
+            lower.endsWith(".pdf") -> "application/pdf"
+            lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".md") -> "text/plain"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".xml") -> "application/xml"
+            lower.endsWith(".csv") -> "text/csv"
+            lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"
+            lower.endsWith(".apk") -> "application/vnd.android.package-archive"
+            lower.endsWith(".doc") -> "application/msword"
+            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            lower.endsWith(".xls") -> "application/vnd.ms-excel"
+            lower.endsWith(".xlsx") -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            lower.endsWith(".ppt") -> "application/vnd.ms-powerpoint"
+            lower.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".m4a") -> "audio/mp4"
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            isVideo(lower) || isImage(lower) -> mimeForFile(lower)
+            else -> java.net.URLConnection.guessContentTypeFromName(lower) ?: "application/octet-stream"
         }
     }
 }

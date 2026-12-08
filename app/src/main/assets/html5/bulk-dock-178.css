@@ -1,0 +1,61 @@
+/* Lucian UX/UI Prompt #178 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#178 */
+.u178-dock {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 38px;
+  padding: 0 3px 0 9px;
+  margin-bottom: 5px;
+  border: 1px solid var(--ux-border);
+  border-radius: 10px;
+  background: var(--ux-surface-elevated);
+}
+
+.u178-badge {
+  color: var(--ux-text-2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.u178-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.u178-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ux-text-2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.u178-btn:active:not(:disabled) { background: var(--ux-border); }
+#batchActionBar .u178-btn { animation: none; scale: none; }
+.u178-btn:disabled { opacity: .35; cursor: not-allowed; }
+.u178-btn.primary, .u178-all { color: var(--ux-cyan); }
+.u178-all[aria-pressed="true"] { background: rgba(56, 189, 248, .13); }
+.u178-btn.danger { color: var(--ux-rose); }
+.u178-btn.u178-close { border-left: 1px solid var(--ux-border); border-radius: 0 7px 7px 0; }
+
+@media (max-width: 520px) {
+  .u178-btn:not(.u178-all) { width: 40px; padding: 0; }
+  .u178-btn > span { display: none; }
+}

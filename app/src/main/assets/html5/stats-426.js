@@ -4,18 +4,26 @@
   var states = new Map();
   var playedByScreen = new WeakMap();
   var screenSelector = 'section[id^="view-"], .ux-modal-backdrop';
-  var excluded = 'script,style,input,textarea,select,svg,canvas,.u415,.u277,.u080,.u472-lg,.u472-si,.u426,.list-title,.file-name,.f-name,.file-label,#modalFileName,#detFileName,#bgBakCurFile,.app-tile-title,.app-tile-sub,[id*="Path"],[id*="Date"],[id$="File"],#dashLogsList,#logsListContainer';
+  var excluded = 'script,style,input,textarea,select,svg,canvas,#filesContainer,.f-meta,.u415,.u277,.u080,.u472-lg,.u472-si,.u426,.u017-wrap,.u018-stepper,.u459-pill-left,.u254-guest-creds,.u047-seg,.u003-hint,.u152-box,.u238-list,.u198-card,.u046-modal,.u060-layer,.list-title,.file-name,.f-name,.file-label,#modalFileName,#detFileName,#bgBakCurFile,.app-tile-title,.app-tile-sub,[id*="Path"],[id*="Date"],[id$="File"]';
+  excluded += ',.u178-dock,.files-count-badge,.u238-banner';
   var metric = /(?:^|[^\p{L}\d.])\d[\d.,]*(?:\s*(?:%|°[CF]|(?:[KMGT]i?B|B|bytes|ms|Mbps|Gbps|rpm|giây|phút|giờ|ngày|tệp|ảnh|video|nhóm|máy|lần|mục|log|bản sao)(?![\p{L}\d_.])))/iu;
   var bare = /^\s*[-+]?\d[\d.,]*(?:\s*[/·•]\s*\d[\d.,]*)*\s*$/;
   var numericContext = '.chart-legend,.cat-meta,.file-size,#smartCleanSummary,#smartModalLog,#bgTasksBody,#dupConfirmMsg,#dupAutoCleanMsg,#subUiBody,#abDevicesList';
-  var digits = "01234567890123456789";
+  var digits = "01234567890";
   var digitMarkup = digits.split("").map(function (digit) { return "<b>" + digit + "</b>"; }).join("");
 
   function settle(cell, state) {
     clearTimeout(state.timer);
+    if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
     if (state.visual && state.visual.parentNode === cell) cell.textContent = state.value;
     state.visual = null;
     state.spoken = null;
+    state.tracks = null;
+  }
+
+  function targetSlot(char) {
+    var d = Number(char);
+    return d === 0 ? 10 : d;
   }
 
   function roll(cell, state, hover) {
@@ -38,22 +46,28 @@
       track.className = "u426-track";
       track.innerHTML = digitMarkup;
       track.style.setProperty("--u426-order", tracks.length);
-      track.style.setProperty("--u426-digit", hover ? char : "0");
+      track.style.setProperty("--u426-digit", hover ? String(Math.max(0, Number(char) - 1)) : (char === "0" ? "7" : "0"));
       wheel.appendChild(track);
       visual.appendChild(wheel);
-      tracks.push([track, Number(char) + 10]);
+      tracks.push([track, targetSlot(char)]);
     });
     state.spoken = spoken;
     state.visual = visual;
+    state.tracks = tracks;
     cell.textContent = "";
     cell.appendChild(spoken);
     cell.appendChild(visual);
-    void visual.offsetWidth;
-    visual.classList.add("u426-roll");
-    tracks.forEach(function (entry) {
-      entry[0].style.setProperty("--u426-digit", entry[1]);
+    state.raf = requestAnimationFrame(function () {
+      state.raf = requestAnimationFrame(function () {
+        state.raf = 0;
+        if (state.visual !== visual || visual.parentNode !== cell) return;
+        visual.classList.add("u426-roll");
+        tracks.forEach(function (entry) {
+          entry[0].style.setProperty("--u426-digit", entry[1]);
+        });
+      });
     });
-    state.timer = setTimeout(function () { settle(cell, state); }, 1300 + (tracks.length - 1) * 70 + 34);
+    state.timer = setTimeout(function () { settle(cell, state); }, 620 + Math.max(0, tracks.length - 1) * 35 + 80);
   }
 
   function reveal(cell, state) {
@@ -177,6 +191,15 @@
         } else {
           state.value = value;
           state.spoken.textContent = value;
+          var newDigits = value.match(/\d/g);
+          if (state.tracks && newDigits && state.tracks.length === newDigits.length) {
+            state.tracks.forEach(function (entry, i) {
+              entry[1] = targetSlot(newDigits[i]);
+              entry[0].style.setProperty("--u426-digit", entry[1]);
+            });
+          } else {
+            settle(cell, state);
+          }
           return;
         }
       }

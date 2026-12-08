@@ -1,0 +1,38 @@
+/* Lucian UX/UI Prompt #308 & #258 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#308 */
+.f-thumb img.u258-img,
+.f-row-thumb img.u258-img {
+  opacity: 0;
+  filter: blur(10px);
+  transform: scale(1.08);
+  transition:
+    opacity 0.28s ease,
+    filter 0.34s var(--ux-ease),
+    transform 0.34s var(--ux-ease);
+  will-change: opacity, filter, transform;
+}
+
+.f-thumb img.u258-img.is-loaded,
+.f-row-thumb img.u258-img.is-loaded {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+  will-change: auto;
+}
+
+.u308-morphing {
+  will-change: transform, opacity;
+  transform-origin: top left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f-thumb img.u258-img,
+  .f-row-thumb img.u258-img {
+    filter: none !important;
+    transform: none !important;
+    transition: opacity 0.12s ease !important;
+  }
+  .u308-morphing {
+    transition: none !important;
+    transform: none !important;
+  }
+}

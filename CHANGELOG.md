@@ -5,6 +5,115 @@
 
 ---
 
+## [1.3.227] - 2026-12-08 — Tải Tệp Công Khai Qua MediaStore, Chọn Nhiều Tệp Kéo-Tích, Nút Nổi Tạo Mới `#475` & Thu Gọn Mật Độ Hiển Thị
+
+### Added & Changed
+- **Luồng tải tệp chuẩn công khai qua `MediaStore.Downloads` (`NasPublicDownload.kt`, `NasHtmlDashboard.kt`, `MediaScreens.kt`):**
+  - Hợp nhất tải tệp của WebView (`fileDownloadBatch`) và trình xem ảnh Compose (`ImageViewerScreen`) vào `rememberNasDownloadAction` lưu trực tiếp vào `Downloads/NASWebDAV`.
+  - Hỗ trợ `MediaStore.Downloads` (`IS_PENDING = 1 → 0`, tự dọn bản ghi dở dang khi lỗi) trên Android 10+ và `.part` + `MediaScannerConnection` + xin quyền runtime trên Android 8–9; khóa phiên `WebDavManager.captureAuthSession()`, tắt redirect, kiểm tra cùng nguồn NAS và từ chối phản hồi lỗi `text/*` / `*/json`.
+- **Chọn tất cả, kéo-để-chọn & thanh thao tác hàng loạt sticky `44px` (`index.html`, `app.js`, `style.css`, `bulk-dock-178.css`, `pull-refresh-085.js`):**
+  - Đổi `#batchActionBar` (`.u178-dock`) sang thanh sticky in-flow cao `38–44px` bám đỉnh `#view-files` khi cuộn, bổ sung nút `#batchSelectAllBtn` (`Tất cả` / Bỏ chọn tất cả) và hỗ trợ kéo ngón tay qua cột ô tích `.file-selection-check` để chọn nhanh liên tiếp nhiều tệp.
+- **Nút nổi `+` Tạo mới (`#475`), thu gọn đầu trang Tệp & tách số đếm Thư mục / Tệp (`file-create-475.css`, `file-create-475.js`, `index.html`, `app.js`, `NasHtmlDashboard.kt`):**
+  - Chuyển `Tải lên` và `Tạo thư mục` sang nút tròn nổi `+` (`44×44px`, `#fileCreatePopover`) góc dưới phải với hiệu ứng bung morph spring; thêm nút `#filesHeaderToggle` đóng/mở vùng tìm kiếm & bộ lọc; gộp chip lọc chung hàng công cụ và truyền thêm `directoryMatches` để hiển thị riêng số thư mục và số tệp.
+- **Tinh chỉnh mật độ hiển thị (`style.css`, `login-403.css`, `stats-426.js`):**
+  - Thu gọn thanh điều hướng `.nas-bnav` xuống `52px`, đồng bộ thẻ Ứng dụng & Hộp công cụ theo bố cục biểu tượng cạnh nhãn, thu gọn ô nhập đăng nhập xuống `46px` và loại trừ `.u178-dock, .files-count-badge, .u238-banner` trong `stats-426.js`.
+
+---
+
+## [1.3.226] - 2026-12-08 — ANTIGRAVITY-075 — Sửa Triệt Để Lỗi Lệch Trục Dọc & Giật Overshoot Khi Chạy Animation Số (`stats-426`)
+
+### Fixed
+- **Animation cuộn số mượt 60fps không lệch dòng (`stats-426.css`, `stats-426.js`):**
+  - Sửa nguyên nhân số bị lệch lên trên rồi đột ngột thả xuống khi kết thúc: đổi `.u426-wheel` từ `height: 1em; vertical-align: -.12em` sang `height: 1.2em; line-height: 1.2em; overflow: clip; vertical-align: text-top` khớp `0.0px` với văn bản thường xung quanh.
+  - Thay đường cong easing overshoot `cubic-bezier(.25, 1.12, .4, 1)` (`1.12` đẩy chữ vượt quá ngưỡng trên rồi rơi lại) bằng `cubic-bezier(0.22, 1, 0.36, 1)` mượt đều `620ms` kèm `translate3d` tăng tốc GPU và `will-change: transform`.
+  - Bỏ cưỡng bức `offsetWidth` đồng loạt trong `IntersectionObserver` gây giật khung hình khi mở Dashboard; dùng `requestAnimationFrame` kép và cập nhật đồng bộ `--u426-digit` khi có dữ liệu mới giữa chừng thay vì khựng về chuỗi cũ.
+
+---
+
+## [1.3.225] - 2026-12-08 — ANTIGRAVITY-074 — Tái Thiết Kế Thanh Điều Hướng Nổi Ánh Sáng Đỉnh 4 Tab & Sửa Triệt Để Thẩm Mỹ Bố Cục Toàn Ứng Dụng
+
+### Changed & Fixed
+- **Thanh điều hướng nổi 4 tab kiểu Floating Top-Glow Dock (`index.html`, `style.css`, `app.js`):**
+  - Bỏ tab `Thêm` khỏi thanh điều hướng dưới cùng; giữ 4 tab cân đối (`Trang chủ`, `Ứng dụng`, `Tệp`, `Hệ thống`), nằm trong dock kính mờ nổi (`border-radius: 18px`), thanh sáng trượt ở viền trên (`.nas-bnav-glow`) rọi ánh sáng dịu xuống icon đặc sắc nét khi chọn (`--nav-idx`).
+- **Sửa lỗi biểu tượng lệch & log JSON thô trong Nhật ký hệ thống (`index.html`, `system-logs-074.css`, `system-logs-074.js`):**
+  - Thay thế các ký tự Unicode nhỏ/lệch (`↻`, `↗`, `⌫`) thành bộ SVG `15px` đồng nhất nét trong cụm nút `32×32` gọn gàng; đổi tab lọc sang kính mờ Cyan thay vì nền trắng gắt; parse tự động bản ghi `AccessLog` dạng JSON (`WEBDAV_SUCCESS`, `SSH_SUCCESS`) thành câu tiếng Việt dễ đọc.
+- **Tối ưu thanh công cụ & thẻ thư mục Tab Tệp (`index.html`, `style.css`, `app.js`):**
+  - Gỡ bỏ chia 5 cột cứng gây cắt chữ `+ Thư ...`; cố định `Tải lên`, `+ Thư mục`, `Chọn` hiển thị trọn vẹn và đẩy 2 nút biểu tượng `Chế độ xem` + `Làm mới` về mép phải; thống nhất chiều cao chip lọc (`30px`), thay hàng `Sắp xếp:` lệch lạc thành thanh chia 3 cột đều nhau và nâng cấp biểu tượng thư mục duotone phát sáng tỷ lệ `5/4`.
+- **Đồng nhất nút SVG modal & xử lý cắt chữ Dashboard / Duplicate (`index.html`, `app.js`):**
+  - Rút ngắn tiêu đề `"LƯU TRỮ NAS"`, bọc dòng gọn gàng nhóm giờ quét trùng lặp `#dupSchedHourGroup`, và chuyển các nút đóng/làm mới modal sang `.zoom-btn.icon-sq` dùng SVG sắc nét đồng bộ.
+
+---
+
+## [1.3.224] - 2026-12-07 — ANTIGRAVITY-073 — Hoàn Thiện 100% HTML5 Clean Slate Glass, Fix Lỗi Khớp Cầu Nối Kotlin–JS & Gia Cố Bảo Mật WebView
+
+### Fixed & Changed
+- **Khôi phục thiết kế Clean Slate Glass & sửa lỗi render SPA (`style.css`, `app.js`, `index.html`, `status-net-238.js`, `search-429.js`, `account-408.js`, `system-logs-074.js`, `stepper-018.js`):**
+  - Định nghĩa đầy đủ các token `--ux-surface-2`, `--ux-text-1`, `--ux-emerald`, `--ux-amber`, `--ux-rose` và loại bỏ CSS override đè nền phẳng `#121c29` làm hỏng hiệu ứng kính mờ trên toàn app.
+  - Sửa lỗi `renderState()` thoát sớm khi đang mở tab `Tệp`, bảo đảm Đảo động `#bgTasksCard`, Nhật ký `#sysLogs`, tiến trình ZIP `#archiveProgressModal`, cảnh báo IP `#ipApprovalModal`, banner quay màn hình `#screenRecBanner` và khóa vân tay `#biometricLockModal` luôn cập nhật theo thời gian thực.
+  - Khôi phục `NasHoldConfirm003.bindAll()`, `NasStepper018.bindAll()`, `NasSlidingTabs.sync()` sau mỗi lần re-render động; giữ nguyên input `#wlInp` khi auto-refresh; reset EXIF khi đổi ảnh trong `#photoViewerModal`.
+  - Xóa bỏ toàn bộ dữ liệu giả và biệt ngữ kỹ thuật (`427K`, `99.9% Online`, `< 15 ms`, `SMB Bật` mặc định, `Ctrl K`, `192.168.100.254` cứng trong QR share).
+- **100% HTML5 Media, Văn bản, Thùng rác, Thư mục, qBittorrent, Quay màn hình & Khóa vân tay (`index.html`, `app.js`, `NasHtmlDashboard.kt`, `MainActivity.kt`, `MiscDialogs.kt`, `FileBrowserViewModel.kt`, `GlobalUiViewModel.kt`):**
+  - Bổ sung trình phát video HTML5 **`#videoViewerModal`** (`0.75×–2×` + chuyển tập + nút dự phòng ExoPlayer ngoài), trình xem văn bản/mã nguồn **`#textViewerModal`** (đọc giới hạn 128 KB an toàn), modal tạo thư mục **`#createFolderModal`**, banner quay màn hình **`#screenRecBanner`**, modal khóa vân tay **`#biometricLockModal`**.
+  - Bổ sung thanh **`#trashBanner`** (`Khôi phục`, `Xóa vĩnh viễn`, `Dọn sạch Thùng rác`), thanh sắp xếp đồng bộ **`#filesSortBar`**, điều khiển danh sách Torrent qBittorrent (`Tạm dừng`/`Tiếp tục`/`Xóa`), và địa chỉ SMB LAN sao chép 1 chạm.
+  - Sửa lỗi gắn kết `smartToolsVM.attachGlobalUi(globalUiVM)` trong `MainActivity.kt` (giúp Toast/Feedback khi nén ZIP và Dọn trùng lặp hiển thị đúng), đồng bộ `timelineFilesCache` cho Dòng thời gian, khóa zoom/SOP WebView và kiểm tra cùng máy chủ NAS trước khi gắn `Authorization`.
+
+### Security
+- Tắt `allowFileAccess`, `allowFileAccessFromFileURLs`, `allowUniversalAccessFromFileURLs`, bổ sung `shouldOverrideUrlLoading` khóa điều hướng trong `file:///android_asset/html5/`, escape `escHtml()` trên toàn bộ HTML động và chặn path traversal (`..`, `/`, `\`) ở mọi lệnh tạo/đổi tên/khôi phục/sao lưu/treemap.
+
+---
+
+## [1.3.223] - 2026-12-07 — ANTIGRAVITY-072 — Đồng Nhất 100% Giao Diện HTML5 Clean Slate Glass (SPA 1 WebView, Tiến Trình Nén/Giải Nén, Lightbox Ảnh & Bảo Mật IP)
+
+### Changed
+- **Hợp nhất 1 SPA WebView duy nhất & Thanh điều hướng HTML5 (`index.html`, `style.css`, `app.js`, `NasNavGraph.kt`, `NasHtmlDashboard.kt`):**
+  - Thay thế 5 WebView riêng lẻ và thanh `NasNavigationBar` Material3 Compose (bị lỗi mất 4 tab bên phải ở lần mở đầu và nháy trắng khi đổi tab) bằng **1 WebView SPA duy nhất** kèm thanh điều hướng kính mờ **`#nasBottomNav`** chuẩn Clean Slate Glass (`Trang chủ`, `Ứng dụng`, `Tệp`, `Hệ thống`, `Thêm`), chuyển tab tức thì `< 5 ms` và giảm ~75% RAM WebView.
+  - Gỡ bỏ `NasToolboxHost` (14 bottom sheet Compose cũ), `AlertDialog` Giới thiệu và các nhánh rẽ sang màn Compose cũ (`PerformanceScreen`, `GuestPassScreen`, `SocialExtractorScreen`, `SmartOrganizerScreen`) để toàn bộ công cụ mở mượt ngay trên modal HTML5.
+- **Tiến trình Nén ZIP & Giải nén HTML5 + Đảo động `#459` (`#archiveProgressModal`, `dynamic-island-459.js`, `SmartToolsViewModel.kt`, `MainActivity.kt`):**
+  - Xóa bỏ hộp thoại Material3 `AlertDialog("Giải nén tại NAS")` thô sơ trong `MainActivity.kt` và `AppStatusDialog` khi nén ZIP; thay bằng modal kính mờ **`#archiveProgressModal`** hiển thị trực tiếp cho cả **Nén thư mục ZIP** lẫn **Giải nén tại NAS** (nhãn `Rust ZIP64`, vòng sáng trạng thái, phần trăm `tabular-nums`, thanh tiến trình ánh sáng, dung lượng đã xử lý, tốc độ `MB/s`, nút `Thu gọn ▾` / `Chạy nền` thu xuống Đảo động `#bgTasksCard` và tự làm mới danh sách tệp khi hoàn tất).
+- **Trình xem ảnh Lightbox HTML5 (`#photoViewerModal`) & Cảnh báo IP HTML5 (`#ipApprovalModal`):**
+  - Bổ sung **`#photoViewerModal`** ngay trong HTML5 khi chạm vào ảnh ở Trình duyệt tệp hoặc Dòng thời gian (nền mờ blur-up, vuốt trái/phải chuyển ảnh, chạm đúp phóng đại 2.25×, đọc thông tin EXIF từ NAS `/api/media/exif`, Chia sẻ mã QR `#254`, Tải về, Mở ngoài, Xóa `#436`) thay vì nhảy sang `ImageViewerScreen` Compose cũ.
+  - Chuyển hộp thoại phê duyệt IP lạ sang **`#ipApprovalModal`** HTML5 (đếm ngược 60s, phân loại LAN / IP ngoài, Chặn / Cho phép) và làm đẹp màn khóa vân tay `BiometricLockScreen` theo đúng bảng màu Clean Slate Glass.
+- **Đồng nhất 100% Toast & Hộp thoại phản hồi sang HTML5 `#uxToast` (`#435`) / `#feedbackDialog` (`#436`):**
+  - Chuyển toàn bộ `Toast.makeText` rời rạc trong `NasHtmlDashboard.kt`, `SmartToolsViewModel.kt`, `FileBrowserViewModel.kt`, `SystemMonitorViewModel.kt` và luồng `GlobalUiViewModel` sang hệ thống thông báo kính mờ HTML5, ẩn `NasToastHost`/`AppStatusDialog` Compose khi đang ở giao diện HTML5.
+
+---
+
+## [1.3.222 / nas_hasher 0.1.3 / nas_indexer 0.1.3] - 2026-12-07 — ANTIGRAVITY-070 — Rà Soát Bảo Mật & Triệt Tiêu Điểm Nghẽn Hiệu Năng Toàn Dự Án
+
+### Security
+- **Backend `/api/search` (`nas_api_server.py`):** Bổ sung `@requires_auth` cho `api_fast_search` (route dữ liệu duy nhất trước đó thiếu decorator xác thực), chặn truy vấn tên/đường dẫn tệp từ địa chỉ IP chưa xác thực (`HTTP 401`).
+
+### Changed
+- **Backend Python & SQLite (`nas_api_server.py`, `rust_bridge.py`):**
+  - Gộp batch `POST /api/files/sync_mutation` chạy trên 1 kết nối SQLite duy nhất kèm `SAVEPOINT` từng mục, 1 lần `commit()` và 1 lần `schedule_fts_rebuild()` thay vì mở/đóng/fsync tới 500 lần; bổ sung điều kiện khóa B-tree `path >= ? AND path < ?` cho các truy vấn cây thư mục con.
+  - Loại bỏ DDL/write-lock lặp lại mỗi lần gọi `_hash_db()` và `_fingerprint_db()`; chuyển `os.stat` và ghi SQLite ra ngoài khóa `_THUMB_NEG_CACHE_LOCK`; đóng `conn` an toàn trong khối `finally` tại `api_metrics_history` và `api_temperature_history`.
+  - Bổ sung covering partial index `idx_file_time_path(mtime DESC, path, name, size, mime) WHERE is_dir=0`, `idx_file_image_path`, `idx_ai_tags_rev_cat_path` và các index `timestamp` cho bảng telemetry/logs; cache đếm `api_thumb_status` theo `catalogue_revision`, cache `api_processes` 2,5 giây, gộp `api_fingerprint_lookup` bằng `WHERE path IN (...)`, và memoize `realpath` thư mục cha trong `_duplicate_report_missing_paths`.
+  - Ưu tiên gọi trực tiếp C-ABI zero-GIL `nas_indexer_scan_dir_json` trong `scan_directory_entries` và tách `scan_directory`/`top_dirs_usage`/`storage_summary` sang luồng RPC `"read"`, không còn kẹt sau hàng đợi bảo trì `"batch"`.
+- **Rust `nas_indexer` (`0.1.2` → `0.1.3`) & `nas_hasher` (`0.1.2` → `0.1.3`):**
+  - `media_queries.rs`: Cache `total` của Timeline theo `(db, generation, catalogue_revision, start_ms, end_ms)` để phân trang dừng ngay khi đủ `limit` thay vì quét hết 404.000 dòng mỗi trang.
+  - `duplicates.rs` & `thumb_checker.rs`: Memoize `canonicalize()` theo thư mục cha và giải phóng sớm `seen_inodes` sau Tầng 1, cắt giảm hàng trăm nghìn lệnh gọi hệ thống `realpath` và giảm đỉnh RAM trên NAS 1 GB.
+- **Android, WebView HTML5 & Gradle Build (`build.gradle.kts`, `gradle.properties`, `NasHtmlDashboard.kt`, `app.js`, `stats-426.js`):**
+  - Giữ cố định `versionName` cho bản `debug`, bật lại KSP incremental, nâng heap Gradle `4 GB` và bật `caching`/`parallel`.
+  - Tạm dừng vòng poll 2 giây khi app ở nền (`!IS_APP_FOREGROUND`), đưa `buildHtml5StateJson` sang `Dispatchers.Default` kèm memoize danh sách nhóm trùng lặp theo tham chiếu `O(1)`, bật `WebSettings.LOAD_DEFAULT`, truyền tham số phiên bản `&v=` cho toàn bộ thumbnail Timeline/Duplicate để tận dụng `LruCache` 8 MB.
+  - Loại trừ `#filesContainer, .f-meta` khỏi `stats-426.js` (xóa bỏ 300 lần forced reflow `offsetWidth` mỗi lần mở thư mục), cập nhật chọn tệp tại chỗ không rebuild DOM 300 phần tử, debounce ô tìm kiếm tệp và chỉ vẽ lại `drawChart()` khi vuốt biểu đồ.
+  - Dọn sạch các script/ảnh chụp nháp tồn đọng ở thư mục gốc (`run_test.bat`, `run_test2.bat`, `check_log.py`, `artifacts/`).
+
+**Tác nhân thực hiện:** Antigravity (Gemini 4 Carbon (Medium)).
+
+---
+
+## [1.3.221 / nas_hasher 0.1.2] - 2026-12-06 — ANTIGRAVITY-068 — Khắc Phục Lỗi Nén/Giải Nén ZIP Dung Lượng Lớn & Giải Mã Tên Tệp Tiếng Việt
+
+### Fixed
+- **Android `LongRunningApiWorker` (`1.3.220` → `1.3.221`):** Bổ sung `isNonIdempotentArchiveTask` áp dụng `readTimeout = 6 giờ` và tắt tự động `Result.retry()` cho cả tác vụ `ZIP` lẫn `UNZIP` (tránh đứt kết nối ở mốc 10 phút và tránh bắn lặp request `/api/zip` chồng nhau khi nén thư mục video nhiều GB); hiển thị trực tiếp thông báo `error` từ server cho tác vụ nén; chuyển `enqueueUniqueWork` sang `ExistingWorkPolicy.KEEP` theo khóa `relativePath` tại `SmartToolsViewModel` và `FileBrowserViewModel`.
+- **Android hiển thị tên tệp/thư mục (`NasApplication.kt`, `SmartToolsViewModel.kt`, `FileBrowserViewModel.kt`):** Bổ sung `String.toNasDisplayName()` giải mã chuẩn UTF-8 (bảo toàn dấu `+` nguyên bản trong đường dẫn URI) thay vì cắt thẳng chuỗi URL mã hóa `%` (`Th%C6%B0%20m%E1%BB%A5c%201.zip` → `Thư mục 1.zip`).
+- **Rust `nas_hasher` (`0.1.1` → `0.1.2`, `archive_worker.rs`):** Bổ sung `zip_options_for_size` tự động bật ZIP64 (`large_file(true)`) cho tệp chạm/vượt ngưỡng 4 GiB (`>= 0xFFF0_0000`, trừ hao 1 MiB độ nở Deflate) và mở `File::open` kiểm tra trước khi ghi Local Header; biên dịch chéo `aarch64-unknown-linux-gnu.2.24` và đồng bộ nguyên tử lên NAS `/opt/nas_hasher/`.
+- **Vận hành NAS (`100.90.135.102`):** Xóa tệp `Thư mục 1.zip` bị cụt từ phiên cũ (thiếu EOCD ở mốc 8,83 GiB / 14,98 GiB), giải phóng **8,83 GiB** trên ổ dữ liệu trong khi bảo toàn nguyên vẹn thư mục gốc `Thư mục 1` (3.579 tệp) và không làm gián đoạn tiến trình `ffmpeg` livestream.
+
+**Tác nhân thực hiện:** Antigravity (Gemini 4 Carbon (Medium)).
+
+---
+
 ## [2026-12-05] ANTIGRAVITY-064 — Hoàn Thiện 3 Luồng Tối Ưu Tìm Kiếm Rust (`nas_indexer` FTS5 Thích Ứng, Xác Thực Metadata & URL, Khắc Phục Subprocess Windows)
 **Phiên bản crate `nas_indexer`:** `0.1.1` → `0.1.2` (PATCH — tăng tốc cả 3 điểm nghẽn tìm kiếm được Codex ghi nhận dở dang, giữ nguyên 100% hợp đồng API `/api/search` & Python 3.5.3):
 (1) **Khắc phục lỗi `WinError 50` / `WinError 6` khi chạy pytest có capture stdin:** Bổ sung `stdin=subprocess.DEVNULL` cho toàn bộ các lệnh `subprocess.run` không đọc stdin trong `backend/rust_bridge.py` (`build_fts_index`, `scan_photo_tags_rust`, các capability probe) và `tests/test_rust_indexer_bridge.py`;

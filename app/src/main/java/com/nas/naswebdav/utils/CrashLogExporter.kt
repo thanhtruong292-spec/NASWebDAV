@@ -40,10 +40,11 @@ object CrashLogExporter {
     suspend fun exportToFile(context: Context, db: AppDatabase): String? = withContext(Dispatchers.IO) {
         try {
             val logs = db.logDao().getRecentCrashes(MAX_LOGS)
+            val exportDir = File(context.cacheDir, "crash_exports").apply { mkdirs() }
             // Leave room for the file about to be written, keeping the total at three.
-            pruneOldExports(context.cacheDir, MAX_CRASH_EXPORTS - 1)
+            pruneOldExports(exportDir, MAX_CRASH_EXPORTS - 1)
             val fileName = "$CRASH_EXPORT_PREFIX${System.currentTimeMillis()}$CRASH_EXPORT_SUFFIX"
-            val outputFile = File(context.cacheDir, fileName)
+            val outputFile = File(exportDir, fileName)
             outputFile.writeText(buildCrashLogText(context, logs), Charsets.UTF_8)
             outputFile.absolutePath
         } catch (_: Exception) {

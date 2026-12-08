@@ -150,10 +150,15 @@ fun NasHtmlLoginScreen(onLoginSuccess: () -> Unit) {
                 setBackgroundColor(AndroidColor.parseColor("#080d1a"))
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.allowFileAccess = true
+                settings.allowFileAccess = false
+                settings.allowFileAccessFromFileURLs = false
+                settings.allowUniversalAccessFromFileURLs = false
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
-                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
                 isVerticalScrollBarEnabled = false
                 overScrollMode = WebView.OVER_SCROLL_NEVER
 
@@ -307,6 +312,14 @@ fun NasHtmlLoginScreen(onLoginSuccess: () -> Unit) {
                 }, "NasLoginBridge")
 
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean {
+                        val url = request?.url?.toString().orEmpty()
+                        return !url.startsWith("file:///android_asset/html5/")
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         pageLoaded = true

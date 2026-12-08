@@ -144,7 +144,6 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) : Na
         wakeLock.setReferenceCounted(false)
         // FIX-THUMB-DELEGATION: own gate key "autobackup" so it doesn't collide with
         // DuplicateScan/OfflineSync "sync" — each worker manages its own block.
-        setThumbnailActivity("autobackup", true)
         // FIX #23: Giảm WakeLock từ 3 tiếng xuống 60 phút — backup tối đa 1 giờ là hợp lý
         // Nếu upload bị trẾ (server không phản hồi), thiết bị ko bị hao pin đến 3 tiếng
         wakeLock.acquire(60 * 60 * 1000L)
@@ -1328,7 +1327,6 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) : Na
             SystemLogger.log("INFO", "AutoBackup", "Hoàn tất đồng bộ nền (trả ${if (isTransient && runAttemptCount < 3) "Result.retry()" else "Result.failure()"} do lỗi: ${e.message})")
             return@withContext if (isTransient && runAttemptCount < 3) Result.retry() else Result.failure()
         } finally {
-            setThumbnailActivity("autobackup", false)
             if (wakeLock.isHeld) wakeLock.release()
             // Thay NotificationManagerCompat.cancel(9903) bằng notification hoàn tất
             // (ongoing=false, autoCancel=true) để user biết kết quả.

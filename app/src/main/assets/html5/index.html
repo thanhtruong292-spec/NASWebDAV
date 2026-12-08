@@ -2,12 +2,15 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>NAS WebDAV HTML5</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="search-429.css" />
   <link rel="stylesheet" href="account-408.css" />
   <link rel="stylesheet" href="delete-436.css" />
   <link rel="stylesheet" href="notifications.css" />
+  <link rel="stylesheet" href="system-logs-074.css" />
+  <link rel="stylesheet" href="toast-435.css" />
   <link rel="stylesheet" href="stats-426.css" />
   <link rel="stylesheet" href="tiles-420.css" />
   <link rel="stylesheet" href="buttons-438.css" />
@@ -16,6 +19,24 @@
   <link rel="stylesheet" href="upload-032.css" />
   <link rel="stylesheet" href="sync-080.css" />
   <link rel="stylesheet" href="performance-277.css" />
+  <link rel="stylesheet" href="switch-013.css" />
+  <link rel="stylesheet" href="tabs-039.css" />
+  <link rel="stylesheet" href="bulk-dock-178.css" />
+  <link rel="stylesheet" href="file-create-475.css" />
+  <link rel="stylesheet" href="files-motion-308.css" />
+  <link rel="stylesheet" href="empty-state-088.css" />
+  <link rel="stylesheet" href="pull-refresh-085.css" />
+  <link rel="stylesheet" href="pagination-043.css" />
+  <link rel="stylesheet" href="slider-017.css" />
+  <link rel="stylesheet" href="stepper-018.css" />
+  <link rel="stylesheet" href="share-qr-254.css" />
+  <link rel="stylesheet" href="bottom-sheet-336.css" />
+  <link rel="stylesheet" href="dynamic-island-459.css" />
+  <link rel="stylesheet" href="hold-confirm-003.css" />
+  <link rel="stylesheet" href="treemap-152.css" />
+  <link rel="stylesheet" href="compare-060.css" />
+  <link rel="stylesheet" href="status-net-238.css" />
+  <link rel="stylesheet" href="command-palette-046.css" />
 </head>
 <body class="u438">
   <!-- TOPBAR -->
@@ -31,6 +52,49 @@
       <div class="badge" id="connBadge">
         <span class="dot" id="connDot"></span>
         <span id="connText">LAN</span>
+      </div>
+      <!-- Lucian UX/UI Prompt #074 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#074 -->
+      <div class="u074 is-closed" id="systemLogNotifications">
+        <button class="u074-bell" id="systemLogBell" type="button" aria-label="Nhật ký hệ thống" aria-haspopup="dialog" aria-controls="systemLogPanel" aria-expanded="false">
+          <span class="u074-bell-disc" aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M5.5 15V10a5.5 5.5 0 0 1 11 0v5l1.5 1.5h-14zM9 18.5a2 2 0 0 0 4 0"/></svg></span>
+          <span class="u074-badge zero" id="systemLogBadge" aria-hidden="true">0</span>
+        </button>
+        <dialog class="u074-pan" id="systemLogPanel" aria-labelledby="systemLogTitle">
+          <header class="u074-head">
+            <div class="u074-heading">
+              <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5.5 15V10a5.5 5.5 0 0 1 11 0v5l1.5 1.5h-14zM9 18.5a2 2 0 0 0 4 0"/></svg>
+              <div><strong id="systemLogTitle" tabindex="-1" autofocus>Nhật ký hệ thống</strong><small id="systemLogSummary">Đang tải nhật ký...</small></div>
+            </div>
+            <div class="u074-actions">
+              <button class="u074-action" id="systemLogRefresh" type="button" aria-label="Làm mới nhật ký" title="Làm mới">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+              <button class="u074-action" id="systemLogExport" type="button" aria-label="Chia sẻ crash log" title="Chia sẻ crash log">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              </button>
+              <button class="u074-action is-danger" id="systemLogClear" type="button" aria-label="Xóa nhật ký hệ thống" title="Xóa nhật ký">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+              <button class="u074-action" id="systemLogClose" type="button" aria-label="Đóng nhật ký" title="Đóng nhật ký">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </header>
+          <div class="u074-ph" role="group" aria-label="Lọc nhật ký theo loại">
+            <button class="u074-tab" type="button" data-log-filter="all" aria-pressed="true">Tất cả</button>
+            <button class="u074-tab" type="button" data-log-filter="error" aria-pressed="false">Lỗi</button>
+            <button class="u074-tab" type="button" data-log-filter="warning" aria-pressed="false">Cảnh báo</button>
+            <button class="u074-tab" type="button" data-log-filter="info" aria-pressed="false">Thông tin</button>
+          </div>
+          <div class="u074-list" id="systemLogList" role="list" aria-label="Các sự kiện hệ thống" aria-live="polite"></div>
+          <footer class="u074-foot">
+            <span id="systemLogFoot">Chưa có nhật ký</span>
+            <button class="u074-expand" id="systemLogExpand" type="button" aria-pressed="false" aria-controls="systemLogPanel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u074-maximize" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="u074-minimize" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg>
+              <span>Toàn màn hình</span>
+            </button>
+          </footer>
+        </dialog>
       </div>
       <!-- Lucian UX/UI Prompt #408 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#408 -->
       <div class="u408" id="accountControl">
@@ -64,7 +128,7 @@
   <section id="view-dashboard">
     <div class="search-wrap">
       <svg class="svg-ico" style="color:var(--ux-text-3);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input id="searchInput" type="search" aria-label="Tìm kiếm tệp trên NAS" placeholder="Tìm kiếm tệp trên NAS..." />
+      <input id="searchInput" type="search" aria-label="Tìm kiếm tệp trên NAS" placeholder="Tìm kiếm tệp trên NAS..." autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
       <button class="btn-pill primary" id="searchBtn">Tìm</button>
     </div>
 
@@ -121,12 +185,12 @@
           <span style="color:var(--ux-text-2);">Ngưỡng BẬT quạt (theo HDD)</span>
           <b class="u426" id="fanOnVal" style="color:var(--ux-cyan);font-variant-numeric:tabular-nums;">42°C</b>
         </div>
-        <input id="fanOnSlider" type="range" min="32" max="58" step="1" value="42" style="width:100%;accent-color:var(--ux-cyan);" />
+        <input id="fanOnSlider" type="range" min="32" max="58" step="1" value="42" data-u017 data-u017-unit="°C" />
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
           <span style="color:var(--ux-text-2);">Ngưỡng TẮT quạt (khi nguội)</span>
           <b class="u426" id="fanOffVal" style="color:var(--ux-green);font-variant-numeric:tabular-nums;">40°C</b>
         </div>
-        <input id="fanOffSlider" type="range" min="28" max="55" step="1" value="40" style="width:100%;accent-color:var(--ux-green);" />
+        <input id="fanOffSlider" type="range" min="28" max="55" step="1" value="40" data-u017 data-u017-unit="°C" data-u017-variant="green" />
         <div style="display:flex;gap:6px;margin-top:2px;">
           <button class="btn-pill primary" id="fanApplyCustomBtn" style="flex:1;">Lưu ngưỡng quạt tùy chỉnh</button>
           <button class="btn-pill" id="fanCloseCustomBtn" style="padding:0 14px;" title="Thu gọn">Đóng</button>
@@ -150,10 +214,10 @@
     <div class="card" id="chartCard">
       <div class="card-header">
         <span class="card-title">GIÁM SÁT</span>
-        <div style="display:flex;gap:4px;">
-          <button class="zoom-btn" data-range="1">1h</button>
-          <button class="zoom-btn" data-range="6">6h</button>
-          <button class="zoom-btn" data-range="24">24h</button>
+        <div class="u047-seg" role="group" aria-label="Khoảng thời gian biểu đồ">
+          <button type="button" class="zoom-btn" data-range="1">1h</button>
+          <button type="button" class="zoom-btn" data-range="6">6h</button>
+          <button type="button" class="zoom-btn" data-range="24">24h</button>
         </div>
       </div>
 
@@ -204,9 +268,9 @@
     <!-- Storage Card -->
     <div class="card u472" id="storageCard">
       <div class="card-header">
-        <span class="card-title">LƯU TRỮ • WebDAV đã quét</span>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span class="badge" id="storageFreshBadge">Đang tải...</span>
+        <span class="card-title">LƯU TRỮ NAS</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <span class="badge" id="storageFreshBadge" style="white-space:nowrap;">Đang tải...</span>
           <button class="btn-icon" id="refreshStorageBtn" title="Làm mới">
             <svg class="svg-ico" style="width:14px;height:14px;" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
@@ -219,38 +283,22 @@
       </div>
       <div class="u472-bar" id="storageMeter" aria-hidden="true"></div>
       <ul class="u472-lg" id="storageCategories" aria-label="Thống kê theo loại tệp"></ul>
+      <!-- Lucian UX/UI Prompt #152 · Drill-down Storage Treemap -->
+      <div class="u152-box" id="u152TreemapBox">
+        <div class="u152-head">
+          <div class="u152-crumbs" id="u152Crumbs" aria-label="Đường dẫn bản đồ dung lượng"></div>
+          <div class="u047-seg" role="group" aria-label="Chế độ bản đồ dung lượng">
+            <button type="button" class="zoom-btn active" data-u152-mode="folders">Thư mục</button>
+            <button type="button" class="zoom-btn" data-u152-mode="types">Loại tệp</button>
+          </div>
+        </div>
+        <div class="u152-stage" id="u152Stage" role="group" aria-label="Bản đồ ô dung lượng NAS"></div>
+        <div class="u152-foot" id="u152Foot"><span>Chạm vào ô bất kỳ để soi sâu dung lượng thư mục</span></div>
+      </div>
       <div style="font-size:10.5px;font-weight:800;color:var(--ux-text-3);margin:9px 0 4px;letter-spacing:0.9px;">FILE LỚN NHẤT</div>
       <div id="storageLargest"></div>
     </div>
 
-    <!-- System Logs Card (NHẬT KÝ HỆ THỐNG TRÊN MÀN HÌNH CHÍNH) -->
-    <div class="card" id="dashLogsCard">
-      <div class="card-header" id="dashLogsHeader" style="cursor:pointer;">
-        <div style="display:flex;align-items:center;gap:6px;">
-          <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-          <span class="card-title">NHẬT KÝ HỆ THỐNG</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <span class="u426 badge" id="dashLogsBadge">0 log</span>
-          <button class="zoom-btn" id="dashLogsRefreshBtn" title="Làm mới">↻</button>
-          <button class="zoom-btn" id="dashLogsClearBtn" title="Xóa nhật ký">🗑</button>
-          <span id="dashLogsChevron" style="color:var(--ux-text-2);font-size:12px;padding:0 2px;">▾</span>
-        </div>
-      </div>
-      <div id="dashLogsBody">
-        <div id="dashLogsFilterRow" style="display:flex;gap:4px;margin-bottom:8px;">
-          <button class="seg-btn active" data-log-filter="all" style="padding:4px 8px;font-size:11px;">Tất cả</button>
-          <button class="seg-btn" data-log-filter="error" style="padding:4px 8px;font-size:11px;color:var(--ux-red);">Lỗi</button>
-          <button class="seg-btn" data-log-filter="warning" style="padding:4px 8px;font-size:11px;color:var(--ux-yellow);">Cảnh báo</button>
-          <button class="seg-btn" data-log-filter="info" style="padding:4px 8px;font-size:11px;color:var(--ux-blue);">Info</button>
-        </div>
-        <div id="dashLogsList" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.12);font-size:11px;color:var(--ux-text-3);">
-          <span id="dashLogsTimeFoot">--</span>
-          <span style="color:var(--ux-cyan);cursor:pointer;font-weight:700;" id="dashLogsOpenModalBtn">Xem thêm ▸</span>
-        </div>
-      </div>
-    </div>
   </section>
 
   <!-- VIEW: APPS -->
@@ -299,7 +347,7 @@
       <div class="u420 app-tile" data-action="files" role="button" tabindex="0">
         <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
         <div class="app-tile-title">Quản lý Tệp</div>
-        <div class="app-tile-sub">Duyệt, phát video &amp; ảnh Native</div>
+        <div class="app-tile-sub">Duyệt tệp, xem ảnh &amp; phát video</div>
       </div>
       <div class="u420 app-tile" data-action="toolbox" role="button" tabindex="0">
         <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
@@ -311,6 +359,17 @@
 
   <!-- VIEW: SYSTEM -->
   <section id="view-system" class="hidden">
+    <!-- Lucian UX/UI Prompt #238 & #198 · Status Uptime Bars & Network Path Diagnosis -->
+    <div class="card" id="u238StatusHost">
+      <div class="card-header">
+        <span class="card-title">TRẠNG THÁI DỊCH VỤ &amp; UPTIME</span>
+      </div>
+      <div class="u238-banner"><span>● Đang kiểm tra dịch vụ...</span></div>
+      <div class="u238-list"></div>
+      <div class="u238-tip">Chạm vào vạch bất kỳ để xem chi tiết từng mốc</div>
+      <div id="u198SystemHost"></div>
+    </div>
+
     <div class="card">
       <div class="card-header">
         <span class="card-title">THUMBNAIL DAEMON</span>
@@ -332,7 +391,7 @@
       <div class="list-item" data-action="backup" role="button" tabindex="0">
         <div>
           <div class="list-title">Auto Backup &amp; Đồng bộ</div>
-          <div class="list-sub" id="backupStatusSub">Đang chạy ngầm qua WorkManager Native</div>
+          <div class="list-sub" id="backupStatusSub">Đồng bộ tự động ảnh &amp; video lên NAS</div>
         </div>
         <span class="badge">Mở ▸</span>
       </div>
@@ -383,27 +442,29 @@
     <div class="card" id="alertCard">
       <div class="card-header">
         <span class="card-title">CẢNH BÁO THÔNG MINH</span>
-        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:var(--ux-cyan);">
-          <input type="checkbox" id="alertEnabledChk" checked style="accent-color:var(--ux-cyan);" /> Bật chạy nền
+        <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;color:var(--ux-cyan);cursor:pointer;">
+          <span>Bật chạy nền</span>
+          <input type="checkbox" role="switch" class="u013 u013-sm" id="alertEnabledChk" checked />
         </label>
       </div>
       <div class="alert-grid">
         <label class="alert-field">
           <span>HDD (°C)</span>
-          <input id="alertHddInput" type="number" min="35" max="75" value="50" class="ux-input alert-num" />
+          <input id="alertHddInput" type="number" min="35" max="75" value="50" data-u018 data-u018-unit="°C" aria-label="Ngưỡng nhiệt độ HDD" class="ux-input alert-num" />
         </label>
         <label class="alert-field">
           <span>CPU (%)</span>
-          <input id="alertCpuInput" type="number" min="50" max="99" value="90" class="ux-input alert-num" />
+          <input id="alertCpuInput" type="number" min="50" max="99" value="90" data-u018 data-u018-unit="%" aria-label="Ngưỡng tải CPU" class="ux-input alert-num" />
         </label>
         <label class="alert-field">
           <span>Ổ đĩa (%)</span>
-          <input id="alertDiskInput" type="number" min="60" max="99" value="90" class="ux-input alert-num" />
+          <input id="alertDiskInput" type="number" min="60" max="99" value="90" data-u018 data-u018-unit="%" aria-label="Ngưỡng dung lượng ổ đĩa" class="ux-input alert-num" />
         </label>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px;">
-        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ux-text-2);">
-          <input type="checkbox" id="alertSmartChk" checked style="accent-color:var(--ux-cyan);" /> Báo lỗi S.M.A.R.T
+        <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ux-text-2);cursor:pointer;">
+          <input type="checkbox" role="switch" class="u013 u013-sm" id="alertSmartChk" checked />
+          <span>Báo lỗi S.M.A.R.T</span>
         </label>
         <button class="btn-pill primary" id="saveAlertsBtn">Lưu cảnh báo</button>
       </div>
@@ -451,56 +512,94 @@
             <span class="u415-cur" id="filesPathTitle" tabindex="0" aria-current="location">/webdav/</span>
           </nav>
         </div>
-        <span class="u426 files-count-badge" id="filesCountBadge">0</span>
-      </div>
-
-      <!-- Hàng 2: Thanh công cụ thao tác tệp tinh tế Clean Slate Glass -->
-      <div class="files-actions-bar">
-        <button class="files-act-btn" id="fileUploadBtn" title="Tải tệp lên NAS" aria-label="Tải tệp lên NAS">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <span>Tải lên</span>
-        </button>
-        <button class="files-act-btn" id="fileSelectBtn" title="Chọn nhiều tệp" aria-label="Chọn nhiều tệp">
-          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-          <span>Chọn</span>
-        </button>
-        <button class="files-act-btn" id="fileViewToggleBtn" title="Chế độ xem" aria-label="Chế độ xem">
-          <svg class="svg-ico" id="fileViewToggleIco" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          <span id="fileViewToggleText">Lưới lớn</span>
-        </button>
-        <button class="files-act-btn" id="fileRefreshBtn" title="Làm mới danh sách" aria-label="Làm mới">
-          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span>Làm mới</span>
+        <span class="files-count-badge" id="filesCountBadge">…</span>
+        <button type="button" class="files-act-btn is-icon" id="filesHeaderToggle" aria-controls="filesHeaderTools" aria-expanded="true" aria-label="Thu gọn phần đầu" title="Thu gọn phần đầu">
+          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
         </button>
       </div>
-      <div class="search-wrap" style="margin-bottom:8px;padding:4px 8px;">
-        <svg class="svg-ico" style="color:var(--ux-text-3);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="fileSearchInput" type="search" aria-label="Lọc hoặc tìm tệp" placeholder="Lọc nhanh hoặc Enter tìm toàn NAS..." />
+      <div id="trashBanner" class="trash-banner hidden">
+        <div style="min-width:0;">
+          <div style="font-size:12px;font-weight:800;color:var(--ux-rose);">Thùng rác NAS</div>
+          <div style="font-size:10.5px;color:var(--ux-text-2);">Chạm giữ tệp để Khôi phục hoặc xóa vĩnh viễn khỏi ổ đĩa</div>
+        </div>
+        <button type="button" class="btn-pill danger" id="emptyTrashBtn" style="flex-shrink:0;font-size:11.5px;padding:6px 11px;">Dọn sạch</button>
       </div>
-      <div class="chip-row">
-        <button class="chip active" data-ffilter="all">Tất cả</button>
-        <button class="chip" data-ffilter="timeline">Dòng thời gian</button>
-        <button class="chip" data-ffilter="dir">Thư mục</button>
-        <button class="chip" data-ffilter="image">Ảnh</button>
-        <button class="chip" data-ffilter="video">Video</button>
-        <button class="chip" data-fsort="name">Tên</button>
-        <button class="chip" data-fsort="date">Mới nhất</button>
-        <button class="chip" data-fsort="size">Dung lượng</button>
+      <div id="filesHeaderTools">
+        <div class="search-wrap" style="margin-bottom:7px;">
+          <svg class="svg-ico" style="color:var(--ux-text-3);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="fileSearchInput" type="search" aria-label="Lọc hoặc tìm tệp" placeholder="Lọc nhanh hoặc Enter tìm toàn NAS..." autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
+        </div>
+        <div class="files-filter-bar">
+          <div class="chip-row" role="group" aria-label="Lọc tệp">
+            <button type="button" class="chip active" data-ffilter="all">Tất cả</button>
+            <button type="button" class="chip" data-ffilter="timeline">Dòng thời gian</button>
+            <button type="button" class="chip" data-ffilter="dir">Thư mục</button>
+            <button type="button" class="chip" data-ffilter="image">Ảnh</button>
+            <button type="button" class="chip" data-ffilter="video">Video</button>
+          </div>
+          <div class="files-act-right" id="filesActionsBar">
+            <button type="button" class="files-act-btn is-icon" id="fileSelectBtn" title="Chọn nhiều tệp" aria-label="Chọn nhiều tệp" aria-pressed="false">
+              <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            </button>
+            <button type="button" class="files-act-btn is-icon" id="fileViewToggleBtn" title="Đổi chế độ hiển thị" aria-label="Đổi chế độ hiển thị">
+              <svg class="svg-ico" id="fileViewToggleIco" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span class="sr-only" id="fileViewToggleText">Lưới lớn</span>
+            </button>
+          </div>
+        </div>
+        <div class="files-sort-bar" id="filesSortBar" role="group" aria-label="Thứ tự sắp xếp tệp">
+          <button type="button" class="zoom-btn active" data-fsort="name">Tên A–Z</button>
+          <button type="button" class="zoom-btn" data-fsort="date">Mới nhất</button>
+          <button type="button" class="zoom-btn" data-fsort="size">Dung lượng</button>
+        </div>
+      </div>
+    </div>
+    <div id="batchActionBar" class="u178-dock hidden" role="toolbar" aria-label="Thao tác nhiều tệp">
+      <span class="u178-badge" id="batchCountText" role="status">0 mục</span>
+      <button type="button" class="u178-btn u178-all" id="batchSelectAllBtn" aria-label="Chọn tất cả" aria-pressed="false" title="Chọn các mục đang hiển thị">Tất cả</button>
+      <div class="u178-actions">
+        <button type="button" class="u178-btn primary hidden" id="batchRestoreBtn" aria-label="Khôi phục" title="Khôi phục">
+          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          <span>Khôi phục</span>
+        </button>
+        <button type="button" class="u178-btn" id="batchShareBtn" aria-label="Chia sẻ" title="Chia sẻ">
+          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>Chia sẻ</span>
+        </button>
+        <button type="button" class="u178-btn primary" id="batchDownloadBtn" aria-label="Tải về" title="Tải về">
+          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Tải về</span>
+        </button>
+        <button type="button" class="u178-btn danger" id="batchDeleteBtn" aria-label="Xóa" title="Xóa">
+          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+          <span>Xóa</span>
+        </button>
+        <button type="button" class="u178-btn u178-close" id="batchCancelBtn" aria-label="Hủy chọn nhiều" title="Hủy chọn"><svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
     </div>
     <div id="filesContainer"></div>
-    <nav class="hidden files-pager" id="filesPager" aria-label="Trang danh sách tệp">
-      <button type="button" class="btn-pill" id="filesPrevPageBtn">Trang trước</button>
-      <span class="u426" id="filesPageRange" role="status"></span>
-      <button type="button" class="btn-pill" id="filesNextPageBtn">Trang sau</button>
+    <nav class="hidden files-pager u043-pager" id="filesPager" aria-label="Trang danh sách tệp">
+      <div class="u043-row">
+        <button type="button" class="btn-pill u043-nav" id="filesPrevPageBtn">‹ Trước</button>
+        <div class="u043-dots" id="filesPagerDots" aria-label="Chọn trang"></div>
+        <button type="button" class="btn-pill u043-nav" id="filesNextPageBtn">Sau ›</button>
+      </div>
+      <span class="u426 u043-range" id="filesPageRange" role="status"></span>
     </nav>
-    <div id="batchActionBar" class="batch-bar hidden">
-      <span class="u426" id="batchCountText" style="font-size:12px;font-weight:800;color:var(--ux-cyan);">0 mục</span>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button class="btn-pill" id="batchShareBtn">Chia sẻ</button>
-        <button class="btn-pill primary" id="batchDownloadBtn">Tải về</button>
-        <button class="btn-pill danger" id="batchDeleteBtn">Xóa</button>
-        <button class="btn-pill" id="batchCancelBtn">✕</button>
+    <div class="u475" id="fileCreatePopover">
+      <div class="u475-sh">
+        <button type="button" class="u475-tg" aria-label="Tạo mới" title="Tạo mới" aria-haspopup="menu" aria-controls="fileCreateMenu" aria-expanded="false">
+          <span class="u475-pi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        </button>
+        <div class="u475-mn" id="fileCreateMenu" role="menu" aria-label="Tạo mới" inert>
+          <span class="u475-hl" aria-hidden="true"></span>
+          <button type="button" class="u475-it" role="menuitem" id="fileUploadBtn" tabindex="-1" style="--u475-i:0">
+            <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></i>Tải lên
+          </button>
+          <button type="button" class="u475-it" role="menuitem" id="fileNewFolderBtn" tabindex="-1" style="--u475-i:1">
+            <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5Z"/></svg></i>Tạo thư mục
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -518,7 +617,7 @@
             <div id="modalFileMeta" style="font-size:11.5px;color:var(--ux-text-2);margin-top:2px;">--</div>
           </div>
         </div>
-        <button class="zoom-btn" id="modalCancelBtn" title="Đóng" style="margin-left:8px;flex-shrink:0;">✕</button>
+        <button class="zoom-btn icon-sq" id="modalCancelBtn" aria-label="Đóng" title="Đóng" style="margin-left:8px;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
 
       <!-- Quick Action 4 Buttons -->
@@ -551,6 +650,42 @@
 
       <!-- Detail Actions List -->
       <div class="file-action-list">
+        <!-- Khôi phục từ Thùng rác (chỉ hiện trong .trash) -->
+        <div class="file-action-item hidden" id="fActRestoreRow">
+          <div class="file-action-icon" style="color:var(--ux-emerald);">
+            <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          </div>
+          <div class="file-action-text">
+            <div class="file-action-title">Khôi phục về vị trí gốc</div>
+            <div class="file-action-sub">Đưa mục này ra khỏi Thùng rác trở lại thư mục ban đầu</div>
+          </div>
+          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
+        <!-- Giải nén ZIP tại NAS (chỉ hiện với file .zip) -->
+        <div class="file-action-item hidden" id="fActUnzipRow">
+          <div class="file-action-icon" style="color:var(--ux-purple);">
+            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M12 12v7"/><polyline points="9 16 12 19 15 16"/></svg>
+          </div>
+          <div class="file-action-text">
+            <div class="file-action-title">Giải nén tại NAS</div>
+            <div class="file-action-sub">Giải nén trực tiếp sang thư mục cùng tên trên NAS</div>
+          </div>
+          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
+        <!-- Nén thư mục thành ZIP tại NAS (chỉ hiện với thư mục) -->
+        <div class="file-action-item hidden" id="fActZipRow">
+          <div class="file-action-icon" style="color:var(--ux-purple);">
+            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+          </div>
+          <div class="file-action-text">
+            <div class="file-action-title">Nén ZIP tại NAS</div>
+            <div class="file-action-sub">Tạo tệp nén .zip nhanh bằng máy chủ NAS</div>
+          </div>
+          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
         <!-- Đổi tên -->
         <div class="file-action-item" id="fActRenameToggle">
           <div class="file-action-icon" style="color:var(--ux-amber);">
@@ -593,6 +728,11 @@
             <div class="file-action-title">Sao chép liên kết WebDAV</div>
             <div class="file-action-sub">Lưu đường dẫn trực tiếp vào bộ nhớ tạm</div>
           </div>
+          <span class="u008-btn" id="fActCopyBadge" aria-hidden="true" style="pointer-events:none;min-height:28px;padding:0 8px;font-size:11px;">
+            <svg class="u008-ico-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <svg class="u008-ico-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5 9.5-9.5"/></svg>
+            <span class="u008-lbl">Chép</span>
+          </span>
         </div>
 
         <!-- Thông tin chi tiết -->
@@ -626,8 +766,8 @@
         <div style="display:flex;gap:6px;align-items:center;">
           <button class="zoom-btn" id="procSortCpuBtn">CPU</button>
           <button class="zoom-btn" id="procSortMemBtn">RAM</button>
-          <button class="zoom-btn" id="procRefreshBtn">↻</button>
-          <button class="zoom-btn" id="procCloseBtn">✕</button>
+          <button class="zoom-btn icon-sq" id="procRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="zoom-btn icon-sq" id="procCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
       <div id="procListContainer"></div>
@@ -640,10 +780,12 @@
       <div class="card-header" style="margin-bottom:10px;flex-wrap:nowrap;">
         <span class="card-title" style="white-space:nowrap;">S.M.A.R.T</span>
         <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
-          <button class="zoom-btn active" id="smartTabSummaryBtn">Tổng quan</button>
-          <button class="zoom-btn" id="smartTabRawBtn">Kỹ thuật</button>
-          <button class="zoom-btn" id="smartRefreshBtn">↻</button>
-          <button class="zoom-btn" id="smartCloseBtn">✕</button>
+          <div class="u047-seg" role="tablist" aria-label="Chế độ xem S.M.A.R.T">
+            <button type="button" class="zoom-btn active" id="smartTabSummaryBtn">Tổng quan</button>
+            <button type="button" class="zoom-btn" id="smartTabRawBtn">Kỹ thuật</button>
+          </div>
+          <button class="zoom-btn icon-sq" id="smartRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="zoom-btn icon-sq" id="smartCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
       <div id="smartCleanSummary"></div>
@@ -661,7 +803,10 @@
           </div>
           <span class="card-title">HỘP CÔNG CỤ NAS</span>
         </div>
-        <button class="zoom-btn" id="toolboxCloseBtn">✕</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="zoom-btn" data-open-palette style="color:var(--ux-cyan);" title="Tìm nhanh công cụ (Ctrl+K)">⌘ Tìm nhanh</button>
+          <button class="zoom-btn icon-sq" id="toolboxCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
       </div>
 
       <!-- Hero Card: Khóa vân tay / Sinh trắc học -->
@@ -675,105 +820,105 @@
             <div style="font-size:11px;color:var(--ux-text-2);">Đăng nhập nhanh an toàn trên máy</div>
           </div>
         </div>
-        <input type="checkbox" id="tbBioChk" style="width:20px;height:20px;accent-color:var(--ux-cyan);cursor:pointer;" />
+        <input type="checkbox" role="switch" class="u013" id="tbBioChk" aria-label="Bật khóa vân tay hoặc sinh trắc học" />
       </div>
 
       <!-- Grid các thẻ công cụ 2 cột -->
       <div class="app-grid" style="gap:8px;">
-        <div class="u420 app-tile" data-tbact="backup" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="backup" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Auto Backup</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Sao lưu ảnh/video lên NAS</div>
+          <div class="app-tile-title">Auto Backup</div>
+          <div class="app-tile-sub">Sao lưu ảnh/video lên NAS</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="duplicate" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="duplicate" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Dọn Trùng Lặp</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Động cơ Rust 3 tầng</div>
+          <div class="app-tile-title">Dọn Trùng Lặp</div>
+          <div class="app-tile-sub">Động cơ Rust 3 tầng</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="livestream" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="livestream" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Ghi Livestream</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">TikTok, FB, YouTube</div>
+          <div class="app-tile-title">Ghi Livestream</div>
+          <div class="app-tile-sub">TikTok, FB, YouTube</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="usbImport" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="usbImport" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2v14"/><polyline points="8 6 12 2 16 6"/><rect x="6" y="16" width="12" height="5" rx="2"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Nhập từ USB</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Chép trực tiếp vào NAS</div>
+          <div class="app-tile-title">Nhập từ USB</div>
+          <div class="app-tile-sub">Chép trực tiếp vào NAS</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="smb" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="smb" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Chia sẻ Samba</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Mạng Windows / Mac</div>
+          <div class="app-tile-title">Chia sẻ Samba</div>
+          <div class="app-tile-sub">Mạng Windows / Mac</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="docker" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="docker" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Docker Container</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Start / Stop container</div>
+          <div class="app-tile-title">Docker Container</div>
+          <div class="app-tile-sub">Start / Stop container</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="logs" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="logs" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Nhật Ký NAS</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Log cảnh báo &amp; lỗi</div>
+          <div class="app-tile-title">Nhật Ký NAS</div>
+          <div class="app-tile-sub">Log cảnh báo &amp; lỗi</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="nasBackup" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="nasBackup" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-yellow);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Sao Lưu Cấu Hình</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Backup hệ thống NAS</div>
+          <div class="app-tile-title">Sao Lưu Cấu Hình</div>
+          <div class="app-tile-sub">Backup hệ thống NAS</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="sleepSchedule" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="sleepSchedule" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-pink);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Lịch Ngủ Tiết Kiệm</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Tắt/ngủ NAS ban đêm</div>
+          <div class="app-tile-title">Lịch Ngủ Tiết Kiệm</div>
+          <div class="app-tile-sub">Tắt/ngủ NAS ban đêm</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="bandwidth" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="bandwidth" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Giới Hạn Tốc Độ</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Băng thông tải lên</div>
+          <div class="app-tile-title">Giới Hạn Tốc Độ</div>
+          <div class="app-tile-sub">Băng thông tải lên</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="download" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="download" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Tải qBittorrent</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Tải link &amp; torrent</div>
+          <div class="app-tile-title">Tải qBittorrent</div>
+          <div class="app-tile-sub">Tải link &amp; torrent</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="lanWhitelist" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="lanWhitelist" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">LAN Whitelist</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Dải IP tin cậy</div>
+          <div class="app-tile-title">LAN Whitelist</div>
+          <div class="app-tile-sub">Dải IP tin cậy</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="failedUploads" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="failedUploads" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Tệp Tải Lỗi</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Xem &amp; thử lại file hỏng</div>
+          <div class="app-tile-title">Tệp Tải Lỗi</div>
+          <div class="app-tile-sub">Xem &amp; thử lại file hỏng</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="photos" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="photos" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Ảnh Mới Nhất</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Xem ảnh vừa đồng bộ</div>
+          <div class="app-tile-title">Ảnh Mới Nhất</div>
+          <div class="app-tile-sub">Xem ảnh vừa đồng bộ</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="videos" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="videos" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Video Gần Đây</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Xem video trên NAS</div>
+          <div class="app-tile-title">Video Gần Đây</div>
+          <div class="app-tile-sub">Xem video trên NAS</div>
         </div>
 
-        <div class="u420 app-tile" data-tbact="trash" role="button" tabindex="0" style="padding:10px;">
+        <div class="u420 app-tile" data-tbact="trash" role="button" tabindex="0">
           <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></div>
-          <div class="app-tile-title" style="margin-top:6px;font-size:12.5px;">Thùng Rác</div>
-          <div class="app-tile-sub" style="font-size:10.5px;">Khôi phục hoặc dọn dẹp</div>
+          <div class="app-tile-title">Thùng Rác</div>
+          <div class="app-tile-sub">Khôi phục hoặc dọn dẹp</div>
         </div>
       </div>
     </div>
@@ -784,15 +929,15 @@
     <div class="ux-modal">
       <div class="card-header" style="margin-bottom:10px;">
         <span class="card-title">AUTO BACKUP &amp; ĐỒNG BỘ</span>
-        <button class="zoom-btn" id="abCloseBtn">✕</button>
+        <button class="zoom-btn icon-sq" id="abCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="list-item">
         <div><div class="list-title">Tự động sao lưu định kỳ (12h)</div><div class="list-sub">Chạy ngầm khi sạc &amp; kết nối Wi-Fi</div></div>
-        <input type="checkbox" id="abEnabledChk" style="width:18px;height:18px;accent-color:var(--ux-cyan);" />
+        <input type="checkbox" role="switch" class="u013" id="abEnabledChk" aria-label="Tự động sao lưu định kỳ" />
       </div>
       <div class="list-item">
         <div><div class="list-title">Xóa tệp trên máy sau khi sao lưu</div><div class="list-sub">Giải phóng bộ nhớ điện thoại</div></div>
-        <input type="checkbox" id="abDeleteChk" style="width:18px;height:18px;accent-color:var(--ux-cyan);" />
+        <input type="checkbox" role="switch" class="u013" id="abDeleteChk" aria-label="Xóa tệp trên máy sau khi sao lưu" />
       </div>
 
       <!-- Chế độ sao lưu chuẩn HTML5 Segmented Tabs -->
@@ -934,12 +1079,13 @@
     <div class="ux-modal">
       <div class="card-header" style="margin-bottom:10px;">
         <span class="card-title">CHIA SẺ SAMBA (SMB)</span>
-        <button class="zoom-btn" id="smbCloseBtn">✕</button>
+        <button class="zoom-btn icon-sq" id="smbCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div class="list-item">
         <div><div class="list-title">Trạng thái dịch vụ Samba</div><div class="list-sub" id="smbSubText">Đang kiểm tra...</div></div>
         <span class="badge" id="smbBadge">--</span>
       </div>
+      <div id="smbPathsBox" class="smb-path-card"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button class="btn-pill primary" id="smbToggleBtn">Bật / Tắt Samba</button>
       </div>
@@ -952,25 +1098,11 @@
       <div class="card-header" style="margin-bottom:10px;">
         <span class="card-title">DOCKER &amp; CONTAINER</span>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button class="zoom-btn" id="dockerRefreshBtn">↻</button>
-          <button class="zoom-btn" id="dockerCloseBtn">✕</button>
+          <button class="zoom-btn icon-sq" id="dockerRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="zoom-btn icon-sq" id="dockerCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
       <div id="dockerListContainer"></div>
-    </div>
-  </div>
-
-  <!-- SYSTEM LOGS MODAL -->
-  <div class="ux-modal-backdrop hidden" id="logsModal">
-    <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title">NHẬT KÝ HỆ THỐNG NAS</span>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button class="zoom-btn" id="logsRefreshBtn">↻</button>
-          <button class="zoom-btn" id="logsCloseBtn">✕</button>
-        </div>
-      </div>
-      <div id="logsListContainer"></div>
     </div>
   </div>
 
@@ -980,10 +1112,12 @@
       <div class="card-header" style="margin-bottom:10px;flex-wrap:nowrap;">
         <span class="card-title" style="white-space:nowrap;">LIVESTREAM</span>
         <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
-          <button class="zoom-btn active" id="liveTabRecordBtn">Ghi link</button>
-          <button class="zoom-btn" id="liveTabWatchBtn">Theo dõi</button>
-          <button class="zoom-btn" id="liveRefreshBtn">↻</button>
-          <button class="zoom-btn" id="liveCloseBtn">✕</button>
+          <div class="u047-seg" role="tablist" aria-label="Chế độ Livestream">
+            <button type="button" class="zoom-btn active" id="liveTabRecordBtn">Ghi link</button>
+            <button type="button" class="zoom-btn" id="liveTabWatchBtn">Theo dõi</button>
+          </div>
+          <button class="zoom-btn icon-sq" id="liveRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="zoom-btn icon-sq" id="liveCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
 
@@ -1021,7 +1155,7 @@
               <button class="zoom-btn" id="liveExSaveBtn">Lưu</button>
             </div>
           </div>
-          <input type="checkbox" id="liveExChk" style="width:18px;height:18px;accent-color:var(--ux-cyan);" />
+          <input type="checkbox" role="switch" class="u013" id="liveExChk" aria-label="Bật khung giờ nghỉ Livestream" />
         </div>
         <div id="liveWatchListContainer"></div>
       </div>
@@ -1034,8 +1168,8 @@
       <div class="card-header" style="margin-bottom:10px;">
         <span class="card-title" id="subUiTitle">--</span>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button class="zoom-btn" id="subUiRefreshBtn">↻</button>
-          <button class="zoom-btn" id="subUiCloseBtn">✕</button>
+          <button class="zoom-btn icon-sq" id="subUiRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          <button class="zoom-btn icon-sq" id="subUiCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
       <div id="subUiBody"></div>
@@ -1054,7 +1188,7 @@
           <div class="card-title" id="dupPrevTitle" style="font-size:13px;word-break:break-all;line-height:1.3;">--</div>
           <div class="list-sub" id="dupPrevFolder" style="font-size:10.5px;margin-top:2px;">--</div>
         </div>
-        <button class="zoom-btn" id="dupPrevCloseBtn">✕</button>
+        <button class="zoom-btn icon-sq" id="dupPrevCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div id="dupPrevMediaBox" style="width:100%;aspect-ratio:4/3;max-height:520px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, #0f172a 0%, #090e1a 100%);border:1px solid rgba(148,163,184,0.15);border-radius:var(--ux-radius-inner);overflow:hidden;position:relative;margin-bottom:10px;">
         <div id="dupPrevLoading" style="position:absolute;z-index:4;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--ux-text-2);font-size:12px;">
@@ -1081,8 +1215,8 @@
       </div>
       <!-- Actions -->
       <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding-top:6px;border-top:1px solid rgba(148,163,184,0.1);">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
-          <input type="checkbox" id="dupPrevCheckDel" style="width:17px;height:17px;accent-color:var(--ux-red);" />
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;">
+          <input type="checkbox" class="nas-chk" id="dupPrevCheckDel" />
           <span style="color:var(--ux-red);font-weight:700;">Đánh dấu xóa tệp này</span>
         </label>
         <div style="display:flex;gap:6px;">
@@ -1098,7 +1232,7 @@
     <div class="ux-modal" style="max-width:380px;">
       <div class="card-header" style="margin-bottom:10px;">
         <span class="card-title" style="color:var(--ux-red);">XÁC NHẬN XÓA TỆP TRÙNG LẶP</span>
-        <button class="zoom-btn" id="dupConfirmCloseBtn">✕</button>
+        <button class="zoom-btn icon-sq" id="dupConfirmCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div id="dupConfirmMsg" style="font-size:12.5px;line-height:1.5;color:var(--ux-text);margin-bottom:10px;">
         --
@@ -1108,7 +1242,7 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button class="btn-pill" id="dupConfirmCancelBtn">Hủy</button>
-        <button class="btn-pill danger" id="dupConfirmExecBtn">Xác nhận xóa vĩnh viễn</button>
+        <button class="btn-pill danger" id="dupConfirmExecBtn" data-u003-hold="1100">Giữ để xóa vĩnh viễn</button>
       </div>
     </div>
   </div>
@@ -1120,7 +1254,7 @@
         <span class="card-title" style="color:var(--ux-green);display:flex;align-items:center;gap:6px;">
           <span>⚡</span> TỰ ĐỘNG DỌN DẸP TOÀN BỘ
         </span>
-        <button class="zoom-btn" id="dupAutoCleanCloseBtn">✕</button>
+        <button class="zoom-btn icon-sq" id="dupAutoCleanCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
       <div id="dupAutoCleanMsg" style="font-size:12.5px;line-height:1.5;color:var(--ux-text);margin-bottom:10px;">
         --
@@ -1135,7 +1269,45 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button class="btn-pill" id="dupAutoCleanCancelBtn">Hủy</button>
-        <button class="btn-pill primary" id="dupAutoCleanExecBtn" style="background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 16px rgba(16,185,129,0.4);">⚡ Bắt đầu tự động dọn</button>
+        <button class="btn-pill primary" id="dupAutoCleanExecBtn" data-u003-hold="1200" style="background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 16px rgba(16,185,129,0.4);">⚡ Giữ để tự động dọn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lucian UX/UI Prompt #254, #478 & #008 · Share Dialog + QR Code + Copy-to-check -->
+  <div class="ux-modal-backdrop hidden" id="shareModal">
+    <div class="ux-modal u254-modal" role="dialog" aria-labelledby="shareModalTitle" tabindex="-1">
+      <div class="card-header" style="margin-bottom:10px;">
+        <span class="card-title" id="shareModalTitle">CHIA SẺ LIÊN KẾT &amp; MÃ QR</span>
+        <button type="button" class="zoom-btn icon-sq" id="shareCloseBtn" aria-label="Đóng hộp chia sẻ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="u254-file-pill">
+        <svg class="svg-ico" style="color:var(--ux-cyan);" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        <span class="u254-file-name" id="shareFileName">--</span>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <span style="font-size:11.5px;font-weight:700;color:var(--ux-text-2);">Thời hạn liên kết:</span>
+        <div class="u047-seg" role="group" aria-label="Thời hạn liên kết chia sẻ">
+          <button type="button" class="zoom-btn" data-share-hours="1">1h</button>
+          <button type="button" class="zoom-btn" data-share-hours="6">6h</button>
+          <button type="button" class="zoom-btn active" data-share-hours="24">24h</button>
+          <button type="button" class="zoom-btn" data-share-hours="168">7 ngày</button>
+        </div>
+      </div>
+      <div class="u478-card">
+        <div class="u478-frame" id="shareQrBox"></div>
+        <div class="u478-hint" id="shareStatusHint">Quét mã QR bằng điện thoại hoặc Smart TV để mở tệp ngay.</div>
+      </div>
+      <div class="u254-url-row">
+        <input type="text" class="u254-url-inp" id="shareUrlInput" readonly aria-label="Liên kết chia sẻ" value="" />
+        <button type="button" class="u008-btn" id="shareCopyBtn">
+          <svg class="u008-ico-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg class="u008-ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5 9.5-9.5"/></svg>
+          <span class="u008-lbl">Sao chép</span>
+        </button>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn-pill primary" id="shareNativeBtn" style="width:100%;height:38px;">Chia sẻ qua ứng dụng khác…</button>
       </div>
     </div>
   </div>
@@ -1189,10 +1361,313 @@
     </div>
   </div>
 
-  <div class="ux-toast nas-notification" id="uxToast" role="status" aria-atomic="true">
-    <svg class="nas-notification-icon" viewBox="0 0 24 24" aria-hidden="true"><path /></svg>
-    <div><strong id="uxToastTitle"></strong><div id="uxToastMessage"></div></div>
+  <!-- Lucian UX/UI Prompt #046 · Command Palette -->
+  <div class="ux-modal-backdrop u046-backdrop hidden" id="commandPaletteModal">
+    <div class="ux-modal u046-modal" role="dialog" aria-labelledby="u046Input" tabindex="-1">
+      <div class="u046-search">
+        <svg class="svg-ico" style="color:var(--ux-cyan);" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" class="u046-input" id="u046Input" placeholder="Gõ tên công cụ (VD: quét trùng, lịch ngủ, samba, qr)..." aria-label="Tìm nhanh công cụ NAS" autocomplete="off" spellcheck="false" />
+        <button type="button" class="zoom-btn icon-sq" id="u046CloseBtn" aria-label="Đóng bảng lệnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="u046-list" id="u046List" role="listbox" aria-label="Danh sách lệnh nhanh"></div>
+    </div>
   </div>
+
+  <!-- ARCHIVE (ZIP / UNZIP) PROGRESS MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop hidden" id="archiveProgressModal" style="z-index:9997;">
+    <div class="ux-modal arc-modal" role="dialog" aria-labelledby="arcKindBadge" tabindex="-1">
+      <div class="card-header" style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:7px;">
+          <span class="card-title" id="arcKindBadge">GIẢI NÉN TẠI NAS</span>
+          <span class="arc-engine-pill" id="arcEnginePill">Tốc độ cao</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="zoom-btn" id="arcMinimizeBtn" title="Thu gọn xuống đảo động">Thu gọn ▾</button>
+          <button type="button" class="zoom-btn icon-sq" id="arcCloseBtn" aria-label="Đóng tiến trình nén/giải nén"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+      </div>
+
+      <div class="arc-hero">
+        <div class="arc-orb" id="arcHeroOrb" data-state="running">
+          <span class="arc-orb-ring" aria-hidden="true"></span>
+          <!-- Icon Archive (running) -->
+          <svg class="arc-ico arc-ico-run" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/>
+            <rect x="2" y="4" width="20" height="4" rx="1"/>
+            <path d="M12 11v6"/><path d="M9.5 14.5 12 17l2.5-2.5"/>
+          </svg>
+          <!-- Icon Done -->
+          <svg class="arc-ico arc-ico-ok" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5 12.5 4.5 4.5 9.5-9.5"/>
+          </svg>
+          <!-- Icon Error -->
+          <svg class="arc-ico arc-ico-err" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <div class="arc-hero-meta">
+          <div class="arc-filename" id="arcFileName">--</div>
+          <div class="arc-status" id="arcStatusMsg">Đang khởi tạo tác vụ trên NAS...</div>
+        </div>
+        <div class="arc-pct" id="arcPctVal">0%</div>
+      </div>
+
+      <div class="arc-prog-box">
+        <div class="arc-bar-track">
+          <div class="arc-bar-fill is-indeterminate" id="arcProgFill" style="width:100%;"></div>
+        </div>
+        <div class="arc-stats-row">
+          <span id="arcBytesText">Đang xử lý trực tiếp trên ổ đĩa NAS</span>
+          <b id="arcSpeedText">--</b>
+        </div>
+      </div>
+
+      <div class="arc-actions">
+        <button type="button" class="btn-pill" id="arcBgBtn">Chạy nền</button>
+        <button type="button" class="btn-pill primary hidden" id="arcDoneBtn">Hoàn tất</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHOTO LIGHTBOX VIEWER MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop pv-backdrop hidden" id="photoViewerModal" style="z-index:10000;">
+    <div class="ux-modal pv-modal" role="dialog" aria-labelledby="pvFileName" tabindex="-1">
+      <div class="pv-topbar">
+        <button type="button" class="pv-icon-btn" id="pvCloseBtn" aria-label="Đóng trình xem ảnh">
+          <svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="pv-title-wrap">
+          <div class="pv-title" id="pvFileName">--</div>
+          <div class="pv-sub" id="pvFileSub">--</div>
+        </div>
+        <span class="pv-count-pill" id="pvCountBadge">1 / 1</span>
+      </div>
+
+      <div class="pv-stage" id="pvStage">
+        <img id="pvBlurImg" class="pv-blur-bg" alt="" aria-hidden="true" draggable="false" />
+        <div id="pvLoading" class="pv-loading">
+          <div class="ux-spinner" style="width:28px;height:28px;"></div>
+        </div>
+        <img id="pvFullImg" class="pv-full-img" alt="" draggable="false" />
+        <button type="button" class="pv-nav-btn pv-prev" id="pvPrevBtn" aria-label="Ảnh trước">‹</button>
+        <button type="button" class="pv-nav-btn pv-next" id="pvNextBtn" aria-label="Ảnh tiếp theo">›</button>
+      </div>
+
+      <div class="pv-exif-card hidden" id="pvExifBox">
+        <div class="pv-exif-title">THÔNG TIN ẢNH &amp; EXIF</div>
+        <div class="pv-exif-grid" id="pvExifGrid"></div>
+      </div>
+
+      <div class="pv-dock">
+        <button type="button" class="pv-dock-btn" id="pvDownloadBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Tải về</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="pvShareBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>Chia sẻ</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="pvInfoBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span>EXIF</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="pvExternalBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span>Mở ngoài</span>
+        </button>
+        <button type="button" class="pv-dock-btn is-danger" id="pvDeleteBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span>Xóa</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- IP APPROVAL SECURITY MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop hidden" id="ipApprovalModal" style="z-index:10001;">
+    <div class="ux-modal ip-modal" role="alertdialog" aria-labelledby="ipApprovalTitle" tabindex="-1">
+      <div class="ip-shield-wrap">
+        <div class="ip-shield-orb" id="ipShieldOrb">
+          <svg class="svg-ico" style="width:26px;height:26px;" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
+        <div class="card-title" id="ipApprovalTitle" style="color:var(--ux-orange);font-size:14px;">CẢNH BÁO BẢO MẬT KẾT NỐI</div>
+        <div class="list-sub" id="ipAppCountdown">Phát hiện thiết bị mới yêu cầu truy cập NAS</div>
+      </div>
+
+      <div class="ip-addr-card">
+        <div class="ip-addr-lbl">ĐỊA CHỈ IP KẾT NỐI</div>
+        <div class="ip-addr-val" id="ipAppAddress">--</div>
+        <span class="badge" id="ipAppRiskBadge">Mạng nội bộ</span>
+      </div>
+
+      <div class="ip-msg" id="ipAppMessage">Thiết bị chưa nằm trong danh sách tin cậy. Bạn có muốn cấp quyền truy cập không?</div>
+
+      <div class="ip-actions">
+        <button type="button" class="btn-pill danger" id="ipAppDenyBtn" style="flex:1;height:40px;">Chặn IP</button>
+        <button type="button" class="btn-pill primary" id="ipAppApproveBtn" style="flex:1;height:40px;">Cho phép</button>
+      </div>
+      <button type="button" class="hidden" id="ipAppHiddenCloseBtn" aria-hidden="true"></button>
+    </div>
+  </div>
+
+  <!-- CREATE NEW FOLDER MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop hidden" id="createFolderModal" style="z-index:9996;">
+    <div class="ux-modal" style="max-width:380px;" role="dialog" aria-labelledby="cfModalTitle" tabindex="-1">
+      <div class="card-header" style="margin-bottom:10px;">
+        <span class="card-title" id="cfModalTitle">TẠO THƯ MỤC MỚI</span>
+        <button type="button" class="zoom-btn icon-sq" id="cfCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="list-sub" id="cfLocationHint" style="margin-bottom:8px;">Tạo thư mục con tại vị trí đang mở trên NAS</div>
+      <input type="text" class="ux-input" id="cfNameInput" placeholder="Nhập tên thư mục mới..." autocomplete="off" style="margin:0 0 12px;" />
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn-pill" id="cfCancelBtn">Hủy</button>
+        <button type="button" class="btn-pill primary" id="cfConfirmBtn">Tạo thư mục</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TEXT / CODE PREVIEW MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop hidden" id="textViewerModal" style="z-index:9999;">
+    <div class="ux-modal" style="max-width:540px;" role="dialog" aria-labelledby="tvFileName" tabindex="-1">
+      <div class="card-header" style="margin-bottom:10px;">
+        <div style="min-width:0;flex:1;padding-right:8px;">
+          <div class="card-title" id="tvFileName" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">--</div>
+          <div class="list-sub" id="tvFileMeta">--</div>
+        </div>
+        <button type="button" class="zoom-btn icon-sq" id="tvCloseBtn" aria-label="Đóng xem văn bản"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <pre class="tv-pre" id="tvContentBox">Đang tải nội dung tệp...</pre>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button type="button" class="btn-pill" id="tvCopyBtn">Sao chép</button>
+        <button type="button" class="btn-pill" id="tvDownloadBtn">Tải về</button>
+        <button type="button" class="btn-pill primary" id="tvExternalBtn">Mở app ngoài</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HTML5 VIDEO PLAYER LIGHTBOX MODAL · Clean Slate Glass -->
+  <div class="ux-modal-backdrop pv-backdrop hidden" id="videoViewerModal" style="z-index:10000;">
+    <div class="ux-modal pv-modal" role="dialog" aria-labelledby="vvFileName" tabindex="-1">
+      <div class="pv-topbar">
+        <button type="button" class="pv-icon-btn" id="vvCloseBtn" aria-label="Đóng trình phát video">
+          <svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="pv-title-wrap">
+          <div class="pv-title" id="vvFileName">--</div>
+          <div class="pv-sub" id="vvFileSub">--</div>
+        </div>
+        <span class="pv-count-pill" id="vvCountBadge">1 / 1</span>
+      </div>
+
+      <div class="pv-stage" id="vvStage">
+        <img id="vvBlurImg" class="pv-blur-bg" alt="" aria-hidden="true" draggable="false" />
+        <video id="vvVideo" class="vv-video" controls autoplay playsinline preload="metadata"></video>
+        <div id="vvFallbackBox" class="vv-fallback hidden">
+          <div style="font-size:34px;">🎬</div>
+          <div style="font-size:14px;font-weight:800;color:var(--ux-text);" id="vvFallbackTitle">Định dạng video cần bộ giải mã mở rộng</div>
+          <div style="font-size:12px;color:var(--ux-text-2);max-width:290px;">Codec âm thanh/hình ảnh của tệp này được hỗ trợ đầy đủ qua VLC hoặc trình phát chuyên dụng trên máy.</div>
+          <button type="button" class="btn-pill primary" id="vvFallbackExtBtn" style="padding:8px 18px;">▶ Phát bằng VLC / App ngoài</button>
+        </div>
+        <button type="button" class="pv-nav-btn pv-prev" id="vvPrevBtn" aria-label="Video trước">‹</button>
+        <button type="button" class="pv-nav-btn pv-next" id="vvNextBtn" aria-label="Video tiếp theo">›</button>
+      </div>
+
+      <div class="vv-speed-bar" role="group" aria-label="Tốc độ phát">
+        <button type="button" class="vv-spd-btn" data-vvspd="0.75">0.75×</button>
+        <button type="button" class="vv-spd-btn active" data-vvspd="1">1×</button>
+        <button type="button" class="vv-spd-btn" data-vvspd="1.25">1.25×</button>
+        <button type="button" class="vv-spd-btn" data-vvspd="1.5">1.5×</button>
+        <button type="button" class="vv-spd-btn" data-vvspd="2">2×</button>
+      </div>
+
+      <div class="pv-dock">
+        <button type="button" class="pv-dock-btn" id="vvDownloadBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Tải về</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="vvShareBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>Chia sẻ</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="vvPipBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1"/></svg>
+          <span>Toàn màn</span>
+        </button>
+        <button type="button" class="pv-dock-btn" id="vvExternalBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>VLC / Ngoài</span>
+        </button>
+        <button type="button" class="pv-dock-btn is-danger" id="vvDeleteBtn">
+          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span>Xóa</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HTML5 BIOMETRIC LOCK OVERLAY · Clean Slate Glass -->
+  <div class="ux-modal-backdrop bio-lock-backdrop hidden" id="biometricLockModal" style="z-index:10050;">
+    <div class="ux-modal" style="max-width:360px;text-align:center;" role="alertdialog" aria-labelledby="bioLockTitle" tabindex="-1">
+      <div class="bio-lock-orb" id="bioLockOrb" role="button" tabindex="0" aria-label="Chạm để mở khóa vân tay">
+        <svg class="svg-ico" style="width:42px;height:42px;" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.41-2.3.41-4.02 0-3.1-1.63-5.23-4.2-5.78"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.9.57-3"/><path d="M14 13.12c0 2.38 0 4.38.74 6.88"/><path d="M19 12a7 7 0 0 0-1.5-4.33"/><path d="M9.88 5.4a6 6 0 0 1 4.24 0"/><path d="M12 6a4 4 0 0 1 3.5 2"/></svg>
+      </div>
+      <div class="card-title" id="bioLockTitle" style="font-size:15px;justify-content:center;margin-bottom:6px;">KHÓA BẢO MẬT NAS</div>
+      <div class="list-sub" id="bioLockSub" style="margin-bottom:14px;">Chạm biểu tượng vân tay để tiếp tục phiên làm việc an toàn</div>
+      <div id="bioLockErr" class="list-sub hidden" style="color:var(--ux-red);margin-bottom:12px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-pill" id="bioLockFallbackBtn" style="flex:1;height:40px;">Đăng nhập lại</button>
+        <button type="button" class="btn-pill primary" id="bioLockAuthBtn" style="flex:1;height:40px;">Mở khóa</button>
+      </div>
+      <button type="button" class="hidden" id="bioLockHiddenCloseBtn" aria-hidden="true"></button>
+    </div>
+  </div>
+
+  <!-- HTML5 SCREEN RECORDING FLOATING BANNER · Clean Slate Glass -->
+  <div id="screenRecBanner" class="srec-banner hidden" role="status" aria-live="polite">
+    <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+      <span class="srec-dot" aria-hidden="true"></span>
+      <div style="min-width:0;">
+        <div id="srecTimeLine" style="font-size:12.5px;font-weight:800;color:var(--ux-text);font-variant-numeric:tabular-nums;">Đang quay màn hình: 00:00</div>
+        <div id="srecSegLine" style="font-size:10.5px;color:var(--ux-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;">Đang tải trực tiếp lên NAS...</div>
+      </div>
+    </div>
+    <button type="button" class="btn-pill danger" id="srecStopBtn" style="flex-shrink:0;padding:6px 12px;font-size:11.5px;">Dừng</button>
+  </div>
+
+  <!-- UNIFIED HTML5 FLOATING TOP-GLOW DOCK NAVBAR (4 tabs) -->
+  <nav class="nas-bnav" id="nasBottomNav" aria-label="Điều hướng chính">
+    <span class="nas-bnav-glow" aria-hidden="true"></span>
+    <button type="button" class="nas-bnav-btn active" data-nav-tab="dashboard" aria-current="page">
+      <span class="nas-bnav-ico" aria-hidden="true">
+        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><path d="m3 9.5 9-7 9 7V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20z"/><polyline points="9 21.5 9 13 15 13 15 21.5"/></svg>
+        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M11.37 2.24a1 1 0 0 1 1.26 0l8 6.4A1 1 0 0 1 21 9.42V20a2 2 0 0 1-2 2h-4a1 1 0 0 1-1-1v-6h-4v6a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V9.42a1 1 0 0 1 .37-.78l8-6.4z"/></svg>
+      </span>
+      <span class="nas-bnav-lbl">Trang chủ</span>
+    </button>
+    <button type="button" class="nas-bnav-btn" data-nav-tab="apps">
+      <span class="nas-bnav-ico" aria-hidden="true">
+        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></svg>
+      </span>
+      <span class="nas-bnav-lbl">Ứng dụng</span>
+    </button>
+    <button type="button" class="nas-bnav-btn" data-nav-tab="files">
+      <span class="nas-bnav-ico" aria-hidden="true">
+        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.58a2 2 0 0 1 1.42.59L11.91 6H18.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11z"/></svg>
+      </span>
+      <span class="nas-bnav-lbl">Tệp</span>
+    </button>
+    <button type="button" class="nas-bnav-btn" data-nav-tab="system">
+      <span class="nas-bnav-ico" aria-hidden="true">
+        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M4 3h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 8h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm2 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+      </span>
+      <span class="nas-bnav-lbl">Hệ thống</span>
+    </button>
+  </nav>
+
+  <div class="ux-toast u435" id="uxToast" role="region" aria-label="Thông báo" aria-live="polite"></div>
   <script src="buttons-438.js"></script>
   <script src="breadcrumb-415.js"></script>
   <script src="storage-472.js"></script>
@@ -1200,6 +1675,24 @@
   <script src="sync-080.js"></script>
   <script src="performance-277.js"></script>
   <script src="account-408.js"></script>
+  <script src="search-429.js"></script>
+  <script src="system-logs-074.js"></script>
+  <script src="toast-435.js"></script>
+  <script src="tabs-039.js"></script>
+  <script src="pagination-043.js"></script>
+  <script src="files-motion-308.js"></script>
+  <script src="pull-refresh-085.js"></script>
+  <script src="slider-017.js"></script>
+  <script src="stepper-018.js"></script>
+  <script src="share-qr-254.js"></script>
+  <script src="bottom-sheet-336.js"></script>
+  <script src="dynamic-island-459.js"></script>
+  <script src="hold-confirm-003.js"></script>
+  <script src="treemap-152.js"></script>
+  <script src="compare-060.js"></script>
+  <script src="status-net-238.js"></script>
+  <script src="command-palette-046.js"></script>
+  <script src="file-create-475.js"></script>
   <script src="app.js"></script>
   <script src="stats-426.js"></script>
 </body>

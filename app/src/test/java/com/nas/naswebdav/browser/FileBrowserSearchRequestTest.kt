@@ -144,6 +144,7 @@ class FileBrowserSearchRequestTest {
     @Test
     fun `folder scope decodes spaces and accents while preserving a literal plus`() = runBlocking {
         val folder = base + "T%C3%A0i%20li%E1%BB%87u+%25_/"
+        assertEquals("Tài liệu+%_", relativeWebDavSearchRoot(base, folder))
         server.enqueue(MockResponse().setBody("""{"ok":true,"items":[]}"""))
         viewModel.openSpecificUrl(folder, "Documents")
         val listing = server.takeRequest(2, TimeUnit.SECONDS)
@@ -153,7 +154,7 @@ class FileBrowserSearchRequestTest {
         server.enqueue(MockResponse().setBody("""{"success":true,"index_ready":true,"results":[]}"""))
         viewModel.searchGlobal("anh")
         val request = server.takeRequest(2, TimeUnit.SECONDS)
-        assertEquals("Tài liệu+%_", request?.requestUrl?.queryParameter("root"))
+        assertEquals("", request?.requestUrl?.queryParameter("root"))
         awaitCondition { !viewModel.isSearchActive.value }
     }
 

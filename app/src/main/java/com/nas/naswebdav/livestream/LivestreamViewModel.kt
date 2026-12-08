@@ -41,10 +41,6 @@ class LivestreamViewModel(
         private set
     var isStartingLivestream by androidx.compose.runtime.mutableStateOf(false)
         private set
-    // SPEC_LIVESTREAM_LIMITS §4.1: cap/active tu server (GET /api/admin/limits),
-    // fallback 2 khi server cu. Pre-flight dung 2 bien nay de chan som.
-    var serverLivestreamCap by androidx.compose.runtime.mutableStateOf(2)
-        private set
     var serverLivestreamActive by androidx.compose.runtime.mutableStateOf(0)
         private set
     // SPEC §4.2: ma loi co cau truc thay prefix tieng Viet gion.
@@ -191,31 +187,6 @@ class LivestreamViewModel(
         livestreamMessage = message
     }
 
-    // SPEC_LIVESTREAM_LIMITS §4.1: refresh cap dong tu GET /api/admin/limits.
-    // Server cu (404) -> giu fallback cap=2, khong crash.
-    fun fetchAdminLimits() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
-                if (apiBase.isBlank()) return@launch
-                val req = okhttp3.Request.Builder()
-                    .url("$apiBase${AppConfig.ApiEndpoints.ADMIN_LIMITS}").get()
-                    .let(WebDavManager::tagCurrentAuth).build()
-                NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string() ?: "{}"
-                    val json = org.json.JSONObject(body)
-                    val cap = json.optInt("livestream_max_concurrent", -1)
-                    withContext(Dispatchers.Main) {
-                        if (cap in 1..8) serverLivestreamCap = cap
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                android.util.Log.w("Livestream", "fetchAdminLimits: ${e.message}")
-            }
-        }
-    }
-
     fun fetchLivestreamQueue() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -319,7 +290,6 @@ class LivestreamViewModel(
     // Goi khi mo dialog / app foreground (thay cho sync rieng le cu).
     fun refreshLivestreamState(context: android.content.Context) {
         fetchLivestreamStatusOnly(context)
-        fetchAdminLimits()
         fetchLivestreamQueue()
     }
 
@@ -391,18 +361,15 @@ class LivestreamViewModel(
             throw LivestreamApiException(
                 msg,
                 structured?.code ?: "",
-                structured?.cap ?: -1,
                 structured?.active ?: -1,
                 structured?.retryAfterS ?: 0L
             )
         }
     }
 
-    /** SPEC §4.2: exception giu code/cap/active de dialog render CTA. */
     class LivestreamApiException(
         message: String,
         val code: String = "",
-        val cap: Int = -1,
         val active: Int = -1,
         val retryAfterS: Long = 0L
     ) : Exception(message)
@@ -470,18 +437,6 @@ class LivestreamViewModel(
     }
 
     fun startLivestreamRecord(url: String, quality: String = "best", referer: String = "", userAgent: String = "") {
-        // SPEC §4.1 pre-flight: chan som khi active >= cap, khong POST thua.
-        // Van cho phep [Cho vao hang doi] tu dialog (qua enqueueLivestreamQueue).
-        val knownActive = serverLivestreamActive.takeIf { it > 0 } ?: activeLivestreams.size
-        if (knownActive >= serverLivestreamCap && serverLivestreamCap > 0) {
-            setLivestreamStructuredError(
-                "MAX_STREAMS",
-                "NAS đang bận ($knownActive/$serverLivestreamCap) — cho vào hàng đợi để tự ghi khi có slot.",
-                60L
-            )
-            fetchLivestreamQueue()
-            return
-        }
         isStartingLivestream = true
         isLivestreamError = false
         livestreamErrorCode = ""
@@ -520,19 +475,17 @@ class LivestreamViewModel(
                     livestreamMessage = "✅ Đã gửi lệnh ghi"
                 }
                 fetchLivestreamStatusOnly(NasApplication.instance.applicationContext)
-                fetchAdminLimits()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 val apiEx = e as? LivestreamApiException
                 withContext(Dispatchers.Main) {
                     if (apiEx != null) {
-                        if (apiEx.cap in 1..8) serverLivestreamCap = apiEx.cap
                         if (apiEx.active >= 0) serverLivestreamActive = apiEx.active
                         setLivestreamStructuredError(
                             apiEx.code.ifBlank { "API_ERROR" },
                             apiEx.message ?: "Lỗi: ${e.message}",
                             apiEx.retryAfterS
                         )
-                        if (apiEx.code == "MAX_STREAMS") fetchLivestreamQueue()
+                        if (apiEx.code == "NAS_BUSY" || apiEx.code == "MAX_STREAMS") fetchLivestreamQueue()
                     } else {
                         setLivestreamStructuredError("", "Lỗi: ${e.message}")
                     }
@@ -625,10 +578,9 @@ class LivestreamViewModel(
                 val req = okhttp3.Request.Builder().url("$apiBase${AppConfig.ApiEndpoints.SOCIAL_DOWNLOAD}").post(body).let(WebDavManager::tagCurrentAuth).build()
                 NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
                     val respBody = resp.body?.string() ?: ""
-                    val socialCode = runCatching { org.json.JSONObject(respBody).optString("code", "") }.getOrDefault("")
                     val socialErr = runCatching { org.json.JSONObject(respBody).optString("error", "") }.getOrDefault("")
                     withContext(Dispatchers.Main) {
-                        socialExtractStatus = if (resp.isSuccessful) "✅ Đã lưu vào $saveFolder" else if (socialCode == "MAX_DOWNLOADS" && socialErr.isNotBlank()) socialErr else if (socialErr.isNotBlank()) socialErr else "Lỗi"
+                        socialExtractStatus = if (resp.isSuccessful) "✅ Đã lưu vào $saveFolder" else if (socialErr.isNotBlank()) socialErr else "Lỗi"
                         if (resp.isSuccessful) {
                             socialDownloadHistory = socialDownloadHistory + SocialDownloadItem(
                                 url = url, platform = "direct", isSuccess = true, timestamp = System.currentTimeMillis()

@@ -1,6 +1,6 @@
 # NASWebDAV · Bàn giao
 
-Cập nhật 2026-11-26 trên nhánh `codex-wip-20261114`. Đọc cùng `AGENTS.md`. Checkout UNC dùng chung với agent khác. Đối chiếu diff và [hộp thư phối hợp](.collaboration/codex-to-antigravity.md) trước khi sửa tệp chung.
+Cập nhật 2026-12-07 trên nhánh `codex-wip-20261114`. Đọc cùng `AGENTS.md`. Checkout dùng chung với agent khác. Đối chiếu diff và [hộp thư phối hợp](.collaboration/codex-to-antigravity.md) trước khi sửa tệp chung.
 
 ## WebView và bằng chứng
 
@@ -184,3 +184,79 @@ Pytest với hai binary Windows mới đạt 356 ca, bỏ qua 6 ca phụ thuộc
   - Đồng bộ toàn bộ WIP `nas_hasher` (21/21 Rust tests, ARM64 `GLIBC_2.18`), `nas_api_server.py`, `rust_bridge.py`, `nas_work_coordinator.py` lên `/opt/` (backup `/opt/nas-full-rollback.20261205/`), khớp 100% MD5 cả 7 tệp giữa workspace và NAS; `pytest` đạt **377 passed, 6 skipped**.
   - Kiểm tra HTTP thật có xác thực (`Basic Auth`) trên NAS `127.0.0.1:5050`: `GET /api/search` trả `200 OK` (`kim anh` **19,47–20,06 ms**, `jpg` **44,43–44,66 ms**, `kim` 300 mục **42,04–44,22 ms**), `/api/status` **9,20 ms**, `/api/media/recent?kind=image` **71,24 ms**.
   - Kiểm tra thao tác ghi/xóa thật trên thư mục cô lập `_antigravity_e2e_20261205/` & `/tmp/` tại NAS: `POST /api/files/sync_mutation` (`200`, `synced=6`); `POST /api/zip` (`200`, `files_compressed=3`, `zip_size=715`, `testzip()` OK) + `POST /api/file/unzip` (`200`, `extracted=3`, khớp byte-for-byte kể cả tên tiếng Việt có dấu `+%`); `clean_aged_shallow_tmp_rust("/tmp")` xóa đúng 2 rác quá hạn và giữ nguyên tệp mới; `POST /api/disk/scan_duplicates` (`200`, `engine=rust_rayon`, `detected_groups=1`, `detected_wasted_bytes=4800`, `read_errors=0`, `server_auto_clean=True` tự giữ lại `dup_a.bin` và xóa `dup_b.bin`); `POST /api/disk/trash_batch` (`200`, `success_count=2`). Toàn bộ thư mục và dòng test đã dọn sạch sau khi chạy.
+## 06/12/2026 — Xác nhận bản vá ZIP đang chạy qua Tailscale
+
+- `/opt/nas_api_server.py` có MD5 `ef8e71fd4b9b02e7404e5ac6630b9c31`, khớp nguồn trên E:. Dịch vụ đang chạy bản này. Thư viện Rust đang cài nạp được bằng `ctypes` trên NAS.
+- Fixture qua API thật xác nhận tạo ZIP, kiểm tra CRC, giải nén đúng nội dung và trả HTTP 400 cho ZIP bị cắt. `GET /api/lan/whitelist` trả 23 IP và 0 subnet. Lượt kiểm tra không thay đổi whitelist hay khởi động lại NAS.
+- Pytest với hai CLI Rust đạt 378 ca, bỏ qua 6 ca do nền tảng. `:app:assembleDebug` tạo APK phiên bản `1.3.220`, mã 220. Khi thử cài đè, ADB không thấy Galaxy nên APK chưa được cài.
+
+### Tiến trình giải nén ZIP
+
+- Hộp thoại Android chung cho luồng Tệp và WebView báo tên ZIP, byte đã ghi, tổng byte giải nén, phần trăm và kết quả cuối. App đọc API theo mã tác vụ mỗi giây. WorkManager giữ kết quả cuối để hiện thông báo chính xác.
+- NAS duy trì số byte trong thời gian POST giải nén. Rust báo mỗi MiB qua C-ABI. Khi thư viện cũ thiếu callback, Python đọc theo từng MiB. APK mới và backend mới cần chạy cùng nhau để có số liệu.
+- Pytest đạt 379 ca, bỏ qua 6 do nền tảng. Fixture đọc được 1 MiB / 3 MiB trước khi mục ZIP duy nhất hoàn thành. APK debug build thành công. Bản ARM64 glibc 2.24 được nạp thử bằng `ctypes` trên NAS Debian 9, xác nhận callback ở từng MiB và lần ghi cuối. Chưa thử ZIP 8 GB, cài APK mới hoặc thay backend đang chạy.
+- APK đã cài đè qua ADB, giữ dữ liệu ứng dụng. Backend tiến trình sau đó đã được triển khai qua Tailscale bằng cách ghép riêng ba hàm và route ZIP lên bản đang chạy, cùng bridge và thư viện ARM64. MD5 trên NAS lần lượt là `6523648dc2429b8bdb6fd254b53c74fb`, `c817ba356985586ab88aaafd7097e2ce3`, `5a12c470900d9fa1693da55c901ac845`. Bản khôi phục nằm tại `/srv/dev-disk-by-label-data/.nas-zip-progress-QO4c5DLY/rollback-V8LMQ6gf`.
+- API thật trả tiến trình 4 MiB / 64 MiB khi đang giải nén một mục, rồi trả HTTP 200. Tiến trình FFmpeg đang ghi tiếp tục chạy sau khi cập nhật. Chưa chạy tệp ZIP 8 GB của người dùng.
+
+## 07/12/2026 — Vá ZIP >4 GiB, Rà soát bảo mật & điểm nghẽn toàn dự án (`1.3.222`) & Bàn giao phối hợp cho Codex
+
+### 1. Hành vi đã chốt (Quạt PWM, Tạm dừng tác vụ nền HDD, ZIP64 & Hiệu năng/Bảo mật)
+- **Điều khiển quạt PWM & Tạm dừng tác vụ nền theo nhiệt độ/I/O HDD (`backend/nas_api_server.py` — Codex phụ trách hoàn thiện & deploy chốt):**
+  - Khi NAS khởi động lại (`_restore_fan_state_on_boot`), giữ nguyên mức PWM thực tế hiện tại thay vì ép quạt về `0%` ở chế độ tự động (`auto`) hoặc tùy chỉnh (`custom`); watchdog đọc mức PWM thực tế và giữ quạt chạy ổn định trong vùng trễ (hysteresis).
+  - Watchdog là nơi duy nhất áp dụng PWM cho chế độ `auto`/`custom` (qua `_fan_decide_target`); API cấu hình chỉ lưu ngưỡng, và logic quyết định dùng chung giữ nguyên thời gian chờ **10 phút** trước khi tắt quạt.
+  - Tác vụ bảo trì nền nặng (`_background_heavy_work_allowed` / `_target_hdd_io_busy`) tự động tạm dừng khi nhiệt độ HDD đạt **≥ 50°C** hoặc mức bận I/O của ổ từ `/sys/block/<disk>/stat` duy trì **≥ 60%** qua khoảng đo ít nhất **2 giây**.
+- **Nén/Giải nén ZIP dung lượng lớn & tên tiếng Việt (`ANTIGRAVITY-068` — `1.3.221` / `nas_hasher 0.1.2`):**
+  - Đã xóa tệp `/srv/dev-disk-by-label-data/New folder/Thư mục 1.zip` bị cụt ở mốc 8,83 GiB từ phiên cũ (thiếu EOCD `PK\x05\x06`), giải phóng 8,83 GiB trên NAS và giữ nguyên thư mục gốc `Thư mục 1` (3.579 tệp).
+  - Android `LongRunningApiWorker.kt`: áp dụng `readTimeout = 6 giờ` và tắt tự động `Result.retry()` cho cả `ZIP` lẫn `UNZIP`; `SmartToolsViewModel` & `FileBrowserViewModel` dùng `ExistingWorkPolicy.KEEP` theo `relativePath`; `String.toNasDisplayName()` giải mã chuẩn UTF-8 bảo toàn dấu `+`.
+  - Rust `archive_worker.rs`: `zip_options_for_size` tự bật ZIP64 (`large_file(true)`) khi kích thước tệp `>= 0xFFF0_0000` (trừ hao 1 MiB Deflate) và kiểm tra `File::open` trước `start_file`.
+- **Bảo mật & Triệt tiêu điểm nghẽn toàn dự án (`ANTIGRAVITY-070` — `1.3.222` / `nas_hasher 0.1.3` / `nas_indexer 0.1.3`):**
+  - **Các chốt trong `backend/nas_api_server.py` mà Codex CẦN GIỮ NGUYÊN khi sửa tiếp & deploy:**
+    1. `@requires_auth` trên `GET /api/search` (`api_fast_search`, đặt `def requires_auth` phía trên route này).
+    2. Gộp batch `POST /api/files/sync_mutation` chạy trên 1 kết nối SQLite duy nhất với `SAVEPOINT sp_sync_mut` từng mục, 1 lần `bump_catalogue_revision` + `commit()` + `schedule_fts_rebuild()`, kèm khóa phạm vi B-tree `path >= ? AND path < ?` trước `substr(...)` trong `_sync_file_mutation`.
+    3. Fast-return guard không khóa ghi DDL lặp lại ở `_hash_db()` và `_fingerprint_db()`; các covering/partial/timestamp indexes (`idx_file_time_path(mtime DESC,path,name,size,mime) WHERE is_dir=0`, `idx_file_image_path`, `idx_ai_tags_rev_cat_path`, `idx_system_logs_ts`, `idx_temp_hist_ts`, `idx_metrics_hist_ts`).
+    4. Đóng `conn` trong `finally` tại `api_metrics_history` & `api_temperature_history`; đưa `os.stat` và ghi SQLite ra ngoài `_THUMB_NEG_CACHE_LOCK`; `_THUMB_STATUS_COUNTS_CACHE` theo `(INDEX_DB_PATH, catalogue_revision)`; cache `2,5s` ở `api_processes`; gộp `WHERE path IN (...)` ở `api_fingerprint_lookup`; memoize `realpath` thư mục cha ở `_duplicate_report_missing_paths` (giữ điều kiện `if len(groups) > 500:` ở `_refresh_duplicate_report_from_disk`).
+  - **Bridge & Rust (`backend/rust_bridge.py`, `nas_indexer 0.1.3`, `nas_hasher 0.1.3`):**
+    - `scan_directory_entries` ưu tiên gọi trực tiếp C-ABI zero-GIL `nas_indexer_scan_dir_json` trong tiến trình; `scan_directory`, `top_dirs_usage`, `storage_summary` chuyển sang làn RPC `"read"` (`_INDEXER_FAST_OPS`).
+    - `nas_indexer/src/media_queries.rs`: `TIMELINE_TOTAL_CACHE` theo `(db_path, generation, catalogue_revision, start_ms, end_ms)` dừng quét ngay khi đủ `limit`.
+    - `nas_hasher/src/duplicates.rs` & `thumb_checker.rs`: memoize `canonicalize()` theo thư mục cha và `drop(seen_inodes)` ngay sau Tầng 1.
+  - **Android & HTML5 (`NasHtmlDashboard.kt`, `app.js`, `stats-426.js`, `build.gradle.kts`, `gradle.properties`):**
+    - Tạm dừng poll 2 giây khi `!AppConfig.IS_APP_FOREGROUND`; dựng JSON state trên `Dispatchers.Default` kèm cache `O(1)` nhóm trùng lặp; `WebSettings.LOAD_DEFAULT`; truyền `&v=` cho thumbnail Timeline/Duplicate để ăn `LruCache` 8 MB; loại `#filesContainer, .f-meta` khỏi `stats-426.js` tránh 300 forced reflows; toggle `selectMode` tại chỗ; debounce tìm kiếm; `updateScrub` chỉ gọi `drawChart()`.
+
+### 2. Trạng thái hiện tại trên NAS (`100.90.135.102`) & Ghi chú bàn giao trực tiếp cho Codex
+- **Phân quyền tệp để tránh xung đột:** Antigravity **đã ngừng chỉnh sửa `backend/nas_api_server.py` và không deploy đè `/opt/nas_api_server.py` nữa** để Codex hoàn thiện nốt logic quạt/nhiệt độ/I/O và thực hiện lượt deploy backend chốt lên NAS.
+- **Trạng thái các tệp ĐÃ triển khai trên NAS lúc `07/12/2026 13:26` (backup hoàn tác tại `/srv/dev-disk-by-label-data/.nas_rollback_20261207/`):**
+  - `/opt/rust_bridge.py`: MD5 `e68c8a9d18af31b7a6203954327df7c4` (**đã khớp 100%** với `backend/rust_bridge.py` chuẩn LF).
+  - `/opt/nas_hasher/libnas_hasher_core.so` (`v0.1.3`, `aarch64-unknown-linux-gnu.2.24`): MD5 `421e05e80ace3c2677b431173d1c68b8` (đã qua `ctypes.CDLL`).
+  - `/opt/nas_hasher/nas_hasher` (`v0.1.3`, `glibc 2.24`): MD5 `3a406136e431ddce9344723608e7a858`.
+  - `/opt/nas_hasher/libnas_indexer_core.so` (`v0.1.3`, `glibc 2.24`): MD5 `1c903ea94d59dcd6386930d789200e60` (đã qua `ctypes.CDLL`).
+  - `/opt/nas_hasher/nas_indexer` (`v0.1.3`, `glibc 2.24`): MD5 `2ba660087650c7d997c8b763bc64321a`.
+  - `/opt/nas_api_server.py`: hiện ở snapshot MD5 `4f5ffd6246e21822d21590272f0dd45a` (đã chuẩn hóa LF). **Codex không cần build/deploy lại 4 tệp Rust và `rust_bridge.py` nếu không sửa thêm** (thư mục `target/` local đã chạy `cargo clean` giải phóng 2,4 GiB); khi Codex hoàn thiện xong `backend/nas_api_server.py`, chỉ cần chuẩn hóa LF (`\n`), kiểm tra `python3 -m py_compile` (Python 3.5.3), cài nguyên tử vào `/opt/nas_api_server.py`, restart `nas_api.service` (`KillMode=process` bảo toàn `ffmpeg`) và đối khớp lại MD5.
+
+### 3. Cách kiểm tra lại & Kết quả đã xác minh
+- **Local:**
+  - Python: `python -m pytest tests/ -v -rs` → **369–378 passed, 0 failed** (AST Python 3.5.3 đạt 100%).
+  - Rust: `cargo test --lib` → `nas_indexer` **17/17 PASS**, `nas_hasher` **22/22 PASS**.
+  - WebView JS: `node --check app/src/main/assets/html5/app.js` & `stats-426.js` → **0 lỗi**.
+  - Android: `.\gradlew.bat testDebugUnitTest assembleDebug` → **196/196 unit tests PASS**, tạo `app/build/outputs/apk/debug/app-debug.apk` (`1.3.222`, `versionCode 222`).
+- **Trên NAS thật (`100.90.135.102`, `WEBDAV_ROOT="/srv/dev-disk-by-label-data/New folder"`, DB `548 MB` tại `/srv/dev-disk-by-label-data/.naswebdav/nas-api-state/nas_index.db`, `354.484` mục media):**
+  - `GET http://127.0.0.1:5050/api/search?q=jpg` không kèm thông tin xác thực hoặc sai mật khẩu trả **`HTTP 401`**.
+  - `rust_bridge.scan_directory_entries` qua C-ABI zero-GIL phản hồi trong **20,71 ms**.
+  - `photos_timeline` (`limit=60`) giảm từ **2.351,72 ms** (lượt lạnh đầu tiên) xuống **478,33 ms** ở các trang kế tiếp (**nhanh hơn ~4,9 lần**).
+
+### 4. Kết quả deploy chốt backend (Codex, 07/12/2026)
+- Chuẩn hóa LF và xác nhận local cùng `/opt/nas_api_server.py` đã đồng bộ trước publish: MD5 `4f5ffd6246e21822d21590272f0dd45a` ở cả hai phía; file staging được compile và cài nguyên tử với cùng nội dung.
+- Trước khi publish, chạy `/usr/bin/python3 -m py_compile /opt/nas_api_server.py.next` trên NAS Python 3.5.3; thành công. Sau publish, compile lại `/opt/nas_api_server.py`; thành công.
+- Backup trước triển khai: `/srv/dev-disk-by-label-data/.nas_rollback_20261207/nas_api_server.py.pre-fan-hdd-20261207` (MD5 `4f5ffd6246e21822d21590272f0dd45a`). Handoff và local đã đồng bộ trước khi publish nên nội dung backend không thay đổi byte; lượt này xác thực file bằng Python 3.5.3, cài nguyên tử cùng nội dung và restart dịch vụ để kích hoạt.
+- `nas_api.service` active sau restart; `GET /api/status` không auth trả `401` đúng theo `@requires_auth`; cùng request với Basic Auth đọc nội bộ từ `/etc/nas/auth.conf` trả `200` (không in credential ra output). App Android gắn auth qua `tagCurrentAuth`/`fastApiClient`. Tiến trình `ffmpeg` PID `8681` vẫn còn trước và sau restart.
+- Kiểm tra local cuối: `python -m pytest tests/test_work_idle_gate.py -q` → 10 passed; lần chạy toàn bộ trước đó → 378 passed, 17 skipped, 0 failed.
+
+## 08/12/2026 — Bố cục WebView gọn và kiểm tra trên Galaxy
+
+- APK debug 1.3.226 đã cài trên Galaxy SM-G998U1. Thanh điều hướng cao 52 px, thanh chọn tệp cao 44 px, thay hàng thao tác thường và bám sát mép trên khi cuộn. Số mục chọn hiển thị cố định. Màn Ứng dụng và Hộp công cụ dùng chung bố cục biểu tượng cạnh nhãn.
+- Kiểm tra trên Galaxy tại 384 px. Chọn tất cả 120 ảnh, bỏ chọn rồi kéo được 7 mục. Khi cuộn 480 px, thanh chọn vẫn ở mép trên. Trước lượt chỉnh bố cục, đã tải hai bản JPEG 256.294 byte từ NAS vào Downloads/NASWebDAV và xác nhận SHA-256 của hai bản lưu trùng nhau.
+- Chromium kiểm tra năm màn ở 320, 384, 768 và 1024 px, cùng 18 hộp thoại tại 320 px. Bộ audit Python đạt 8/8. Lượt chạy Python đầy đủ trên Windows đạt 355, bỏ qua 23 và lỗi 20, chủ yếu ở các kiểm thử Rust. Sửa giao diện nằm trong tài nguyên WebView và đóng gói bằng APK Android.
+
+### Vị trí nút tạo tệp đã chốt
+
+- Nút tròn **+** ở góc dưới bên phải màn Tệp, phía trên thanh điều hướng. Chạm để bung menu lên, chọn **Tải lên** hoặc **Tạo thư mục** để mở hộp thoại tương ứng. Khi chọn nhiều tệp, nút **+** được ẩn.
+- Đã cài APK trên Galaxy, đo nút 44 × 44 px và cách thanh điều hướng 10 px. Cả hai mục mở đúng hộp thoại khi chạm. Chromium ở 320 px đã kiểm tra giao diện sáng/tối, bàn phím, Escape, Back và giảm chuyển động.

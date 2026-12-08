@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.os.Environment
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -14,11 +13,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +46,7 @@ fun NasHtmlDashboardScreen(
     viewName: String,
     onAction: (String, String?) -> Unit,
     onAccountAction: (String) -> Unit,
+    onSystemLogVisibilityChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -57,25 +57,142 @@ fun NasHtmlDashboardScreen(
     val fileBrowserVM = LocalFileBrowserVM.current
     val liveVM = LocalLivestreamVM.current
     val authVM = LocalAuthSessionVM.current
+    val globalUiVM = LocalGlobalUiVM.current
     val connStatus by SharedStateHolder.connectionStatus.collectAsState()
     val thumbAudit by smartToolsVM.thumbnailAudit.collectAsState()
     val session = WebDavManager.currentAuthState()
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
+    var activeHtmlTab by remember { mutableStateOf(viewName) }
     var htmlModalOpen by remember { mutableStateOf(false) }
+    var systemLogOpen by remember { mutableStateOf(false) }
+    var lastRootBackMs by remember { mutableLongStateOf(0L) }
+    var timelineFilesCache by remember { mutableStateOf<List<NasFile>>(emptyList()) }
+
+    fun postHtmlToast(message: String, kind: String = "info") {
+        if (message.isBlank()) return
+        val wv = webViewRef
+        if (pageLoaded && wv != null) {
+            wv.post {
+                wv.evaluateJavascript(
+                    "window.NasUI && window.NasUI.notifyToast(${JSONObject.quote(message)}, ${JSONObject.quote(kind)});",
+                    null
+                )
+            }
+        } else {
+            globalUiVM.postToast(message)
+        }
+    }
+
+    DisposableEffect(pageLoaded) {
+        globalUiVM.html5ToastSinkActive = pageLoaded
+        onDispose { globalUiVM.html5ToastSinkActive = false }
+    }
+
+    LaunchedEffect(pageLoaded, globalUiVM.toastMessages) {
+        if (!pageLoaded || webViewRef == null) return@LaunchedEffect
+        val pending = globalUiVM.toastMessages
+        if (pending.isEmpty()) return@LaunchedEffect
+        pending.forEach { item ->
+            webViewRef?.evaluateJavascript(
+                "window.NasUI && window.NasUI.notifyToast(${JSONObject.quote(item.message)}, \"info\");",
+                null
+            )
+            globalUiVM.dismissToast(item.id)
+        }
+    }
+
+    LaunchedEffect(pageLoaded, globalUiVM.showCommonDialog, globalUiVM.commonDialogMessage) {
+        if (!pageLoaded || webViewRef == null || !globalUiVM.showCommonDialog) return@LaunchedEffect
+        val msg = globalUiVM.commonDialogMessage
+        val kind = when (globalUiVM.commonDialogType) {
+            com.nas.naswebdav.ui.dialogs.DialogType.SUCCESS -> "success"
+            com.nas.naswebdav.ui.dialogs.DialogType.ERROR -> "error"
+            com.nas.naswebdav.ui.dialogs.DialogType.WARNING -> "warning"
+            com.nas.naswebdav.ui.dialogs.DialogType.CONFIRM -> "info"
+        }
+        globalUiVM.dismiss()
+        if (msg.isNotBlank()) {
+            webViewRef?.evaluateJavascript(
+                "window.NasUI && window.NasUI.notifyFeedback(${JSONObject.quote(kind)}, ${JSONObject.quote(msg)});",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(pageLoaded, smartToolsVM.shouldAutoOpenDuplicates) {
+        if (pageLoaded && smartToolsVM.shouldAutoOpenDuplicates && webViewRef != null) {
+            smartToolsVM.shouldAutoOpenDuplicates = false
+            webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.openAction('duplicate');", null)
+        }
+    }
+
+    if (systemLogOpen) {
+        DisposableEffect(Unit) {
+            onSystemLogVisibilityChanged(true)
+            onDispose { onSystemLogVisibilityChanged(false) }
+        }
+    }
+    LaunchedEffect(fileBrowserVM.textPreviewSeq, pageLoaded, webViewRef) {
+        if (!pageLoaded || webViewRef == null || fileBrowserVM.textPreviewSeq == 0) return@LaunchedEffect
+        val payload = JSONObject().apply {
+            val err = fileBrowserVM.textPreviewError
+            if (!err.isNullOrBlank()) {
+                put("error", err)
+            } else {
+                put("text", fileBrowserVM.textPreviewContent ?: "")
+            }
+        }.toString()
+        webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.onTextPreviewLoaded($payload);", null)
+    }
+
+    LaunchedEffect(fileBrowserVM.errorMessage, pageLoaded, webViewRef) {
+        val err = fileBrowserVM.errorMessage
+        if (!pageLoaded || webViewRef == null || err.isNullOrBlank()) return@LaunchedEffect
+        fileBrowserVM.clearErrorMessage()
+        postHtmlToast(err, "error")
+    }
+
     var filePageRequest by remember { mutableStateOf(Html5FilePageRequest()) }
-    BackHandler(enabled = htmlModalOpen && pageLoaded && webViewRef != null) {
-        webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.closeTopModal();", null)
+    BackHandler(enabled = pageLoaded && webViewRef != null) {
+        val wv = webViewRef ?: return@BackHandler
+        wv.evaluateJavascript("window.NasUI && window.NasUI.handleBack()") { raw ->
+            val res = raw?.trim()?.trim('"') ?: "root"
+            when (res) {
+                "bio_locked", "handled" -> Unit
+                "files_back" -> {
+                    if (!fileBrowserVM.goBack()) {
+                        fileBrowserVM.resetToDefaultMode()
+                        activeHtmlTab = "dashboard"
+                        wv.evaluateJavascript("window.NasUI && window.NasUI.setView('dashboard');", null)
+                    }
+                }
+                else -> {
+                    if (htmlModalOpen) {
+                        wv.evaluateJavascript("window.NasUI && window.NasUI.closeTopModal();", null)
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastRootBackMs < 2000L) {
+                            (context as? android.app.Activity)?.finish()
+                        } else {
+                            lastRootBackMs = now
+                            postHtmlToast("Nhấn Back lần nữa để thoát")
+                        }
+                    }
+                }
+            }
+        }
     }
     val uiScope = rememberCoroutineScope()
+    val downloadFiles = rememberNasDownloadAction(::postHtmlToast)
 
     val torrentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             uploadTorrentFileToNas(uiScope, context, uri)
-            Toast.makeText(context, "Đang gửi file .torrent lên NAS...", Toast.LENGTH_SHORT).show()
+            postHtmlToast("Đang gửi file .torrent lên NAS...")
         }
     }
 
@@ -166,34 +283,52 @@ fun NasHtmlDashboardScreen(
     }
 
     // Initial data fetch on screen mount
-    LaunchedEffect(viewName) {
+    LaunchedEffect(Unit) {
         try { authVM.ensureSmartNetwork(context) } catch (_: Exception) {}
-        if (viewName == "files") return@LaunchedEffect
         withContext(Dispatchers.IO) { sysMonitorVM.fetchStatusNow() }
         sysMonitorVM.fetchStorageSummary()
         sysMonitorVM.fetchMetricsHistory(sysMonitorVM.metricsHours)
         deviceVM.fetchSmartData()
         deviceVM.loadSystemLogs()
         smartToolsVM.fetchThumbnailAudit()
-        if (viewName == "dashboard" || viewName == "system") {
-            sysMonitorVM.fetchSystemProcesses(context)
+        sysMonitorVM.fetchSystemProcesses(context)
+    }
+
+    LaunchedEffect(viewName, pageLoaded) {
+        if (!pageLoaded) return@LaunchedEffect
+        activeHtmlTab = viewName
+        globalUiVM.activeHtmlTab = viewName
+        if (viewName == "files" && fileBrowserVM.currentUrl.isBlank() && !fileBrowserVM.isSpecialMode) {
+            fileBrowserVM.resetToDefaultMode()
+        }
+        webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.setView(${JSONObject.quote(viewName)});", null)
+    }
+
+    LaunchedEffect(deviceVM.showLogDialog, pageLoaded, webViewRef) {
+        if (deviceVM.showLogDialog && pageLoaded && webViewRef != null) {
+            webViewRef?.evaluateJavascript("window.NasSystemLogNotifications && window.NasSystemLogNotifications.open();", null)
+            deviceVM.showLogDialog = false
         }
     }
 
-    // Periodic refresh while HTML5 UI is active
-    LaunchedEffect(viewName, pageLoaded) {
+    // Periodic refresh while HTML5 SPA UI is active
+    LaunchedEffect(pageLoaded) {
         if (!pageLoaded) return@LaunchedEffect
-        webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.setView('$viewName');", null)
-        if (viewName == "files") return@LaunchedEffect
         smartToolsVM.fetchThumbStatus()
         liveVM.refreshLivestreamState(context)
         deviceVM.fetchUsbImportStatus(compact = true, minIntervalMs = 5_000L)
         var tick = 0
         while (isActive) {
+            if (!com.nas.naswebdav.AppConfig.IS_APP_FOREGROUND) {
+                delay(4000L)
+                continue
+            }
             if (tick % 2 == 0) {
                 withContext(Dispatchers.IO) { sysMonitorVM.fetchStatusNow() }
             }
-            if (smartToolsVM.thumbRunning || smartToolsVM.thumbPaused || tick % 5 == 0) {
+            val fastThumbPoll = (activeHtmlTab == "system" || thumbAudit.running)
+            val willFetchAudit = (tick % (if (fastThumbPoll) 2 else 15) == 0)
+            if (!willFetchAudit && (smartToolsVM.thumbRunning || smartToolsVM.thumbPaused || tick % 5 == 0)) {
                 smartToolsVM.fetchThumbStatus()
             }
             if ((liveVM.activeLivestreams.isNotEmpty() && tick % 2 == 0) || tick % 5 == 0) {
@@ -212,21 +347,26 @@ fun NasHtmlDashboardScreen(
             if (tick % 2 == 0) {
                 autoBackupVM.fetchNasBackupSessions()
             }
-            if (tick % 15 == 0) {
+            if (willFetchAudit) {
                 smartToolsVM.fetchThumbnailAudit()
+            }
+            if (tick % 15 == 0) {
                 sysMonitorVM.fetchMetricsHistory(sysMonitorVM.metricsHours)
             }
-            val payload = buildHtml5StateJson(
-                context = context,
-                authVM = authVM,
-                sysMonitorVM = sysMonitorVM,
-                deviceVM = deviceVM,
-                autoBackupVM = autoBackupVM,
-                liveVM = liveVM,
-                smartToolsVM = smartToolsVM,
-                thumbAudit = thumbAudit,
-                connStatus = connStatus.message
-            )
+            val payload = withContext(Dispatchers.Default) {
+                buildHtml5StateJson(
+                    context = context,
+                    authVM = authVM,
+                    sysMonitorVM = sysMonitorVM,
+                    deviceVM = deviceVM,
+                    autoBackupVM = autoBackupVM,
+                    liveVM = liveVM,
+                    smartToolsVM = smartToolsVM,
+                    thumbAudit = thumbAudit,
+                    connStatus = connStatus.message,
+                    globalUiVM = globalUiVM
+                )
+            }
             webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.updateState($payload);", null)
             tick++
             delay(2000L)
@@ -293,24 +433,38 @@ fun NasHtmlDashboardScreen(
         smartToolsVM.organizerExecuting,
         smartToolsVM.organizerScanResult,
         smartToolsVM.organizerResult,
-        smartToolsVM.organizerError
+        smartToolsVM.organizerError,
+        smartToolsVM.unzipProgress,
+        deviceVM.showApprovalDialog,
+        deviceVM.pendingIpAddress,
+        deviceVM.approvalDeadlineMs,
+        ScreenRecordService.isRecordingState.value,
+        ScreenRecordService.elapsedSecondsState.value,
+        ScreenRecordService.segmentIndexState.value,
+        ScreenRecordService.uploadedSegmentsState.value,
+        ScreenRecordService.pendingSegmentsState.value,
+        globalUiVM.biometricLockVisible,
+        globalUiVM.biometricLockError
     ) {
-        if (!pageLoaded) return@LaunchedEffect
-        val payload = buildHtml5StateJson(
-            context = context,
-            authVM = authVM,
-            sysMonitorVM = sysMonitorVM,
-            deviceVM = deviceVM,
-            autoBackupVM = autoBackupVM,
-            liveVM = liveVM,
-            smartToolsVM = smartToolsVM,
-            thumbAudit = thumbAudit,
-            connStatus = connStatus.message
-        )
+        if (!pageLoaded || !com.nas.naswebdav.AppConfig.IS_APP_FOREGROUND) return@LaunchedEffect
+        val payload = withContext(Dispatchers.Default) {
+            buildHtml5StateJson(
+                context = context,
+                authVM = authVM,
+                sysMonitorVM = sysMonitorVM,
+                deviceVM = deviceVM,
+                autoBackupVM = autoBackupVM,
+                liveVM = liveVM,
+                smartToolsVM = smartToolsVM,
+                thumbAudit = thumbAudit,
+                connStatus = connStatus.message,
+                globalUiVM = globalUiVM
+            )
+        }
         webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.updateState($payload);", null)
     }
 
-    if (pageLoaded && viewName == "files") {
+    if (pageLoaded && activeHtmlTab == "files") {
         val searchQuery = fileBrowserVM.activeSearchQuery
         val searching = searchQuery.isNotEmpty()
         val searchResults by fileBrowserVM.searchResults.collectAsState()
@@ -339,7 +493,7 @@ fun NasHtmlDashboardScreen(
     }
 
     AndroidView(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().imePadding(),
         factory = { ctx ->
             if (com.nas.naswebdav.BuildConfig.DEBUG) {
                 WebView.setWebContentsDebuggingEnabled(true)
@@ -350,20 +504,25 @@ fun NasHtmlDashboardScreen(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    setSupportZoom(true)
-                    builtInZoomControls = true
+                    setSupportZoom(false)
+                    builtInZoomControls = false
                     displayZoomControls = false
-                    allowFileAccess = true
-                    allowFileAccessFromFileURLs = true
-                    allowUniversalAccessFromFileURLs = true
+                    allowFileAccess = false
+                    allowFileAccessFromFileURLs = false
+                    allowUniversalAccessFromFileURLs = false
                     mediaPlaybackRequiresUserGesture = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                    cacheMode = WebSettings.LOAD_NO_CACHE
+                    cacheMode = WebSettings.LOAD_DEFAULT
                 }
                 addJavascriptInterface(object {
                     @JavascriptInterface
                     fun onModalVisibilityChanged(open: Boolean) {
                         post { htmlModalOpen = open }
+                    }
+
+                    @JavascriptInterface
+                    fun onSystemLogVisibilityChanged(open: Boolean) {
+                        post { systemLogOpen = open }
                     }
 
                     @JavascriptInterface
@@ -377,13 +536,121 @@ fun NasHtmlDashboardScreen(
                     }
 
                     @JavascriptInterface
+                    fun onTabChanged(tab: String) {
+                        post {
+                            val clean = tab.trim().ifBlank { "dashboard" }
+                            activeHtmlTab = clean
+                            globalUiVM.activeHtmlTab = clean
+                            if (clean == "files" && fileBrowserVM.currentUrl.isBlank() && !fileBrowserVM.isSpecialMode) {
+                                fileBrowserVM.resetToDefaultMode()
+                            } else if (clean == "system" || clean == "dashboard") {
+                                sysMonitorVM.fetchSystemProcesses(context)
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun openFilesMode(mode: String) {
+                        post {
+                            filePageRequest = Html5FilePageRequest()
+                            activeHtmlTab = "files"
+                            when (mode.trim()) {
+                                "photos" -> fileBrowserVM.showLatestPhotos()
+                                "videos" -> fileBrowserVM.showRecentVideos()
+                                "trash" -> {
+                                    val trashUrl = buildWebDavTrashTargetUrl(
+                                        WebDavManager.currentBaseUrl,
+                                        fileBrowserVM.currentUrl.ifBlank { WebDavManager.currentBaseUrl },
+                                        "",
+                                        false
+                                    )
+                                    fileBrowserVM.openSpecificUrl(trashUrl, "Thùng rác")
+                                }
+                                else -> fileBrowserVM.resetToDefaultMode()
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
                     fun search(query: String) {
-                        post { onAction("search", query) }
+                        post {
+                            val clean = query.trim()
+                            if (clean.isNotEmpty()) {
+                                filePageRequest = Html5FilePageRequest()
+                                activeHtmlTab = "files"
+                                fileBrowserVM.searchGlobal(clean)
+                                webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.setView('files');", null)
+                            }
+                        }
                     }
 
                     @JavascriptInterface
                     fun refreshStorage() {
                         post { sysMonitorVM.fetchStorageSummary(force = true) }
+                    }
+
+                    @JavascriptInterface
+                    fun fetchTreemapFolder(relPath: String) {
+                        val auth = WebDavManager.currentAuthState()
+                        val cleanRel = relPath.trim().trim('/')
+                        val segments = cleanRel.split('/').filter { it.isNotEmpty() }
+                        if (segments.any { it == "." || it == ".." || '\\' in it }) return
+                        val encoded = segments.joinToString("/") { android.net.Uri.encode(it) }
+                        val base = auth.baseUrl.trimEnd('/')
+                        val targetUrl = if (encoded.isEmpty()) base else "$base/$encoded"
+                        uiScope.launch(Dispatchers.IO) {
+                            WebDavManager.threadLocalAuth.set(auth)
+                            try {
+                                val listed = runCatching { WebDavManager.listFiles(targetUrl) }.getOrDefault(emptyList())
+                                val largestHint = sysMonitorVM.storageSummary.largest
+                                val itemsArr = JSONArray()
+                                listed.forEach { f ->
+                                    val childRel = if (cleanRel.isEmpty()) f.name else "$cleanRel/${f.name}"
+                                    val hintBytes = if (f.isDirectory && f.contentLength <= 0L) {
+                                        largestHint.filter { it.path.trimStart('/').startsWith("$childRel/") }
+                                            .sumOf { it.bytes }
+                                    } else 0L
+                                    val effBytes = maxOf(f.contentLength, hintBytes, if (f.isDirectory) 1024L else 1L)
+                                    itemsArr.put(JSONObject().apply {
+                                        put("name", f.name)
+                                        put("relPath", childRel)
+                                        put("isDir", f.isDirectory)
+                                        put("bytes", effBytes)
+                                    })
+                                }
+                                val payload = JSONObject().put("relPath", cleanRel).put("items", itemsArr).toString()
+                                withContext(Dispatchers.Main) {
+                                    webViewRef?.evaluateJavascript("window.NasTreemap152 && window.NasTreemap152.onFolderData($payload);", null)
+                                }
+                            } finally {
+                                WebDavManager.threadLocalAuth.remove()
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun openTreemapFolder(relPath: String) {
+                        post {
+                            val auth = WebDavManager.currentAuthState()
+                            val cleanRel = relPath.trim().trim('/')
+                            val segments = cleanRel.split('/').filter { it.isNotEmpty() }
+                            if (segments.any { it == "." || it == ".." || '\\' in it }) return@post
+                            val encoded = segments.joinToString("/") { android.net.Uri.encode(it) }
+                            val base = auth.baseUrl.trimEnd('/')
+                            val targetUrl = if (encoded.isEmpty()) base else "$base/$encoded"
+                            filePageRequest = Html5FilePageRequest()
+                            activeHtmlTab = "files"
+                            fileBrowserVM.navigateToUrl(targetUrl)
+                            webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.setView('files');", null)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun refreshDashboard() {
+                        post {
+                            uiScope.launch(Dispatchers.IO) { sysMonitorVM.fetchStatusNow() }
+                            sysMonitorVM.fetchStorageSummary(force = true)
+                        }
                     }
 
                     @JavascriptInterface
@@ -414,9 +681,10 @@ fun NasHtmlDashboardScreen(
                     @JavascriptInterface
                     fun thumbControl(act: String) {
                         post {
-                            when (act) {
-                                "pause" -> if (!smartToolsVM.thumbPaused) smartToolsVM.toggleThumbPause()
-                                "resume" -> if (smartToolsVM.thumbPaused) smartToolsVM.toggleThumbPause()
+                            when (act.trim().lowercase()) {
+                                "scan", "rescan" -> smartToolsVM.controlThumbnailDaemon("scan")
+                                "pause" -> smartToolsVM.controlThumbnailDaemon("pause")
+                                "resume" -> smartToolsVM.controlThumbnailDaemon("resume")
                                 else -> smartToolsVM.fetchThumbnailAudit()
                             }
                         }
@@ -425,6 +693,92 @@ fun NasHtmlDashboardScreen(
                     private fun visibleFiles(): List<NasFile> =
                         if (fileBrowserVM.activeSearchQuery.isNotEmpty()) fileBrowserVM.searchResults.value
                         else fileBrowserVM.fileList
+
+                    private fun findFileByPath(path: String): NasFile? =
+                        visibleFiles().firstOrNull { it.path == path }
+                            ?: timelineFilesCache.firstOrNull { it.path == path }
+
+                    private fun resolveFilesByPaths(pathSet: Set<String>): List<NasFile> {
+                        val combined = linkedMapOf<String, NasFile>()
+                        visibleFiles().forEach { if (it.path in pathSet) combined[it.path] = it }
+                        timelineFilesCache.forEach { if (it.path in pathSet && it.path !in combined) combined[it.path] = it }
+                        return combined.values.toList()
+                    }
+
+                    private fun resolveNasUrl(rawPath: String): String {
+                        val trimmed = rawPath.trim()
+                        return if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+                            trimmed
+                        } else {
+                            "${WebDavManager.currentBaseUrl.trimEnd('/')}/${trimmed.trimStart('/')}"
+                        }
+                    }
+
+                    private fun openOtherFileExternally(targetUrl: String, displayName: String) {
+                        if (!isSameNasTargetUrl(targetUrl)) {
+                            postHtmlToast("Từ chối tải tệp ngoài máy chủ NAS", "error")
+                            return
+                        }
+                        uiScope.launch(Dispatchers.IO) {
+                            val cleanName = displayName.substringBefore('?').substringBefore('#').ifBlank {
+                                targetUrl.substringAfterLast('/').substringBefore('?').ifBlank { "nas_${System.currentTimeMillis()}" }
+                            }
+                            val decodedName = runCatching { java.net.URLDecoder.decode(cleanName, "UTF-8") }.getOrDefault(cleanName)
+                            val safeName = java.io.File(decodedName).name
+                                .replace('/', '_')
+                                .replace('\\', '_')
+                                .takeIf { it.isNotBlank() && it != "." && it != ".." }
+                                ?: "nas_${System.currentTimeMillis()}"
+                            val cacheDir = java.io.File(context.cacheDir, "open_cache").apply { mkdirs() }
+                            val canonicalCache = cacheDir.canonicalFile
+                            cacheDir.listFiles()?.forEach { old ->
+                                if (System.currentTimeMillis() - old.lastModified() > 3600_000L) old.delete()
+                            }
+                            val targetFile = java.io.File(cacheDir, safeName).canonicalFile
+                            if (targetFile.parentFile?.canonicalFile?.equals(canonicalCache) != true) return@launch
+
+                            val authUrl = com.nas.naswebdav.toValidUrl(targetUrl)
+                            val ok = runCatching {
+                                val req = okhttp3.Request.Builder().url(authUrl).let(WebDavManager::tagCurrentAuth).build()
+                                NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) return@use false
+                                    val body = resp.body ?: return@use false
+                                    val tmpFile = java.io.File(cacheDir, "$safeName.part")
+                                    body.byteStream().use { inp ->
+                                        tmpFile.outputStream().use { out -> inp.copyTo(out) }
+                                    }
+                                    if (targetFile.exists()) targetFile.delete()
+                                    tmpFile.renameTo(targetFile)
+                                }
+                            }.getOrDefault(false)
+
+                            withContext(Dispatchers.Main) {
+                                if (!ok || !targetFile.exists()) {
+                                    postHtmlToast("Không thể tải tệp: $safeName")
+                                    return@withContext
+                                }
+                                val mime = com.nas.naswebdav.utils.MediaUtils.mimeForAnyFile(safeName)
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    targetFile
+                                )
+                                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                val chooser = Intent.createChooser(viewIntent, "Mở $safeName").apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                try {
+                                    context.startActivity(chooser)
+                                } catch (_: Exception) {
+                                    postHtmlToast("Không có ứng dụng mở định dạng này. Hãy dùng Giải nén hoặc Tải về.")
+                                }
+                            }
+                        }
+                    }
 
                     @JavascriptInterface
                     fun openFile(path: String) {
@@ -435,17 +789,104 @@ fun NasHtmlDashboardScreen(
                                 webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.resetFileSearch();", null)
                                 fileBrowserVM.openFolder(item)
                             } else {
-                                val lower = item.name.lowercase()
-                                when {
-                                    lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".avi") ||
-                                    lower.endsWith(".mov") || lower.endsWith(".ts") || lower.endsWith(".webm") ||
-                                    lower.endsWith(".m4v") || lower.endsWith(".flv") -> onAction("openVideo", item.path)
-                                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
-                                    lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp") ||
-                                    lower.endsWith(".heic") || lower.endsWith(".heif") -> onAction("openImage", item.path)
-                                    else -> onAction("openImage", item.path)
+                                when (classifyHtml5FileOpenAction(item.name)) {
+                                    Html5FileOpenAction.VIDEO -> onAction("openVideo", item.path)
+                                    Html5FileOpenAction.IMAGE -> onAction("openImage", item.path)
+                                    Html5FileOpenAction.OTHER -> openOtherFileExternally(item.path, item.name)
                                 }
                             }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun openFileExternal(path: String) {
+                        post {
+                            if (path.isBlank()) return@post
+                            val item = findFileByPath(path)
+                            val displayName = item?.name ?: path.substringAfterLast('/').toNasDisplayName()
+                            openOtherFileExternally(resolveNasUrl(item?.path ?: path), displayName)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun fetchPhotoExif(path: String) {
+                        if (path.isBlank()) return
+                        uiScope.launch(Dispatchers.IO) {
+                            try {
+                                val base = WebDavManager.currentBaseUrl.ifBlank { SecurePrefsHelper.getUrl(context) }
+                                val apiBase = base.toApiBaseUrl()
+                                val rel = runCatching {
+                                    val rawPath = if (path.startsWith("http://", true) || path.startsWith("https://", true)) {
+                                        java.net.URI(path).rawPath ?: path
+                                    } else path
+                                    val decoded = java.net.URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
+                                    val idx = decoded.indexOf("/webdav/")
+                                    (if (idx >= 0) decoded.substring(idx + 8) else decoded).trimStart('/')
+                                }.getOrDefault(path.trimStart('/'))
+                                val req = okhttp3.Request.Builder()
+                                    .url("$apiBase/api/media/exif?path=${android.net.Uri.encode(rel)}")
+                                    .let(WebDavManager::tagCurrentAuth)
+                                    .build()
+                                NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
+                                    val body = if (resp.isSuccessful) (resp.body?.string() ?: "{}") else "{}"
+                                    val safeObj = runCatching { JSONObject(body) }.getOrDefault(JSONObject()).toString()
+                                    withContext(Dispatchers.Main) {
+                                        webViewRef?.evaluateJavascript(
+                                            "window.NasUI && window.NasUI.onPhotoExifLoaded($safeObj);",
+                                            null
+                                        )
+                                    }
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.onPhotoExifLoaded({});", null)
+                                }
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun minimizeArchiveProgress() {
+                        post { smartToolsVM.minimizeArchiveProgress() }
+                    }
+
+                    @JavascriptInterface
+                    fun restoreArchiveProgress() {
+                        post { smartToolsVM.restoreArchiveProgress() }
+                    }
+
+                    @JavascriptInterface
+                    fun dismissArchiveProgress() {
+                        post { smartToolsVM.dismissUnzipProgress() }
+                    }
+
+                    @JavascriptInterface
+                    fun approvePendingIp(ip: String) {
+                        post { if (ip.isNotBlank()) deviceVM.approveDeviceIp(ip) }
+                    }
+
+                    @JavascriptInterface
+                    fun denyPendingIp(ip: String) {
+                        post { if (ip.isNotBlank()) deviceVM.denyDeviceIp(ip) }
+                    }
+
+                    @JavascriptInterface
+                    fun unzipFile(path: String) {
+                        post {
+                            val item = findFileByPath(path)
+                            val targetPath = item?.path ?: path
+                            if (targetPath.isNotBlank()) smartToolsVM.unzipFile(targetPath)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun zipFolder(path: String) {
+                        post {
+                            val item = findFileByPath(path)
+                            val targetPath = item?.path ?: path
+                            if (targetPath.isNotBlank()) smartToolsVM.zipFolder(targetPath)
                         }
                     }
 
@@ -453,7 +894,9 @@ fun NasHtmlDashboardScreen(
                     fun fileBack() {
                         post {
                             if (!fileBrowserVM.goBack()) {
-                                onAction("backToMenu", null)
+                                fileBrowserVM.resetToDefaultMode()
+                                activeHtmlTab = "dashboard"
+                                webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.setView('dashboard');", null)
                             }
                         }
                     }
@@ -499,8 +942,12 @@ fun NasHtmlDashboardScreen(
                     @JavascriptInterface
                     fun fileDelete(path: String) {
                         post {
-                            val item = visibleFiles().firstOrNull { it.path == path } ?: return@post
-                            fileBrowserVM.deleteFile(context, item)
+                            val item = findFileByPath(path) ?: return@post
+                            if (item.path.contains("/.trash/", ignoreCase = true)) {
+                                fileBrowserVM.deletePermanently(context, item)
+                            } else {
+                                fileBrowserVM.deleteFile(context, item)
+                            }
                         }
                     }
 
@@ -510,10 +957,141 @@ fun NasHtmlDashboardScreen(
                             val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return@post
                             val path = obj.optString("path", "")
                             val newName = obj.optString("name", "").trim()
-                            if (path.isBlank() || newName.isBlank()) return@post
-                            val item = visibleFiles().firstOrNull { it.path == path } ?: return@post
+                            if (path.isBlank() || !isSafeSingleFileName(newName)) return@post
+                            val item = findFileByPath(path) ?: return@post
                             fileBrowserVM.renameFile(context, item, newName)
                         }
+                    }
+
+                    @JavascriptInterface
+                    fun createFolder(name: String) {
+                        post {
+                            val clean = name.trim()
+                            if (!isSafeSingleFileName(clean) || clean.length > 255) {
+                                postHtmlToast("Tên thư mục không hợp lệ", "error")
+                                return@post
+                            }
+                            fileBrowserVM.createFolder(context, clean)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun fileRestore(path: String) {
+                        post {
+                            if (path.isBlank()) return@post
+                            val resolvedPath = resolveNasUrl(path)
+                            val item = findFileByPath(path) ?: NasFile(
+                                name = resolvedPath.toNasDisplayName(),
+                                path = resolvedPath,
+                                isDirectory = resolvedPath.endsWith("/"),
+                                contentType = null,
+                                contentLength = 0L,
+                                lastModified = 0L
+                            )
+                            fileBrowserVM.restoreFile(context, item)
+                            postHtmlToast("Đang khôi phục: ${item.name}")
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun fileRestoreBatch(pathsJson: String) {
+                        post {
+                            val arr = runCatching { JSONArray(pathsJson) }.getOrNull() ?: return@post
+                            val pathSet = linkedSetOf<String>()
+                            for (i in 0 until arr.length()) {
+                                arr.optString(i).takeIf { it.isNotBlank() }?.let(pathSet::add)
+                            }
+                            if (pathSet.isEmpty()) return@post
+                            val resolvedMap = resolveFilesByPaths(pathSet).associateBy { it.path }
+                            val items = pathSet.map { p ->
+                                resolvedMap[p] ?: resolveNasUrl(p).let { resolved ->
+                                    NasFile(
+                                        name = resolved.toNasDisplayName(),
+                                        path = resolved,
+                                        isDirectory = resolved.endsWith("/"),
+                                        contentType = null,
+                                        contentLength = 0L,
+                                        lastModified = 0L
+                                    )
+                                }
+                            }
+                            fileBrowserVM.restoreMultipleFiles(context, items)
+                            postHtmlToast("Đang khôi phục ${items.size} mục từ Thùng rác")
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun emptyTrash() {
+                        post {
+                            deviceVM.cleanTrashOnDemand(context, 0)
+                            uiScope.launch {
+                                delay(900L)
+                                if (fileBrowserVM.currentUrl.contains("/.trash/", ignoreCase = true) ||
+                                    fileBrowserVM.specialTitle.contains("Thùng rác", ignoreCase = true)
+                                ) {
+                                    fileBrowserVM.refresh()
+                                }
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun controlTorrent(act: String, hash: String) {
+                        post {
+                            val cleanAct = act.trim().lowercase()
+                            val cleanHash = hash.trim()
+                            if (cleanAct !in setOf("pause", "resume", "delete", "recheck") || cleanHash.isBlank()) {
+                                return@post
+                            }
+                            deviceVM.controlTorrent(cleanAct, cleanHash)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun fetchTextPreview(path: String) {
+                        post {
+                            if (path.isBlank()) return@post
+                            val item = findFileByPath(path)
+                            fileBrowserVM.fetchTextPreview(resolveNasUrl(item?.path ?: path))
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun openVideoExternal(path: String) {
+                        post {
+                            if (path.isBlank()) return@post
+                            val item = findFileByPath(path)
+                            val targetUrl = resolveNasUrl(item?.path ?: path)
+                            if (!isSameNasTargetUrl(targetUrl)) {
+                                postHtmlToast("Từ chối mở video ngoài máy chủ NAS", "error")
+                                return@post
+                            }
+                            onAction("openVideo", targetUrl)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun stopScreenRecording() {
+                        post {
+                            runCatching {
+                                context.startService(
+                                    Intent(context, com.nas.naswebdav.ScreenRecordService::class.java)
+                                        .setAction(com.nas.naswebdav.ScreenRecordService.ACTION_STOP)
+                                )
+                            }.onFailure {
+                                postHtmlToast("Không thể dừng quay màn hình", "error")
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun unlockBiometric() {
+                        post { globalUiVM.onBiometricUnlockRequest?.invoke() }
+                    }
+
+                    @JavascriptInterface
+                    fun fallbackBiometricToLogin() {
+                        post { globalUiVM.onBiometricFallbackRequest?.invoke() }
                     }
 
                     @JavascriptInterface
@@ -551,6 +1129,7 @@ fun NasHtmlDashboardScreen(
                                     val rawJson = JSONObject(body)
                                     val rawItems = rawJson.optJSONArray("items") ?: JSONArray()
                                     val outItems = JSONArray()
+                                    val timelineModels = mutableListOf<NasFile>()
                                     val rootBase = WebDavManager.currentBaseUrl.trimEnd('/')
                                     for (i in 0 until rawItems.length()) {
                                         val it = rawItems.getJSONObject(i)
@@ -558,12 +1137,25 @@ fun NasHtmlDashboardScreen(
                                         val rel = if (p.startsWith("/")) "/webdav$p" else "/webdav/$p"
                                         val cleanRel = rel.replace("//", "/")
                                         val fullUrl = rootBase + "/" + p.trimStart('/')
+                                        val itemName = p.substringAfterLast('/')
+                                        val itemMtimeSec = it.optLong("mtime", 0L)
+                                        val itemSize = it.optLong("size", 0L)
+                                        timelineModels.add(
+                                            NasFile(
+                                                name = itemName,
+                                                path = fullUrl,
+                                                isDirectory = false,
+                                                contentType = com.nas.naswebdav.utils.MediaUtils.mimeForAnyFile(itemName),
+                                                contentLength = itemSize,
+                                                lastModified = itemMtimeSec * 1000L
+                                            )
+                                        )
                                         outItems.put(JSONObject().apply {
-                                            put("name", p.substringAfterLast('/'))
+                                            put("name", itemName)
                                             put("path", fullUrl)
                                             put("relPath", cleanRel)
-                                            put("mtime", it.optLong("mtime", 0L))
-                                            put("size", it.optLong("size", 0L))
+                                            put("mtime", itemMtimeSec)
+                                            put("size", itemSize)
                                         })
                                     }
                                     val result = JSONObject().apply {
@@ -572,6 +1164,7 @@ fun NasHtmlDashboardScreen(
                                         put("items", outItems)
                                     }.toString()
                                     withContext(Dispatchers.Main) {
+                                        timelineFilesCache = timelineModels
                                         webViewRef?.evaluateJavascript("window.NasUI && window.NasUI.onTimelineLoaded($result);", null)
                                     }
                                 }
@@ -591,7 +1184,7 @@ fun NasHtmlDashboardScreen(
                             val arr = runCatching { JSONArray(pathsJson) }.getOrNull() ?: return@post
                             val pathSet = mutableSetOf<String>()
                             for (i in 0 until arr.length()) pathSet.add(arr.optString(i))
-                            val items = visibleFiles().filter { it.path in pathSet }
+                            val items = resolveFilesByPaths(pathSet)
                             if (items.isNotEmpty()) fileBrowserVM.deleteMultipleFiles(context, items)
                         }
                     }
@@ -599,44 +1192,68 @@ fun NasHtmlDashboardScreen(
                     @JavascriptInterface
                     fun fileDownloadBatch(pathsJson: String) {
                         val arr = runCatching { JSONArray(pathsJson) }.getOrNull() ?: return
-                        val paths = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+                        val paths = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }.distinct()
                         if (paths.isEmpty()) return
+                        val auth = WebDavManager.captureAuthSession()
+                        post {
+                            if (auth == WebDavManager.captureAuthSession()) downloadFiles(paths)
+                            else postHtmlToast("Phiên NAS đã thay đổi. Hãy tải lại từ danh sách tệp.", "error")
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun requestShareLink(relPath: String, hours: Int) {
+                        val safeHours = hours.coerceIn(1, 168)
                         uiScope.launch(Dispatchers.IO) {
-                            val dlDir = java.io.File(
-                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                                "NASWebDAV"
-                            ).apply { mkdirs() }
-                            val canonicalDlDir = dlDir.canonicalFile
-                            var okCount = 0
-                            val activeBase = WebDavManager.currentBaseUrl.trimEnd('/')
-                            paths.forEach { rawItem ->
-                                try {
-                                    val targetUrl = if (rawItem.startsWith("http://", ignoreCase = true) || rawItem.startsWith("https://", ignoreCase = true)) {
-                                        rawItem
-                                    } else {
-                                        "$activeBase/${rawItem.trimStart('/')}"
-                                    }
-                                    val rawName = targetUrl.substringAfterLast('/').substringBefore('?').ifBlank { "nas_${System.currentTimeMillis()}" }
-                                    val decodedName = runCatching { java.net.URLDecoder.decode(rawName, "UTF-8") }.getOrDefault(rawName)
-                                    val safeName = java.io.File(decodedName).name.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "nas_${System.currentTimeMillis()}"
-                                    val targetFile = java.io.File(dlDir, safeName).canonicalFile
-                                    if (targetFile.parentFile?.canonicalFile?.equals(canonicalDlDir) != true) return@forEach
-                                    val req = okhttp3.Request.Builder().url(targetUrl).let(WebDavManager::tagCurrentAuth).build()
-                                    NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
-                                        if (resp.isSuccessful) {
-                                            resp.body?.byteStream()?.use { inp ->
-                                                targetFile.outputStream().use { out -> inp.copyTo(out) }
-                                                okCount++
-                                            }
+                            try {
+                                val base = WebDavManager.currentBaseUrl.ifBlank { SecurePrefsHelper.getUrl(context) }
+                                val apiBase = base.toApiBaseUrl()
+                                val body = JSONObject().put("path", relPath).put("hours", safeHours).toString()
+                                val req = okhttp3.Request.Builder()
+                                    .url("$apiBase/api/share/create")
+                                    .post(body.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
+                                    .let(WebDavManager::tagCurrentAuth)
+                                    .build()
+                                NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
+                                    val txt = resp.body?.string() ?: "{}"
+                                    val j = JSONObject(txt)
+                                    val relUrl = j.optString("url", "")
+                                    if (!resp.isSuccessful || relUrl.isBlank()) {
+                                        val errPayload = JSONObject().put("ok", false).put("error", j.optString("error", "Không thể tạo link chia sẻ")).toString()
+                                        withContext(Dispatchers.Main) {
+                                            webViewRef?.evaluateJavascript("window.NasShareQr && window.NasShareQr.onShareCreated($errPayload);", null)
                                         }
+                                        return@use
                                     }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {}
+                                    val fullLink = "$apiBase$relUrl"
+                                    val okPayload = JSONObject().put("ok", true).put("url", fullLink).put("hours", safeHours).toString()
+                                    withContext(Dispatchers.Main) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("NAS Share Link", fullLink))
+                                        webViewRef?.evaluateJavascript("window.NasShareQr && window.NasShareQr.onShareCreated($okPayload);", null)
+                                    }
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val errPayload = JSONObject().put("ok", false).put("error", "Lỗi tạo link: ${e.message}").toString()
+                                withContext(Dispatchers.Main) {
+                                    webViewRef?.evaluateJavascript("window.NasShareQr && window.NasShareQr.onShareCreated($errPayload);", null)
+                                }
                             }
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(context, "Đã tải $okCount/${paths.size} tệp vào Downloads/NASWebDAV", Toast.LENGTH_LONG).show()
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun nativeShareText(text: String) {
+                        if (text.isBlank()) return
+                        post {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
+                            context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ liên kết tệp NAS"))
                         }
                     }
 
@@ -658,7 +1275,7 @@ fun NasHtmlDashboardScreen(
                                     val relUrl = j.optString("url", "")
                                     if (!resp.isSuccessful || relUrl.isBlank()) {
                                         withContext(Dispatchers.Main) {
-                                            Toast.makeText(context, j.optString("error", "Không thể tạo link chia sẻ"), Toast.LENGTH_SHORT).show()
+                                            postHtmlToast(j.optString("error", "Không thể tạo link chia sẻ"), "error")
                                         }
                                         return@use
                                     }
@@ -666,7 +1283,7 @@ fun NasHtmlDashboardScreen(
                                     withContext(Dispatchers.Main) {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         cm?.setPrimaryClip(ClipData.newPlainText("NAS Share Link", fullLink))
-                                        Toast.makeText(context, "Đã sao chép link chia sẻ (hiệu lực 24h)", Toast.LENGTH_SHORT).show()
+                                        postHtmlToast("Đã sao chép link chia sẻ (hiệu lực 24h)")
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, fullLink)
@@ -679,7 +1296,7 @@ fun NasHtmlDashboardScreen(
                                 throw e
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
-                                    Toast.makeText(context, "Lỗi tạo link: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    postHtmlToast("Lỗi tạo link: ${e.message}", "error")
                                 }
                             }
                         }
@@ -722,7 +1339,7 @@ fun NasHtmlDashboardScreen(
                             autoBackupVM.refreshPhoneStorage()
                             if (enabled) {
                                 if (!com.nas.naswebdav.utils.MediaPermissionHelper.canRunPeriodicBackup(context)) {
-                                    Toast.makeText(context, "Chưa cấp quyền toàn bộ Ảnh/Video trong Cài đặt Android!", Toast.LENGTH_LONG).show()
+                                    postHtmlToast("Chưa cấp quyền toàn bộ Ảnh/Video trong Cài đặt Android!", "warning")
                                     runCatching {
                                         context.startActivity(
                                             Intent(
@@ -754,11 +1371,11 @@ fun NasHtmlDashboardScreen(
                                     androidx.work.ExistingPeriodicWorkPolicy.REPLACE,
                                     req
                                 )
-                                Toast.makeText(context, "Đã lưu cấu hình Auto-Backup!", Toast.LENGTH_SHORT).show()
+                                postHtmlToast("Đã lưu cấu hình Auto-Backup!")
                             } else {
                                 prefs.setAutoBackupFlag(false)
                                 androidx.work.WorkManager.getInstance(context).cancelUniqueWork("AutoBackupWork")
-                                Toast.makeText(context, "Đã tắt lịch Auto-Backup", Toast.LENGTH_SHORT).show()
+                                postHtmlToast("Đã tắt lịch Auto-Backup")
                             }
                         }
                     }
@@ -778,7 +1395,7 @@ fun NasHtmlDashboardScreen(
                             com.nas.naswebdav.utils.PreferencesRepository.get(context).setDeleteAfterBackup(deleteAfter)
                             com.nas.naswebdav.AutoBackupState.deleteAfter.value = deleteAfter
                             if (deleteAfter && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
-                                Toast.makeText(context, "Hãy bật 'Truy cập tất cả tệp' để ứng dụng xóa được ảnh/video sau khi sao lưu!", Toast.LENGTH_LONG).show()
+                                postHtmlToast("Hãy bật 'Truy cập tất cả tệp' để ứng dụng xóa được ảnh/video sau khi sao lưu!", "warning")
                                 runCatching {
                                     context.startActivity(
                                         Intent(
@@ -819,7 +1436,7 @@ fun NasHtmlDashboardScreen(
                     fun triggerAutoBackup() {
                         post {
                             autoBackupVM.triggerManualBackup(context) { msg ->
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                postHtmlToast(msg)
                             }
                         }
                     }
@@ -828,7 +1445,7 @@ fun NasHtmlDashboardScreen(
                     fun cancelAutoBackup() {
                         post {
                             autoBackupVM.cancelAutoBackup(context)
-                            Toast.makeText(context, "Đã gửi lệnh hủy đồng bộ", Toast.LENGTH_SHORT).show()
+                            postHtmlToast("Đã gửi lệnh hủy đồng bộ")
                         }
                     }
 
@@ -863,6 +1480,41 @@ fun NasHtmlDashboardScreen(
                     }
 
                     @JavascriptInterface
+                    fun exportCrashLogs() {
+                        post {
+                            uiScope.launch {
+                                val path = withContext(Dispatchers.IO) {
+                                    com.nas.naswebdav.utils.CrashLogExporter.exportToFile(
+                                        context,
+                                        com.nas.naswebdav.NasApplication.instance.database
+                                    )
+                                }
+                                val opened = path != null && runCatching {
+                                    val file = java.io.File(path)
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                                        context,
+                                        context.packageName + ".fileprovider",
+                                        file
+                                    )
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "NAS WebDAV crash log")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    val chooser = Intent.createChooser(sendIntent, "Chia sẻ log lỗi").apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(chooser)
+                                }.isSuccess
+                                if (!opened) {
+                                    postHtmlToast("Không thể chia sẻ log lỗi", "error")
+                                }
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
                     fun refreshLivestream() {
                         post {
                             liveVM.refreshLivestreamState(context)
@@ -886,7 +1538,7 @@ fun NasHtmlDashboardScreen(
                                 lower.contains("/reel") || lower.contains("/shorts/")
                             if (isVod) {
                                 liveVM.requestSocialDownload(clean, AppConfig.LIVESTREAM_FOLDER)
-                                Toast.makeText(context, "Đã chuyển video sang tải xuống vào Livestream/", Toast.LENGTH_SHORT).show()
+                                postHtmlToast("Đã chuyển video sang tải xuống vào Livestream/")
                             } else {
                                 liveVM.startLivestreamRecord(clean, quality.ifBlank { "best" })
                             }
@@ -939,8 +1591,8 @@ fun NasHtmlDashboardScreen(
                     fun revokeGuestPass() {
                         post {
                             authVM.revokeGuestPass(
-                                onSuccess = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
-                                onWarning = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                onSuccess = { msg -> postHtmlToast(msg) },
+                                onWarning = { msg -> postHtmlToast(msg, "warning") }
                             )
                         }
                     }
@@ -978,7 +1630,7 @@ fun NasHtmlDashboardScreen(
                     fun setBandwidthLimit(bps: Long) {
                         post {
                             com.nas.naswebdav.utils.PreferencesRepository.get(context).setUploadSpeedLimit(bps)
-                            Toast.makeText(context, if (bps <= 0L) "Đã bỏ giới hạn băng thông" else "Đã đặt giới hạn: ${bps / (1024 * 1024)} MB/s", Toast.LENGTH_SHORT).show()
+                            postHtmlToast(if (bps <= 0L) "Đã bỏ giới hạn băng thông" else "Đã đặt giới hạn: ${bps / (1024 * 1024)} MB/s")
                         }
                     }
 
@@ -994,12 +1646,20 @@ fun NasHtmlDashboardScreen(
 
                     @JavascriptInterface
                     fun restoreNasBackup(filename: String) {
-                        post { sysMonitorVM.restoreNasConfigBackup(filename) }
+                        post {
+                            val clean = filename.trim()
+                            if (!isSafeSingleFileName(clean)) return@post
+                            sysMonitorVM.restoreNasConfigBackup(clean)
+                        }
                     }
 
                     @JavascriptInterface
                     fun deleteNasBackup(filename: String) {
-                        post { sysMonitorVM.deleteNasConfigBackup(filename) }
+                        post {
+                            val clean = filename.trim()
+                            if (!isSafeSingleFileName(clean)) return@post
+                            sysMonitorVM.deleteNasConfigBackup(clean)
+                        }
                     }
 
                     @JavascriptInterface
@@ -1048,7 +1708,7 @@ fun NasHtmlDashboardScreen(
                         if (clean.isNotBlank()) {
                             post {
                                 sendDownloadLinkToQbittorrent(uiScope, clean)
-                                Toast.makeText(context, "Đã gửi link tải xuống tới qBittorrent", Toast.LENGTH_SHORT).show()
+                                postHtmlToast("Đã gửi link tải xuống tới qBittorrent")
                             }
                         }
                     }
@@ -1108,27 +1768,30 @@ fun NasHtmlDashboardScreen(
                         post {
                             runCatching {
                                 val auth = WebDavManager.currentAuthState()
-                                val lower = path.lowercase()
-                                val isVideo = lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".avi") ||
-                                        lower.endsWith(".mov") || lower.endsWith(".ts") || lower.endsWith(".webm") ||
-                                        lower.endsWith(".m4v") || lower.endsWith(".flv") || lower.endsWith(".3gp")
+                                val fileName = path.substringBefore('?').substringAfterLast('/')
                                 val url = if (path.startsWith("http://") || path.startsWith("https://")) path else {
                                     val cleanPath = path.trimStart('/')
                                     val base = WebDavManager.currentBaseUrl.trimEnd('/')
                                     "$base/$cleanPath"
                                 }
-                                if (isVideo) {
-                                    com.nas.naswebdav.ui.screens.openExternalVideoPlayer(
-                                        context = context,
-                                        url = url,
-                                        user = auth.user,
-                                        pass = auth.pass,
-                                        onError = {
-                                            onAction("openVideo", url)
-                                        }
-                                    )
-                                } else {
-                                    onAction("openImage", url)
+                                if (!isSameNasTargetUrl(url)) {
+                                    postHtmlToast("Từ chối mở tệp ngoài máy chủ NAS", "error")
+                                    return@post
+                                }
+                                when (classifyHtml5FileOpenAction(fileName)) {
+                                    Html5FileOpenAction.VIDEO -> {
+                                        com.nas.naswebdav.ui.screens.openExternalVideoPlayer(
+                                            context = context,
+                                            url = url,
+                                            user = auth.user,
+                                            pass = auth.pass,
+                                            onError = {
+                                                onAction("openVideo", url)
+                                            }
+                                        )
+                                    }
+                                    Html5FileOpenAction.IMAGE -> onAction("openImage", url)
+                                    Html5FileOpenAction.OTHER -> openOtherFileExternally(url, fileName)
                                 }
                             }
                         }
@@ -1197,6 +1860,20 @@ fun NasHtmlDashboardScreen(
                     }
                 }, "NasBridge")
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val url = request?.url?.toString().orEmpty()
+                        return !url.startsWith("file:///android_asset/html5/")
+                    }
+
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                        pageLoaded = false
+                        htmlModalOpen = false
+                        systemLogOpen = false
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: WebResourceRequest?
@@ -1272,6 +1949,7 @@ private fun buildHtml5FilesJson(
         }
     }
     val pageSize = com.nas.naswebdav.browser.DIRECTORY_PREVIEW_SIZE
+    val directoryMatches = matches.count { it.isDirectory }
     val page = requestedPage.coerceIn(0, (matches.size - 1).coerceAtLeast(0) / pageSize)
     val items = JSONArray()
     for (file in matches.sortedWith(order).drop(page * pageSize).take(pageSize)) {
@@ -1297,8 +1975,33 @@ private fun buildHtml5FilesJson(
         .put("breadcrumbs", JSONArray(crumbs.map { it.first })).put("folder", folder)
         .put("title", title).put("loading", loading).put("items", items)
         .put("totalMatches", matches.size).put("offset", page * pageSize)
-        .put("page", page).put("requestId", request.id).toString()
+        .put("directoryMatches", directoryMatches)
+        .put("page", page).put("pageSize", pageSize).put("sort", sort)
+        .put("requestId", request.id).toString()
 }
+
+private data class CachedDupGroupsSnapshot(
+    val sourceRef: List<com.nas.naswebdav.NasFile>,
+    val totalGroups: Int,
+    val redundantFiles: Int,
+    val originalFiles: Int,
+    val redundantImgFiles: Int,
+    val redundantVidFiles: Int,
+    val totalDupWastedBytes: Long,
+    val imgGroupsCount: Int,
+    val imgFilesCount: Int,
+    val imgWastedBytes: Long,
+    val vidGroupsCount: Int,
+    val vidFilesCount: Int,
+    val vidWastedBytes: Long,
+    val otherGroupsCount: Int,
+    val otherFilesCount: Int,
+    val otherWastedBytes: Long,
+    val groupsArr: JSONArray,
+)
+
+@Volatile
+private var cachedDupGroupsSnapshot: CachedDupGroupsSnapshot? = null
 
 private fun buildHtml5StateJson(
     context: android.content.Context,
@@ -1309,7 +2012,8 @@ private fun buildHtml5StateJson(
     liveVM: com.nas.naswebdav.livestream.LivestreamViewModel,
     smartToolsVM: com.nas.naswebdav.smarttools.SmartToolsViewModel,
     thumbAudit: ThumbnailAuditData,
-    connStatus: String
+    connStatus: String,
+    globalUiVM: com.nas.naswebdav.GlobalUiViewModel
 ): String {
     val root = JSONObject()
     val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
@@ -1325,9 +2029,7 @@ private fun buildHtml5StateJson(
     })
     root.put("user", WebDavManager.currentUser)
     root.put("baseUrl", WebDavManager.currentBaseUrl)
-    root.put("versionName", runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-    }.getOrDefault("1.0"))
+    root.put("versionName", com.nas.naswebdav.BuildConfig.VERSION_NAME)
 
     // Storage Summary
     val s = sysMonitorVM.storageSummary
@@ -1346,7 +2048,7 @@ private fun buildHtml5StateJson(
             put("other", JSONObject().put("files", s.otherFiles).put("bytes", s.otherBytes))
         })
         val arr = JSONArray()
-        s.largest.take(5).forEach { f ->
+        s.largest.take(40).forEach { f ->
             arr.put(JSONObject().put("path", f.path).put("bytes", f.bytes))
         }
         put("largest", arr)
@@ -1381,15 +2083,25 @@ private fun buildHtml5StateJson(
     root.put("thumb", JSONObject().apply {
         put("scanProgress", thumbAudit.scanProgress)
         put("scanTotal", thumbAudit.scanTotal)
+        put("thumbnailed", thumbAudit.thumbnailed)
+        put("totalMedia", thumbAudit.total)
+        put("missing", thumbAudit.missing)
+        put("errors", thumbAudit.errors)
         put("running", thumbAudit.running)
         put("paused", thumbAudit.paused)
         put("actualStatus", thumbAudit.actualStatus)
+        put("workState", thumbAudit.workState)
+        put("lastFile", thumbAudit.lastFile)
+        put("etaFmt", thumbAudit.etaFmt)
+        val reasonsArr = JSONArray()
+        thumbAudit.blockReasons.forEach { reasonsArr.put(it) }
+        put("blockReasons", reasonsArr)
     })
 
     // Auto Backup summary
     root.put("backupSub", if (autoBackupVM.autoBackupCurrentFile.isNotBlank()) {
         "Đang sao lưu: ${autoBackupVM.autoBackupCurrentFile}"
-    } else "Chạy nền qua WorkManager Native")
+    } else "Sao lưu tự động chạy nền")
 
     // Metrics history
     val mArr = JSONArray()
@@ -1404,6 +2116,7 @@ private fun buildHtml5StateJson(
             put("netTx", m.netTxKbps.toDouble())
         })
     }
+    root.put("fanEvents", JSONArray(sysMonitorVM.fanEvents))
     root.put("metrics", mArr)
     root.put("metricsHours", sysMonitorVM.metricsHours)
     root.put("metricsLoading", sysMonitorVM.isLoadingMetrics)
@@ -1521,7 +2234,6 @@ private fun buildHtml5StateJson(
         put("isError", liveVM.isLivestreamError)
         put("errorCode", liveVM.livestreamErrorCode)
         put("activeCount", liveVM.serverLivestreamActive)
-        put("cap", liveVM.serverLivestreamCap)
         put("jobs", activeJobs)
         put("queue", queueArr)
         put("watchUsers", watchArr)
@@ -1633,59 +2345,60 @@ private fun buildHtml5StateJson(
     val thumbActive = (smartToolsVM.thumbRunning || smartToolsVM.thumbPaused) && smartToolsVM.thumbGenerated < smartToolsVM.thumbTotal && smartToolsVM.thumbTotal > 0
     val imgExts = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
     val vidExts = setOf("mp4", "mkv", "avi", "mov", "mpg", "mpeg", "wmv", "flv", "ts", "m4v", "webm", "3gp")
-    val dupGroupsArr = JSONArray()
-    val allDupGroups = smartToolsVM.duplicateFilesList
-        .filter { f -> f.partialHash?.length == 64 }
-        .groupBy { f -> f.partialHash!! }
-        .values
-        .filter { it.size > 1 }
-        .sortedByDescending { (it.firstOrNull()?.contentLength ?: 0L) * (it.size - 1) }
+    val dupSourceList = smartToolsVM.duplicateFilesList
+    val dupSnap = cachedDupGroupsSnapshot?.takeIf { it.sourceRef === dupSourceList } ?: run {
+        val dupGroupsArr = JSONArray()
+        val allDupGroups = dupSourceList
+            .filter { f -> f.partialHash?.length == 64 }
+            .groupBy { f -> f.partialHash!! }
+            .values
+            .filter { it.size > 1 }
+            .sortedByDescending { (it.firstOrNull()?.contentLength ?: 0L) * (it.size - 1) }
 
-    var imgGroupsCount = 0
-    var imgFilesCount = 0
-    var imgWastedBytes = 0L
+        var imgGroupsCount = 0
+        var imgFilesCount = 0
+        var imgWastedBytes = 0L
 
-    var vidGroupsCount = 0
-    var vidFilesCount = 0
-    var vidWastedBytes = 0L
+        var vidGroupsCount = 0
+        var vidFilesCount = 0
+        var vidWastedBytes = 0L
 
-    var otherGroupsCount = 0
-    var otherFilesCount = 0
-    var otherWastedBytes = 0L
+        var otherGroupsCount = 0
+        var otherFilesCount = 0
+        var otherWastedBytes = 0L
 
-    allDupGroups.forEach { grp ->
-        val ext = grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty()
-        val wasted = (grp.firstOrNull()?.contentLength ?: 0L) * (grp.size - 1).coerceAtLeast(0)
-        when {
-            ext in imgExts -> {
-                imgGroupsCount++
-                imgFilesCount += grp.size
-                imgWastedBytes += wasted
-            }
-            ext in vidExts -> {
-                vidGroupsCount++
-                vidFilesCount += grp.size
-                vidWastedBytes += wasted
-            }
-            else -> {
-                otherGroupsCount++
-                otherFilesCount += grp.size
-                otherWastedBytes += wasted
+        allDupGroups.forEach { grp ->
+            val ext = grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            val wasted = (grp.firstOrNull()?.contentLength ?: 0L) * (grp.size - 1).coerceAtLeast(0)
+            when {
+                ext in imgExts -> {
+                    imgGroupsCount++
+                    imgFilesCount += grp.size
+                    imgWastedBytes += wasted
+                }
+                ext in vidExts -> {
+                    vidGroupsCount++
+                    vidFilesCount += grp.size
+                    vidWastedBytes += wasted
+                }
+                else -> {
+                    otherGroupsCount++
+                    otherFilesCount += grp.size
+                    otherWastedBytes += wasted
+                }
             }
         }
-    }
 
-    val totalDupWastedBytes = imgWastedBytes + vidWastedBytes + otherWastedBytes
-    val redundantFiles = allDupGroups.sumOf { (it.size - 1).coerceAtLeast(0) }
-    val originalFiles = allDupGroups.size
-    val redundantImgFiles = allDupGroups.filter { grp ->
-        grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty() in imgExts
-    }.sumOf { (it.size - 1).coerceAtLeast(0) }
-    val redundantVidFiles = allDupGroups.filter { grp ->
-        grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty() in vidExts
-    }.sumOf { (it.size - 1).coerceAtLeast(0) }
-    allDupGroups
-        .forEach { grp ->
+        val totalDupWastedBytes = imgWastedBytes + vidWastedBytes + otherWastedBytes
+        val redundantFiles = allDupGroups.sumOf { (it.size - 1).coerceAtLeast(0) }
+        val originalFiles = allDupGroups.size
+        val redundantImgFiles = allDupGroups.filter { grp ->
+            grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty() in imgExts
+        }.sumOf { (it.size - 1).coerceAtLeast(0) }
+        val redundantVidFiles = allDupGroups.filter { grp ->
+            grp.firstOrNull()?.name?.substringAfterLast('.', "")?.lowercase().orEmpty() in vidExts
+        }.sumOf { (it.size - 1).coerceAtLeast(0) }
+        allDupGroups.forEach { grp ->
             val ext = grp.first().name.substringAfterLast('.', "").lowercase()
             val grpType = when {
                 ext in imgExts -> "image"
@@ -1695,16 +2408,13 @@ private fun buildHtml5StateJson(
             val filesArr = JSONArray()
             grp.forEach { f ->
                 val fExt = f.name.substringAfterLast('.', "").lowercase()
-                val rel = f.path.toNasRelativePath().ifBlank {
-                    f.path.substringAfter("/webdav/", "").let { raw ->
-                        runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-                    }
-                }
+                val rel = f.path.toNasRelativePath()
                 filesArr.put(JSONObject().apply {
                     put("name", f.name)
                     put("path", f.path)
                     put("relPath", rel)
                     put("size", f.contentLength)
+                    put("mtime", f.lastModified)
                     put("folder", rel.substringBeforeLast('/', "/"))
                     put("isImage", fExt in imgExts)
                     put("isVideo", fExt in vidExts)
@@ -1719,6 +2429,26 @@ private fun buildHtml5StateJson(
                 put("files", filesArr)
             })
         }
+        CachedDupGroupsSnapshot(
+            sourceRef = dupSourceList,
+            totalGroups = allDupGroups.size,
+            redundantFiles = redundantFiles,
+            originalFiles = originalFiles,
+            redundantImgFiles = redundantImgFiles,
+            redundantVidFiles = redundantVidFiles,
+            totalDupWastedBytes = totalDupWastedBytes,
+            imgGroupsCount = imgGroupsCount,
+            imgFilesCount = imgFilesCount,
+            imgWastedBytes = imgWastedBytes,
+            vidGroupsCount = vidGroupsCount,
+            vidFilesCount = vidFilesCount,
+            vidWastedBytes = vidWastedBytes,
+            otherGroupsCount = otherGroupsCount,
+            otherFilesCount = otherFilesCount,
+            otherWastedBytes = otherWastedBytes,
+            groupsArr = dupGroupsArr,
+        ).also { cachedDupGroupsSnapshot = it }
+    }
     root.put("duplicate", JSONObject().apply {
         put("scanning", smartToolsVM.isScanningDuplicates || smartToolsVM.isWorkerRunning || dupRunning)
         put("paused", dupPaused)
@@ -1731,26 +2461,26 @@ private fun buildHtml5StateJson(
         put("etaMs", DuplicateProgressState.estimatedTimeRemaining.value)
         put("currentFolder", DuplicateProgressState.currentFolder.value.ifBlank { smartToolsVM.scanDuplicatesCurrentFolderUrl })
         put("currentFile", DuplicateProgressState.itemName.value.ifBlank { smartToolsVM.scanDuplicatesCurrentItemName })
-        put("count", smartToolsVM.duplicateFilesList.size)
-        put("totalGroups", allDupGroups.size)
-        put("redundantFiles", redundantFiles)
-        put("originalFiles", originalFiles)
-        put("redundantImgFiles", redundantImgFiles)
-        put("redundantVidFiles", redundantVidFiles)
+        put("count", dupSourceList.size)
+        put("totalGroups", dupSnap.totalGroups)
+        put("redundantFiles", dupSnap.redundantFiles)
+        put("originalFiles", dupSnap.originalFiles)
+        put("redundantImgFiles", dupSnap.redundantImgFiles)
+        put("redundantVidFiles", dupSnap.redundantVidFiles)
         put("nasCleanupActive", smartToolsVM.nasCleanupActive)
         put("serverStatus", smartToolsVM.dupServerStatus)
         put("sessionDeletedCount", smartToolsVM.dupSessionDeletedCount)
         put("sessionFreedBytes", smartToolsVM.dupSessionFreedBytes)
-        put("wastedBytes", totalDupWastedBytes)
-        put("imageGroups", imgGroupsCount)
-        put("imageFiles", imgFilesCount)
-        put("imageWasted", imgWastedBytes)
-        put("videoGroups", vidGroupsCount)
-        put("videoFiles", vidFilesCount)
-        put("videoWasted", vidWastedBytes)
-        put("otherGroups", otherGroupsCount)
-        put("otherFiles", otherFilesCount)
-        put("otherWasted", otherWastedBytes)
+        put("wastedBytes", dupSnap.totalDupWastedBytes)
+        put("imageGroups", dupSnap.imgGroupsCount)
+        put("imageFiles", dupSnap.imgFilesCount)
+        put("imageWasted", dupSnap.imgWastedBytes)
+        put("videoGroups", dupSnap.vidGroupsCount)
+        put("videoFiles", dupSnap.vidFilesCount)
+        put("videoWasted", dupSnap.vidWastedBytes)
+        put("otherGroups", dupSnap.otherGroupsCount)
+        put("otherFiles", dupSnap.otherFilesCount)
+        put("otherWasted", dupSnap.otherWastedBytes)
         put("deleting", smartToolsVM.isDeletingDuplicates)
         put("delTotal", smartToolsVM.dupDeleteTotal)
         put("delDone", smartToolsVM.dupDeleteDone)
@@ -1759,7 +2489,7 @@ private fun buildHtml5StateJson(
         put("delSkipped", smartToolsVM.dupDeleteSkipped)
         put("delBytesFreed", smartToolsVM.dupDeleteBytesFreed)
         put("delCurrentFile", smartToolsVM.dupDeleteCurrentFile)
-        put("groups", dupGroupsArr)
+        put("groups", dupSnap.groupsArr)
         put("schedule", JSONObject().apply {
             put("enabled", smartToolsVM.dupSchedEnabled)
             put("hour", smartToolsVM.dupSchedHour)
@@ -1833,7 +2563,6 @@ private fun buildHtml5StateJson(
             put("freedSessionBytes", autoBackupVM.storageFreedSessionBytes)
             put("freedTotalBytes", autoBackupVM.storageFreedTotalBytes)
             put("queuePosition", autoBackupVM.nasQueuePosition)
-            put("maxConcurrent", autoBackupVM.nasMaxConcurrentDevices)
             put("sessions", JSONArray().apply {
                 autoBackupVM.nasBackupSessions.forEach { s ->
                     put(JSONObject().apply {
@@ -1881,5 +2610,90 @@ private fun buildHtml5StateJson(
         })
     })
 
+    root.put("archive", smartToolsVM.unzipProgress?.let { arc ->
+        JSONObject().apply {
+            put("kind", arc.kind)
+            put("fileName", arc.fileName)
+            put("written", arc.written)
+            put("total", arc.total)
+            put("speedBps", arc.speedBps)
+            put("startedAtMs", arc.startedAtMs)
+            put("message", arc.message)
+            put("finished", arc.finished)
+            put("succeeded", arc.succeeded)
+            put("minimized", arc.minimized)
+        }
+    } ?: JSONObject.NULL)
+
+    root.put("ipApproval", JSONObject().apply {
+        put("visible", deviceVM.showApprovalDialog && deviceVM.pendingIpAddress.isNotBlank())
+        put("ip", deviceVM.pendingIpAddress)
+        put("country", deviceVM.pendingCountryCode)
+        put("message", deviceVM.approvalMessage)
+        put("deadlineMs", deviceVM.approvalDeadlineMs)
+        put("pendingCount", deviceVM.pendingApprovals.size)
+    })
+
+    root.put("torrents", JSONArray().apply {
+        sys.torrents.forEach { t ->
+            put(JSONObject().apply {
+                put("hash", t.hash)
+                put("name", t.name)
+                put("progress", t.progress.toDouble())
+                put("speed", t.speed)
+                put("state", t.state)
+                put("savePath", t.savePath)
+            })
+        }
+    })
+
+    root.put("screenRec", JSONObject().apply {
+        put("active", ScreenRecordService.isRecordingState.value)
+        put("elapsedSec", ScreenRecordService.elapsedSecondsState.value)
+        put("segmentIdx", ScreenRecordService.segmentIndexState.value)
+        put("uploaded", ScreenRecordService.uploadedSegmentsState.value)
+        put("pending", ScreenRecordService.pendingSegmentsState.value)
+        put("networkMode", ScreenRecordService.networkModeState.value)
+    })
+
+    root.put("biometricLock", JSONObject().apply {
+        put("locked", globalUiVM.biometricLockVisible)
+        put("error", globalUiVM.biometricLockError)
+    })
+
     return root.toString()
+}
+
+private fun isSafeSingleFileName(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name
+
+private fun normalizedPort(uri: java.net.URI): Int = when {
+    uri.port >= 0 -> uri.port
+    uri.scheme.equals("https", ignoreCase = true) -> 443
+    uri.scheme.equals("http", ignoreCase = true) -> 80
+    else -> -1
+}
+
+internal fun isSameNasTargetUrl(rawUrl: String, baseUrl: String = WebDavManager.currentBaseUrl): Boolean {
+    val target = runCatching { java.net.URI(com.nas.naswebdav.toValidUrl(rawUrl)) }.getOrNull() ?: return false
+    if (!target.isAbsolute || target.host.isNullOrBlank()) return false
+    val webdavBase = runCatching { java.net.URI(baseUrl) }.getOrNull()
+    val apiBase = runCatching { java.net.URI(baseUrl.toApiBaseUrl()) }.getOrNull()
+    return listOfNotNull(webdavBase, apiBase).any { base ->
+        base.isAbsolute &&
+            base.scheme.equals(target.scheme, ignoreCase = true) &&
+            base.host.equals(target.host, ignoreCase = true) &&
+            normalizedPort(base) == normalizedPort(target)
+    }
+}
+
+internal enum class Html5FileOpenAction { VIDEO, IMAGE, OTHER }
+
+internal fun classifyHtml5FileOpenAction(fileName: String): Html5FileOpenAction {
+    val clean = fileName.substringBefore('?').substringBefore('#')
+    return when {
+        com.nas.naswebdav.utils.MediaUtils.isVideo(clean) -> Html5FileOpenAction.VIDEO
+        com.nas.naswebdav.utils.MediaUtils.isImage(clean) -> Html5FileOpenAction.IMAGE
+        else -> Html5FileOpenAction.OTHER
+    }
 }

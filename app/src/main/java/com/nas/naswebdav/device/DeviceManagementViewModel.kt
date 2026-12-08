@@ -64,6 +64,8 @@ class DeviceManagementViewModel(
         private set
     var lanWhitelistSubnets by androidx.compose.runtime.mutableStateOf<List<String>>(emptyList())
         private set
+    var lanWhitelistDevices by androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
+        private set
     var lanWhitelistLoading by androidx.compose.runtime.mutableStateOf(true)
         private set
     var lanWhitelistError by androidx.compose.runtime.mutableStateOf("")
@@ -531,52 +533,72 @@ class DeviceManagementViewModel(
             )
         }
 
-    /** Load LAN whitelist — Phase 2b wired */
-    fun loadLanWhitelist() {
+    private var lanWhitelistJob: kotlinx.coroutines.Job? = null
+
+    fun loadLanWhitelist() = updateWhitelist()
+
+    private fun updateWhitelist(remove: Boolean = false, kind: String? = null, value: String = "", mac: String? = null) {
+        if (lanWhitelistJob?.isActive == true) return
         lanWhitelistLoading = true
         lanWhitelistError = ""
-        viewModelScope.launch(Dispatchers.IO) {
+        lanWhitelistStatus = ""
+        lanWhitelistJob = viewModelScope.launch {
             try {
-                val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
-                val req = okhttp3.Request.Builder().url("$apiBase/api/lan/whitelist").get().let(WebDavManager::tagCurrentAuth).build()
-                NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string() ?: "{}"
-                    val json = org.json.JSONObject(body)
-                    val ipsArr = json.optJSONArray("ips")
-                    val subnetsArr = json.optJSONArray("subnets")
-                    withContext(Dispatchers.Main) {
-                        lanWhitelistIps = (0 until (ipsArr?.length() ?: 0)).mapNotNull { ipsArr?.optString(it) }
-                        lanWhitelistSubnets = (0 until (subnetsArr?.length() ?: 0)).mapNotNull { subnetsArr?.optString(it) }
-                        lanWhitelistStatus = json.optString("status", "")
+                val list = withContext(Dispatchers.IO) {
+                    val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
+                    val url = "$apiBase/api/lan/whitelist"
+                    if (kind != null) {
+                        val body = org.json.JSONObject().put("kind", kind).put("value", value).apply {
+                            if (!mac.isNullOrBlank()) put("mac", mac)
+                        }.toString()
+                            .toRequestBody("application/json".toMediaTypeOrNull())
+                        val mutation = okhttp3.Request.Builder().url(url)
+                        if (remove) mutation.delete(body) else mutation.post(body)
+                        check(requestWhitelist(mutation).optString("result") == "ok") {
+                            "NAS chưa xác nhận cập nhật whitelist"
+                        }
+                    }
+                    requestWhitelist(okhttp3.Request.Builder().url(url).get())
+                }
+                val ips = list.getJSONArray("ips")
+                val subnets = list.getJSONArray("subnets")
+                lanWhitelistIps = (0 until ips.length()).map(ips::getString)
+                lanWhitelistSubnets = (0 until subnets.length()).map(subnets::getString)
+                lanWhitelistDevices = buildMap {
+                    val devices = list.optJSONArray("devices") ?: org.json.JSONArray()
+                    for (i in 0 until devices.length()) {
+                        val device = devices.optJSONObject(i) ?: continue
+                        put(device.optString("ip"), device.optString("mac"))
                     }
                 }
+                if (kind != null) lanWhitelistStatus = if (remove) "Đã xóa $value" else "Đã thêm $value"
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                withContext(Dispatchers.Main) { lanWhitelistError = e.message ?: "Lỗi" }
+                lanWhitelistError = e.message ?: "Không tải được whitelist"
             } finally {
-                withContext(Dispatchers.Main) { lanWhitelistLoading = false }
+                lanWhitelistLoading = false
             }
         }
     }
 
-    private fun modifyWhitelist(action: String, kind: String, value: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
-                val body = org.json.JSONObject().put("action", action).put("kind", kind).put("value", value).toString()
-                    .toRequestBody("application/json".toMediaTypeOrNull())
-                val req = okhttp3.Request.Builder().url("$apiBase/api/lan/whitelist").post(body).let(WebDavManager::tagCurrentAuth).build()
-                NasApplication.instance.fastApiClient.newCall(req).execute().use { }
-                loadLanWhitelist()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                android.util.Log.w("DeviceMgmt", "modifyWhitelist: ${e.message}")
+    private fun requestWhitelist(builder: okhttp3.Request.Builder): org.json.JSONObject =
+        NasApplication.instance.fastApiClient.newCall(WebDavManager.tagCurrentAuth(builder).build()).execute().use { response ->
+            val body = WebDavManager.readCappedBody(response, WebDavManager.MAX_JSON_BODY_BYTES).orEmpty()
+            if (!response.isSuccessful) {
+                val detail = runCatching { org.json.JSONObject(body).optString("error") }.getOrNull()
+                val message = when (response.code) {
+                    401, 403 -> "Cần đăng nhập tài khoản quản trị NAS để cập nhật whitelist"
+                    else -> detail?.takeIf { it.isNotBlank() } ?: "Lỗi whitelist HTTP ${response.code}"
+                }
+                throw java.io.IOException(message)
             }
+            org.json.JSONObject(body)
         }
-    }
-    fun addLanWhitelistIp(ip: String) = modifyWhitelist("add", "ip", ip)
-    fun removeLanWhitelistIp(ip: String) = modifyWhitelist("remove", "ip", ip)
-    fun addLanWhitelistSubnet(subnet: String) = modifyWhitelist("add", "subnet", subnet)
-    fun removeLanWhitelistSubnet(subnet: String) = modifyWhitelist("remove", "subnet", subnet)
+
+    fun addLanWhitelistIp(ip: String) = updateWhitelist(kind = "ip", value = ip)
+    fun addLanWhitelistDevice(ip: String, mac: String) = updateWhitelist(kind = "ip", value = ip, mac = mac)
+    fun removeLanWhitelistIp(ip: String) = updateWhitelist(remove = true, kind = "ip", value = ip)
+    fun addLanWhitelistSubnet(subnet: String) = updateWhitelist(kind = "subnet", value = subnet)
+    fun removeLanWhitelistSubnet(subnet: String) = updateWhitelist(remove = true, kind = "subnet", value = subnet)
 
     fun addLanWhitelistEntry(entry: String) {
         if (entry.contains("/")) addLanWhitelistSubnet(entry) else addLanWhitelistIp(entry)
@@ -816,6 +838,7 @@ class DeviceManagementViewModel(
         lastLogsRefreshAt = now
         viewModelScope.launch(Dispatchers.IO) {
             val allLogs = NasApplication.instance.database.logDao().getRecentLogs().toMutableList()
+            val seenLogKeys = allLogs.asSequence().map { it.type to it.message }.toMutableSet()
             try {
                 if (WebDavManager.currentBaseUrl.isNotEmpty()) {
                     val req = okhttp3.Request.Builder().url("${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/system_logs").build()
@@ -836,7 +859,7 @@ class DeviceManagementViewModel(
                                             val remoteMessage = obj.optString("message")
                                             val remoteType = obj.optString("type")
                                             val remoteLog = SystemLog(id = -(obj.optInt("id")), type = remoteType, module = obj.optString("module"), message = remoteMessage, timestamp = timestamp)
-                                            if (allLogs.none { it.message == remoteMessage && it.type == remoteType }) allLogs.add(remoteLog)
+                                            if (seenLogKeys.add(remoteType to remoteMessage)) allLogs.add(remoteLog)
                                         }
                                     }
                                 }
@@ -1367,7 +1390,7 @@ class DeviceManagementViewModel(
                 val body = org.json.JSONObject().apply {
                     put("ip", ip); put("approved", true)
                 }.toString().toRequestBody("application/json".toMediaTypeOrNull())
-                val request = okhttp3.Request.Builder().url("$base/api/auth/approve_ip").post(body).build()
+                val request = okhttp3.Request.Builder().url("$base/api/auth/approve_ip").post(body).let(WebDavManager::tagCurrentAuth).build()
                 WebDavManager.optimizedClient.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 }
@@ -1393,7 +1416,7 @@ class DeviceManagementViewModel(
                 val body = org.json.JSONObject().apply {
                     put("ip", ip); put("approved", false)
                 }.toString().toRequestBody("application/json".toMediaTypeOrNull())
-                val request = okhttp3.Request.Builder().url("$base/api/auth/approve_ip").post(body).build()
+                val request = okhttp3.Request.Builder().url("$base/api/auth/approve_ip").post(body).let(WebDavManager::tagCurrentAuth).build()
                 WebDavManager.optimizedClient.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 }

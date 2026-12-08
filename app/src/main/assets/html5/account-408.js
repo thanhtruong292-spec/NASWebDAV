@@ -9,9 +9,8 @@
   var dot = document.getElementById("accountDot");
   var items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
 
-  function notifyAndroid(open) {
-    var bridge = window.NasBridge;
-    if (bridge && typeof bridge.onModalVisibilityChanged === "function") bridge.onModalVisibilityChanged(open);
+  function notifyAndroid() {
+    document.dispatchEvent(new CustomEvent("nas:account-menu:visibility"));
   }
 
   function isOpen() {

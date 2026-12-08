@@ -146,8 +146,6 @@ class AutoBackupViewModel(
         private set
     var nasQueuePosition by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    var nasMaxConcurrentDevices by androidx.compose.runtime.mutableIntStateOf(2)
-        private set
     var nasBackupSessions by androidx.compose.runtime.mutableStateOf<List<NasBackupSession>>(emptyList())
         private set
 
@@ -313,7 +311,6 @@ class AutoBackupViewModel(
                 NasApplication.instance.fastApiClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val json = org.json.JSONObject(resp.body?.string() ?: "{}")
-                    val maxConc = json.optInt("max_concurrent", 2)
                     val arr = json.optJSONArray("sessions")
                     val list = mutableListOf<NasBackupSession>()
                     if (arr != null) {
@@ -339,7 +336,6 @@ class AutoBackupViewModel(
                         }
                     }
                     withContext(Dispatchers.Main) {
-                        nasMaxConcurrentDevices = maxConc
                         nasBackupSessions = list
                     }
                 }

@@ -58,4 +58,20 @@ class NasRelativePathTest {
             "http://192.168.100.254:8822/webdav/DCIM/video.mp4?auth=token123&ts=999#player".toNasRelativePath()
         )
     }
+
+    @Test
+    fun `display name decodes percent encoded vietnamese archive and folder names`() {
+        assertEquals(
+            "Thư mục 1.zip",
+            "http://192.168.100.254:8822/webdav/Th%C6%B0%20m%E1%BB%A5c%201.zip".toNasDisplayName()
+        )
+        assertEquals(
+            "Thư mục 1",
+            "http://192.168.100.254:8822/webdav/New%20folder/Th%C6%B0%20m%E1%BB%A5c%201/".toNasDisplayName()
+        )
+        assertEquals(
+            "C++ 2026.zip",
+            "http://192.168.100.254:8822/webdav/C++%202026.zip".toNasDisplayName()
+        )
+    }
 }

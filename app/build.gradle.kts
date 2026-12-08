@@ -55,7 +55,13 @@ fun runGit(vararg args: String): String = try {
 
 val gitCommitCount: Int = runGit("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
 val gitShortSha: String = runGit("rev-parse", "--short", "HEAD").ifBlank { "nogit" }
-val buildStamp: String = SimpleDateFormat("yyMMdd.HHmm").format(Date())
+val includeBuildStamp: Boolean = providers.gradleProperty("stampBuild").orNull == "true" ||
+    gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+val versionMetaSuffix: String = if (includeBuildStamp) {
+    " ($gitShortSha · ${SimpleDateFormat("yyMMdd.HHmm").format(Date())})"
+} else {
+    " ($gitShortSha)"
+}
 // Đã bỏ nhãn +test theo yêu cầu người dùng
 val gitDirtySuffix: String = ""
 val baseVersionName = "1.3"
@@ -68,8 +74,8 @@ android {
         applicationId = "com.nas.naswebdav"
         minSdk = 26
         targetSdk = 35
-        versionCode = maxOf(gitCommitCount, 114)
-        versionName = "$baseVersionName.${maxOf(gitCommitCount, 114)}$gitDirtySuffix ($gitShortSha · $buildStamp)"
+        versionCode = maxOf(gitCommitCount, 227)
+        versionName = "$baseVersionName.${maxOf(gitCommitCount, 227)}$gitDirtySuffix$versionMetaSuffix"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -194,7 +200,6 @@ dependencies {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
-    arg("ksp.incremental", "false")
 }
 configurations.all {
     exclude(group = "xpp3", module = "xpp3")

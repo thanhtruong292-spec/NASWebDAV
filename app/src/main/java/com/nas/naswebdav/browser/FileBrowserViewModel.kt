@@ -1,5 +1,7 @@
 package com.nas.naswebdav.browser
 
+import com.nas.naswebdav.buildWebDavTrashUrl
+
 import com.nas.naswebdav.R
 import android.content.Context
 import android.util.JsonReader
@@ -18,6 +20,7 @@ import com.nas.naswebdav.WebDavRepository
 import com.nas.naswebdav.encodeWebDavSegment
 import com.nas.naswebdav.buildWebDavRestoreTargetUrl
 import com.nas.naswebdav.ThumbnailAuditData
+import com.nas.naswebdav.toNasDisplayName
 import com.nas.naswebdav.toNasRelativePath
 import com.nas.naswebdav.utils.SystemLogger
 import kotlinx.coroutines.Dispatchers
@@ -239,6 +242,10 @@ class FileBrowserViewModel(
 
     var textPreviewContent by androidx.compose.runtime.mutableStateOf<String?>(null)
         internal set
+    var textPreviewSeq by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    var textPreviewError by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
     var textPreviewName by androidx.compose.runtime.mutableStateOf("")
         private set
 
@@ -863,6 +870,8 @@ class FileBrowserViewModel(
             var trashUrl = file.path.toTrashUrl()
             if (trashUrl != null) {
                 try {
+                    val trashParentUrl = trashUrl.substringBeforeLast('/')
+                    try { WebDavManager.createFolder(trashParentUrl) } catch (ce: kotlinx.coroutines.CancellationException) { throw ce } catch (_: Exception) {}
                     WebDavManager.renameFile(file.path, trashUrl)
                     deletedSuccessfully = true
                     notifyServerFileMutation(context, "trash", file.path, trashUrl)
@@ -936,18 +945,10 @@ class FileBrowserViewModel(
 
             withContext(Dispatchers.Main) {
                 if (deletedSuccessfully) {
-                    android.widget.Toast.makeText(
-                        context,
-                        context.getString(R.string.browser_delete_success, file.name),
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    com.nas.naswebdav.GlobalUiViewModel.emitToast(context.getString(R.string.browser_delete_success, file.name))
                 } else {
                     val errText = lastError?.message ?: context.getString(R.string.browser_webdav_system_error)
-                    android.widget.Toast.makeText(
-                        context,
-                        context.getString(R.string.browser_delete_failure, file.name, errText),
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
+                    com.nas.naswebdav.GlobalUiViewModel.emitToast(context.getString(R.string.browser_delete_failure, file.name, errText))
                     fileList = fileList + file
                 }
             }
@@ -976,11 +977,7 @@ class FileBrowserViewModel(
                 }
                 repository.removeDuplicateFromDb(file.path)
                 withContext(Dispatchers.Main) {
-                    android.widget.Toast.makeText(
-                        context,
-                        context.getString(R.string.browser_delete_success, file.name),
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    com.nas.naswebdav.GlobalUiViewModel.emitToast(context.getString(R.string.browser_delete_success, file.name))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -999,25 +996,8 @@ class FileBrowserViewModel(
     // R5: ten trash DUY NHAT theo nguon. A/photo.jpg va B/photo.jpg khac
     // parent -> ten trash khac nhau (them hash parent), khong dung do 412.
     // TrashMeta luu originalPath day du de restore + hien thi ten goc.
-    private fun String.toTrashUrl(): String? {
-        val normalizedBase = WebDavManager.currentBaseUrl.trimEnd('/')
-        val relativePath = removePrefix(normalizedBase).removePrefix("/").trimStart('/')
-        val driveName = relativePath.substringBefore('/')
-        return if (driveName.isBlank()) null
-        else {
-            val fileName = substringAfterLast('/')
-            val parentPath = substringBeforeLast('/', "")
-            val parentHash = parentPath.hashCode().toUInt().toString(36)
-            val dot = fileName.lastIndexOf('.')
-            val uniqueName = if (dot > 0) {
-                fileName.substring(0, dot) + "__" + parentHash + fileName.substring(dot)
-            } else {
-                fileName + "__" + parentHash
-            }
-            val safeName = uniqueName.replace('/', '_').take(200)
-            "$normalizedBase/${encodeWebDavSegment(driveName)}/.trash/${encodeWebDavSegment(safeName)}"
-        }
-    }
+    private fun String.toTrashUrl(): String? =
+        buildWebDavTrashUrl(WebDavManager.currentBaseUrl, this)
 
     // F8: ten trash duy nhat cho lan xoa LAP LAI cung duong dan (xoa -> tao lai
     // -> xoa nua: cung parent hash -> trung ten). Them timestamp de phan biet.
@@ -1213,17 +1193,19 @@ class FileBrowserViewModel(
     fun unzipFile(context: Context, filePath: String) {
         try {
             val relativePath = filePath.toNasRelativePath()
-            val fileName = filePath.substringAfterLast("/")
+            val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
+            if (apiBase.isBlank() || relativePath.isBlank()) return
+            val fileName = filePath.toNasDisplayName()
             val jsonBody = org.json.JSONObject().apply {
                 put("file_path", "/webdav/$relativePath")
                 put("path", "/webdav/$relativePath")
             }.toString()
             
-            android.widget.Toast.makeText(context, "Tac vu giai nen ($fileName) dang chay ngam tren NAS!", android.widget.Toast.LENGTH_LONG).show()
+            com.nas.naswebdav.GlobalUiViewModel.emitToast("Tác vụ giải nén ($fileName) đang chạy trên NAS")
 
             val inputData = androidx.work.Data.Builder()
                 .putString("taskType", "UNZIP")
-                .putString("apiUrl", "${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/file/unzip")
+                .putString("apiUrl", "$apiBase/api/file/unzip")
                 .putString("jsonBody", jsonBody)
                 .putString("taskLabel", "Giai nen $fileName")
                 .build()
@@ -1234,7 +1216,7 @@ class FileBrowserViewModel(
                 .build()
 
             androidx.work.WorkManager.getInstance(context)
-                .enqueueUniqueWork("Unzip_$fileName", androidx.work.ExistingWorkPolicy.REPLACE, workRequest)
+                .enqueueUniqueWork("Unzip_$relativePath", androidx.work.ExistingWorkPolicy.KEEP, workRequest)
         } catch (e: Exception) {
             errorMessage = "Giải nén thất bại: ${e.message}"
         }
@@ -1247,16 +1229,18 @@ class FileBrowserViewModel(
     fun zipFolder(context: Context, folderPath: String) {
         try {
             val relativePath = folderPath.toNasRelativePath()
-            val folderName = folderPath.trimEnd('/').substringAfterLast("/")
+            val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
+            if (apiBase.isBlank() || relativePath.isBlank()) return
+            val folderName = folderPath.toNasDisplayName()
             val jsonBody = org.json.JSONObject().apply {
                 put("path", "/webdav/$relativePath")
             }.toString()
 
-            android.widget.Toast.makeText(context, "Tac vu nen ZIP ($folderName) dang chay ngam tren NAS!", android.widget.Toast.LENGTH_LONG).show()
+            com.nas.naswebdav.GlobalUiViewModel.emitToast("Tác vụ nén ZIP ($folderName) đang chạy trên NAS")
 
             val inputData = androidx.work.Data.Builder()
                 .putString("taskType", "ZIP")
-                .putString("apiUrl", "${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/zip")
+                .putString("apiUrl", "$apiBase/api/zip")
                 .putString("jsonBody", jsonBody)
                 .putString("taskLabel", "Nen ZIP $folderName")
                 .build()
@@ -1267,7 +1251,7 @@ class FileBrowserViewModel(
                 .build()
 
             androidx.work.WorkManager.getInstance(context)
-                .enqueueUniqueWork("Zip_$folderName", androidx.work.ExistingWorkPolicy.REPLACE, workRequest)
+                .enqueueUniqueWork("Zip_$relativePath", androidx.work.ExistingWorkPolicy.KEEP, workRequest)
         } catch (e: Exception) {
             errorMessage = "Nén ZIP thất bại: ${e.message}"
         }
@@ -1314,23 +1298,71 @@ class FileBrowserViewModel(
         }
     }
 
+    fun clearErrorMessage() {
+        errorMessage = null
+    }
+
     fun fetchTextPreview(path: String) {
+        textPreviewContent = null
+        textPreviewError = null
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 // CC-004 P1-3: chuan hoa URL truoc khi GET — path raw co space/dau/#?&%
                 // se gay IllegalArgumentException / 404 trong OkHttp.
                 val safePath = com.nas.naswebdav.toValidUrl(path)
+                val targetUri = java.net.URI(safePath)
+                val baseUri = runCatching { java.net.URI(WebDavManager.currentBaseUrl) }.getOrNull()
+                if (baseUri == null ||
+                    !targetUri.scheme.equals(baseUri.scheme, true) ||
+                    !targetUri.host.equals(baseUri.host, true)
+                ) {
+                    withContext(Dispatchers.Main) {
+                        textPreviewError = "Không thể mở xem trước ngoài máy chủ NAS hiện tại."
+                        textPreviewSeq++
+                    }
+                    return@launch
+                }
                 val request = okhttp3.Request.Builder()
                     .url(safePath)
-                    .header("Authorization", WebDavManager.currentAuthHeader())
+                    .let(WebDavManager::tagCurrentAuth)
                     .get()
                     .build()
-                val response = NasApplication.instance.fastApiClient.newCall(request).execute()
-                val text = response.body?.string() ?: ""
-                response.close()
-                withContext(Dispatchers.Main) { textPreviewContent = text }
+                NasApplication.instance.fastApiClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        withContext(Dispatchers.Main) {
+                            textPreviewError = "Không thể đọc tệp (HTTP ${response.code})."
+                            textPreviewSeq++
+                        }
+                        return@launch
+                    }
+                    val text = response.body?.byteStream()?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        val maxChars = 128 * 1024
+                        val buf = CharArray(8192)
+                        val sb = StringBuilder()
+                        while (sb.length < maxChars) {
+                            val n = reader.read(buf, 0, minOf(buf.size, maxChars - sb.length))
+                            if (n <= 0) break
+                            sb.appendRange(buf, 0, n)
+                        }
+                        if (reader.read() != -1) {
+                            sb.append("\n\n... [Đã cắt bớt để bảo vệ bộ nhớ, tối đa 128 KB]")
+                        }
+                        sb.toString()
+                    } ?: ""
+                    withContext(Dispatchers.Main) {
+                        textPreviewContent = text
+                        textPreviewError = null
+                        textPreviewSeq++
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("FileBrowser", "fetchTextPreview: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    textPreviewError = "Không thể đọc tệp: ${e.message ?: "Lỗi kết nối"}"
+                    textPreviewSeq++
+                }
             }
         }
     }

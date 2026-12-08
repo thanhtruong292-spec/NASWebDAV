@@ -136,9 +136,7 @@ class OfflineSyncWorker(appContext: Context, workerParams: WorkerParameters) : N
         val auth = WebDavManager.AuthState(url, user, pass)
         val webDavManager = WebDavManager.apply { connect(url, user, pass) }
         return@withContext withContext(WebDavManager.threadLocalAuth.asContextElement(auth)) {
-            setThumbnailActivity("sync", true)
-            try {
-                var allSuccess = true
+            var allSuccess = true
             var skippedForeign = 0
             for (action in sortedActions) {
                 // FIX-REVIEW-24/09-#6/#13: SQL da loc account+endpoint truoc
@@ -362,10 +360,7 @@ class OfflineSyncWorker(appContext: Context, workerParams: WorkerParameters) : N
                 com.nas.naswebdav.utils.SystemLogger.log("INFO", "OfflineSync",
                     "$skippedForeign action thuộc NAS khác — giữ lại, xử lý khi về đúng NAS")
             }
-                result
-            } finally {
-                setThumbnailActivity("sync", false)
-            }
+            result
         }
     }
 }

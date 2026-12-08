@@ -45,8 +45,11 @@ class UtilsTest {
     fun `media classification is case insensitive`() {
         assertTrue(MediaUtils.isVideo("clip.MP4"))
         assertTrue(MediaUtils.isImage("photo.JpG"))
+        assertTrue(MediaUtils.isImage("photo.HEIF"))
         assertFalse(MediaUtils.isVideo("photo.txt"))
         assertFalse(MediaUtils.isImage("clip.mp4"))
+        assertFalse(MediaUtils.isImage("archive.zip"))
+        assertFalse(MediaUtils.isVideo("archive.zip"))
     }
 
     @Test

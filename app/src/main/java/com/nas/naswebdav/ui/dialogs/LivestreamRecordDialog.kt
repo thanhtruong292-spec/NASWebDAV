@@ -383,11 +383,10 @@ fun LivestreamRecordDialog(
                     modifier = Modifier.fillMaxWidth().clickable { liveVM.clearLivestreamMessage() },
                     textAlign = TextAlign.Center
                 )
-                // CTA theo code: MAX_STREAMS -> [Cho vao hang doi] [Theo doi user] [Thu 720p/audio]
-                if (isErr && liveVM.livestreamErrorCode == "MAX_STREAMS") {
+                if (isErr && (liveVM.livestreamErrorCode == "NAS_BUSY" || liveVM.livestreamErrorCode == "MAX_STREAMS")) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "NAS đang bận (${liveVM.serverLivestreamActive}/${liveVM.serverLivestreamCap})" +
+                        "NAS đang bận" +
                             if (liveVM.livestreamErrorRetryAfterS > 0) " — thử lại sau ${liveVM.livestreamErrorRetryAfterS}s" else "",
                         color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()

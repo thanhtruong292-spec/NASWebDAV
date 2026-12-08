@@ -48,13 +48,25 @@ class LongRunningApiWorker(
         const val NOTIFICATION_ID = 9011
         private const val TAG = "LongRunAPI"
 
+        internal fun isNonIdempotentArchiveTask(taskType: String?): Boolean =
+            taskType == "UNZIP" || taskType == "ZIP"
+
+        internal fun clientForTask(sharedClient: OkHttpClient, taskType: String?): OkHttpClient =
+            if (isNonIdempotentArchiveTask(taskType)) {
+                sharedClient.newBuilder()
+                    .readTimeout(6, java.util.concurrent.TimeUnit.HOURS)
+                    .retryOnConnectionFailure(false)
+                    .build()
+            } else sharedClient
+
         // CC-005 P0: mo rong retry cho timeout/rate-limit (408/429/5xx via exception message) + bound attempt<3
-        internal fun shouldRetry(error: Throwable, attempt: Int): Boolean =
-            attempt < 3 && (error is java.net.SocketTimeoutException ||
-                error is java.net.ConnectException ||
-                error is java.net.UnknownHostException ||
-                error is java.net.ProtocolException ||
-                error is java.io.IOException)
+        internal fun shouldRetry(error: Throwable, attempt: Int, taskType: String? = null): Boolean =
+            !isNonIdempotentArchiveTask(taskType) &&
+                attempt < 3 && (error is java.net.SocketTimeoutException ||
+                    error is java.net.ConnectException ||
+                    error is java.net.UnknownHostException ||
+                    error is java.net.ProtocolException ||
+                    error is java.io.IOException)
 
         fun createChannel(context: Context) {
             val channel = NotificationChannel(
@@ -168,16 +180,19 @@ class LongRunningApiWorker(
                 .build()
 
             // Client với timeout cực lớn cho tác vụ NAS nặng, Fix Bug #41: dùng singleton client
-            val longClient = httpClientProvider()
+            val sharedClient = httpClientProvider()
+            val longClient = clientForTask(sharedClient, taskType)
 
             longClient.newCall(request).execute().use { response ->
                 // OOM guard: task JSON nhỏ, từ chối body vượt cap thay vì đọc hết RAM.
                 val body = WebDavManager.readCappedBody(response, WebDavManager.MAX_JSON_BODY_BYTES) ?: ""
-                val isSuccess = response.isSuccessful
+                val isSuccess = response.isSuccessful && (!isNonIdempotentArchiveTask(taskType) ||
+                    runCatching { org.json.JSONObject(body).optString("result") == "ok" }.getOrDefault(false))
 
                 // Phân tích kết quả
                 val resultMessage = try {
                     val json = org.json.JSONObject(body)
+                    val serverErr = if (json.isNull("error")) "" else json.optString("error")
                     when (taskType) {
                         "UNZIP" -> {
                             if (isSuccess) {
@@ -185,7 +200,7 @@ class LongRunningApiWorker(
                             } else {
                                 applicationContext.getString(
                                     R.string.long_api_unzip_failure,
-                                    json.optString("error", response.code.toString())
+                                    serverErr.ifBlank { response.code.toString() }
                                 )
                             }
                         }
@@ -196,14 +211,18 @@ class LongRunningApiWorker(
                             } else {
                                 applicationContext.getString(
                                     R.string.long_api_organize_failure,
-                                    json.optString("error", response.code.toString())
+                                    serverErr.ifBlank { response.code.toString() }
                                 )
                             }
                         }
                         else -> if (isSuccess) {
                             applicationContext.getString(R.string.long_api_success)
                         } else {
-                            applicationContext.getString(R.string.long_api_failure_code, response.code)
+                            if (serverErr.isNotBlank()) {
+                                applicationContext.getString(R.string.long_api_error_short, serverErr)
+                            } else {
+                                applicationContext.getString(R.string.long_api_failure_code, response.code)
+                            }
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {
@@ -253,27 +272,30 @@ class LongRunningApiWorker(
                 }
 
                 // CC-005 P0: retry transient HTTP (5xx/429/408), bound 3 lan
-                if (!isSuccess && (response.code in 500..599 || response.code == 429 || response.code == 408) && runAttemptCount < 3) { SystemLogger.log("WARNING", "LongRunningApi", "Tác vụ API $taskLabel gặp lỗi tạm thời — retry"); return@withContext Result.retry() }
+                if (!isNonIdempotentArchiveTask(taskType) && !isSuccess && (response.code in 500..599 || response.code == 429 || response.code == 408) && runAttemptCount < 3) { SystemLogger.log("WARNING", "LongRunningApi", "Tác vụ API $taskLabel gặp lỗi tạm thời — retry"); return@withContext Result.retry() }
                 SystemLogger.log("INFO", "LongRunningApi", "Hoàn tất tác vụ API $taskLabel (status=$isSuccess)")
-                return@withContext if (isSuccess) Result.success() else Result.failure()
+                val output = workDataOf("message" to safeDataText(resultMessage))
+                return@withContext if (isSuccess) Result.success(output) else Result.failure(output)
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            if (isStopped) {
+            if (isStopped && !isNonIdempotentArchiveTask(taskType)) {
                 SystemLogger.log("WARNING", "LongRunningApi", "Hệ thống dừng worker tác vụ API $taskLabel — sẽ retry theo backoff")
                 return@withContext Result.retry()
             }
             android.util.Log.e(TAG, "Lỗi API tác vụ dài: ${e.message}", e)
 
-            setProgress(workDataOf(
-                "status" to "error",
-                "taskType" to taskType,
-                "message" to safeDataText(
-                    applicationContext.getString(
-                        R.string.long_api_connection_error,
-                        e.message.orEmpty()
+            if (!isStopped) {
+                setProgress(workDataOf(
+                    "status" to "error",
+                    "taskType" to taskType,
+                    "message" to safeDataText(
+                        applicationContext.getString(
+                            R.string.long_api_connection_error,
+                            e.message.orEmpty()
+                        )
                     )
-                )
-            ))
+                ))
+            }
 
             // Notification lỗi
             val errorNotification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
@@ -296,26 +318,30 @@ class LongRunningApiWorker(
             }
 
             // Ghi log
-            try {
-                NasApplication.instance.database.logDao().insertLog(SystemLog(
-                    type = "ERROR", module = "NAS API",
-                    message = applicationContext.getString(
-                        R.string.long_api_failed_log,
-                        taskLabel,
-                        e.message?.take(100).orEmpty()
-                    )
-                ))
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                SystemLogger.log("WARNING", "LongRunningApi", "insertLog error path: ${e.message}")
+            if (!isStopped) {
+                try {
+                    NasApplication.instance.database.logDao().insertLog(SystemLog(
+                        type = "ERROR", module = "NAS API",
+                        message = applicationContext.getString(
+                            R.string.long_api_failed_log,
+                            taskLabel,
+                            e.message?.take(100).orEmpty()
+                        )
+                    ))
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    SystemLogger.log("WARNING", "LongRunningApi", "insertLog error path: ${e.message}")
+                }
             }
 
-            if (shouldRetry(e, runAttemptCount)) {
+            if (shouldRetry(e, runAttemptCount, taskType)) {
                 android.util.Log.w(TAG, "Transient error in LongRunningApiWorker (attempt $runAttemptCount), retrying: ${e.message}")
                 SystemLogger.log("WARNING", "LongRunningApi", "Tác vụ API $taskLabel lỗi tạm thời — retry (attempt=$runAttemptCount)")
                 return@withContext Result.retry()
             }
             SystemLogger.log("ERROR", "LongRunningApi", "Tác vụ API $taskLabel thất bại: ${e.message?.take(100)}")
-            return@withContext Result.failure()
+            return@withContext Result.failure(workDataOf("message" to safeDataText(
+                applicationContext.getString(R.string.long_api_connection_error, e.message.orEmpty())
+            )))
         }
     }
 }

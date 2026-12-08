@@ -15,9 +15,13 @@ import com.nas.naswebdav.WebDavRepository
 import com.nas.naswebdav.AutoDuplicateScanWorker
 import com.nas.naswebdav.DuplicateScanWorker
 import com.nas.naswebdav.toApiBaseUrl
+import com.nas.naswebdav.toNasDisplayName
 import com.nas.naswebdav.toNasRelativePath
 import com.nas.naswebdav.buildWebDavTrashTargetUrl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -191,7 +195,7 @@ class SmartToolsViewModel(
         get() = globalUi ?: fallbackGlobalUi
 
     private val fallbackGlobalUi by lazy {
-        com.nas.naswebdav.GlobalUiViewModel()
+        com.nas.naswebdav.GlobalUiViewModel(registerActive = false)
     }
 
     fun fetchDuplicateSchedule(forceReload: Boolean = false) {
@@ -589,22 +593,54 @@ class SmartToolsViewModel(
         }
     }
 
-    // ═══ ZIP / UNZIP (NAS Rust archive_worker) ═══
+    // ═══ ZIP / UNZIP (NAS Rust archive_worker — 100% HTML5 Clean Slate Glass progress) ═══
+
+    data class UnzipProgress(
+        val fileName: String,
+        val kind: String = "unzip", // "unzip" | "zip"
+        val message: String = "Đang chờ NAS…",
+        val written: Long = 0,
+        val total: Long = 0,
+        val speedBps: Long = 0,
+        val startedAtMs: Long = System.currentTimeMillis(),
+        val minimized: Boolean = false,
+        val finished: Boolean = false,
+        val succeeded: Boolean = false,
+    )
+
+    var unzipProgress by androidx.compose.runtime.mutableStateOf<UnzipProgress?>(null)
+        private set
+
+    fun minimizeArchiveProgress() {
+        unzipProgress = unzipProgress?.copy(minimized = true)
+    }
+
+    fun restoreArchiveProgress() {
+        unzipProgress = unzipProgress?.copy(minimized = false)
+    }
+
+    fun dismissUnzipProgress() {
+        val cur = unzipProgress ?: return
+        if (cur.finished) unzipProgress = null
+        else unzipProgress = cur.copy(minimized = true)
+    }
 
     fun zipFolder(folderPath: String) {
+        if (unzipProgress?.finished == false) {
+            unzipProgress = unzipProgress?.copy(minimized = false)
+            return
+        }
         val relativePath = folderPath.toNasRelativePath()
-        val folderName = folderPath.trimEnd('/').substringAfterLast("/")
+        val apiBase = com.nas.naswebdav.WebDavManager.currentBaseUrl.toApiBaseUrl()
+        if (apiBase.isBlank() || relativePath.isBlank()) return
+        val folderName = folderPath.toNasDisplayName()
         val jsonBody = org.json.JSONObject().apply {
             put("path", "/webdav/$relativePath")
         }.toString()
 
-        _globalUi.show(com.nas.naswebdav.ui.dialogs.DialogType.SUCCESS,
-            "Tác vụ nén ZIP ($folderName) đang chạy ngầm trên NAS!")
-
         val inputData = androidx.work.Data.Builder()
             .putString("taskType", "ZIP")
-            .putString("apiUrl",
-                "${com.nas.naswebdav.WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/zip")
+            .putString("apiUrl", "$apiBase/api/zip")
             .putString("jsonBody", jsonBody)
             .putString("taskLabel", "Nén ZIP $folderName")
             .build()
@@ -613,24 +649,56 @@ class SmartToolsViewModel(
             .addTag("LONG_RUNNING_API")
             .build()
         val context = NasApplication.instance.applicationContext
-        androidx.work.WorkManager.getInstance(context).enqueue(workRequest)
+        val manager = androidx.work.WorkManager.getInstance(context)
+        val uniqueWorkName = "Zip_$relativePath"
+        val startedAt = System.currentTimeMillis()
+        unzipProgress = UnzipProgress(
+            fileName = "$folderName.zip",
+            kind = "zip",
+            message = "Đang nén thư mục bằng động cơ Rust ZIP64 trên NAS…",
+            startedAtMs = startedAt,
+        )
+        viewModelScope.launch {
+            val trackedId = withContext(Dispatchers.IO) {
+                manager.enqueueUniqueWork(
+                    uniqueWorkName,
+                    androidx.work.ExistingWorkPolicy.KEEP,
+                    workRequest
+                ).result.get()
+                manager.getWorkInfosForUniqueWork(uniqueWorkName).get().firstOrNull()?.id ?: workRequest.id
+            }
+            val result = manager.getWorkInfoByIdFlow(trackedId).filterNotNull().first { it.state.isFinished }
+            val succeeded = result.state == androidx.work.WorkInfo.State.SUCCEEDED
+            unzipProgress = unzipProgress?.copy(
+                finished = true,
+                succeeded = succeeded,
+                speedBps = 0L,
+                message = result.outputData.getString("message")
+                    ?: if (succeeded) "Đã nén thành công $folderName.zip trên NAS" else "Nén ZIP thất bại hoặc đã dừng",
+            )
+        }
     }
 
     fun unzipFile(filePath: String) {
+        if (unzipProgress?.finished == false) {
+            unzipProgress = unzipProgress?.copy(minimized = false)
+            return
+        }
         val relativePath = filePath.toNasRelativePath()
-        val fileName = filePath.substringAfterLast("/")
+        val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
+        if (apiBase.isBlank() || relativePath.isBlank()) return
+        val fileName = filePath.toNasDisplayName()
+        val progressId = java.util.UUID.randomUUID().toString().replace("-", "")
+        val apiUrl = "$apiBase/api/file/unzip"
         val jsonBody = org.json.JSONObject().apply {
             put("file_path", "/webdav/$relativePath")
             put("path", "/webdav/$relativePath")
+            if (fileName.endsWith(".zip", ignoreCase = true)) put("progress_id", progressId)
         }.toString()
-
-        _globalUi.show(com.nas.naswebdav.ui.dialogs.DialogType.SUCCESS,
-            "Tác vụ giải nén ($fileName) đang chạy ngầm trên NAS!")
 
         val inputData = androidx.work.Data.Builder()
             .putString("taskType", "UNZIP")
-            .putString("apiUrl",
-                "${com.nas.naswebdav.WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/file/unzip")
+            .putString("apiUrl", apiUrl)
             .putString("jsonBody", jsonBody)
             .putString("taskLabel", "Giải nén $fileName")
             .build()
@@ -639,7 +707,78 @@ class SmartToolsViewModel(
             .addTag("LONG_RUNNING_API")
             .build()
         val context = NasApplication.instance.applicationContext
-        androidx.work.WorkManager.getInstance(context).enqueue(workRequest)
+        val manager = androidx.work.WorkManager.getInstance(context)
+        val progressRequest = WebDavManager.tagCurrentAuth(
+            okhttp3.Request.Builder().url("$apiUrl/progress/$progressId").get()
+        ).build()
+        val uniqueWorkName = "Unzip_$relativePath"
+        val startedAt = System.currentTimeMillis()
+        unzipProgress = UnzipProgress(
+            fileName = fileName,
+            kind = "unzip",
+            message = "Đang khởi tạo tiến trình giải nén Rust trên NAS…",
+            startedAtMs = startedAt,
+        )
+        viewModelScope.launch {
+            val trackedId = withContext(Dispatchers.IO) {
+                manager.enqueueUniqueWork(
+                    uniqueWorkName,
+                    androidx.work.ExistingWorkPolicy.KEEP,
+                    workRequest
+                ).result.get()
+                manager.getWorkInfosForUniqueWork(uniqueWorkName).get().firstOrNull()?.id ?: workRequest.id
+            }
+            val updates = launch polling@{
+                if (!fileName.endsWith(".zip", ignoreCase = true) || trackedId != workRequest.id) return@polling
+                var prevBytes = 0L
+                var prevSampleMs = System.currentTimeMillis()
+                while (true) {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        try {
+                            val call = NasApplication.instance.fastApiClient.newCall(progressRequest)
+                            call.timeout().timeout(3, java.util.concurrent.TimeUnit.SECONDS)
+                            call.execute().use { response ->
+                                if (!response.isSuccessful) return@use null
+                                WebDavManager.readCappedBody(response, 4096)?.let { org.json.JSONObject(it) }
+                            }
+                        } catch (_: java.io.IOException) {
+                            null
+                        } catch (_: org.json.JSONException) {
+                            null
+                        }
+                    }
+                    if (snapshot != null) {
+                        val nowMs = System.currentTimeMillis()
+                        val writtenNow = snapshot.optLong("written_bytes")
+                        val totalNow = snapshot.optLong("total_bytes")
+                        val dtMs = (nowMs - prevSampleMs).coerceAtLeast(1L)
+                        val instantSpeed = if (writtenNow > prevBytes) ((writtenNow - prevBytes) * 1000L) / dtMs else 0L
+                        prevBytes = writtenNow
+                        prevSampleMs = nowMs
+                        unzipProgress = unzipProgress?.copy(
+                            message = "Đang giải nén trực tiếp trên NAS…",
+                            written = writtenNow,
+                            total = totalNow,
+                            speedBps = if (instantSpeed > 0L) instantSpeed else (unzipProgress?.speedBps ?: 0L),
+                        )
+                    }
+                    delay(800)
+                }
+            }
+            try {
+                val result = manager.getWorkInfoByIdFlow(trackedId).filterNotNull().first { it.state.isFinished }
+                val succeeded = result.state == androidx.work.WorkInfo.State.SUCCEEDED
+                unzipProgress = unzipProgress?.copy(
+                    finished = true,
+                    succeeded = succeeded,
+                    speedBps = 0L,
+                    message = result.outputData.getString("message")
+                        ?: if (succeeded) "Đã giải nén hoàn tất trên NAS" else "Giải nén thất bại hoặc đã dừng",
+                )
+            } finally {
+                updates.cancel()
+            }
+        }
     }
     fun dismissDuplicatesView() { isShowingDuplicates = false }
     fun resetShouldAutoOpenDuplicates() { shouldAutoOpenDuplicates = false }
@@ -656,7 +795,7 @@ class SmartToolsViewModel(
         if (isDeletingDuplicates) return
         val candidates = duplicateFilesList.filter { !it.isDirectory && (it.partialHash?.length == 64) }
         if (candidates.isEmpty()) {
-            android.widget.Toast.makeText(NasApplication.instance, "Không có tệp trùng lặp nào để dọn dẹp.", android.widget.Toast.LENGTH_SHORT).show()
+            _globalUi.postToast("Không có tệp trùng lặp nào để dọn dẹp.")
             return
         }
         val imgExts = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp")
@@ -679,7 +818,7 @@ class SmartToolsViewModel(
             victims.addAll(sorted.drop(1))
         }
         if (victims.isEmpty()) {
-            android.widget.Toast.makeText(NasApplication.instance, "Tất cả các nhóm đã là bản gốc duy nhất.", android.widget.Toast.LENGTH_SHORT).show()
+            _globalUi.postToast("Tất cả các nhóm đã là bản gốc duy nhất.")
             return
         }
         deleteSelectedDuplicates(victims)
@@ -722,11 +861,7 @@ class SmartToolsViewModel(
                 )
             if (plan.isEmpty()) {
                 withContext(Dispatchers.Main) {
-                    android.widget.Toast.makeText(
-                        NasApplication.instance,
-                        "Không có bản trùng hợp lệ để xóa (đã giữ bản gốc mỗi nhóm).",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    _globalUi.postToast("Không có bản trùng hợp lệ để xóa (đã giữ bản gốc mỗi nhóm).")
                 }
                 return@launch
             }
@@ -857,7 +992,7 @@ class SmartToolsViewModel(
                     }
                     val status = if (metadataPending > 0) "$msg $metadataPending tệp đang chờ đồng bộ danh mục." else msg
                     dupServerStatus = status
-                    android.widget.Toast.makeText(NasApplication.instance, status, android.widget.Toast.LENGTH_LONG).show()
+                    _globalUi.postToast(status)
                 }
             }
         }
@@ -889,8 +1024,9 @@ class SmartToolsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val request = okhttp3.Request.Builder().url("${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/thumb/status").let(WebDavManager::tagCurrentAuth).build()
-                NasApplication.instance.fastApiClient.newBuilder().readTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
-                    .newCall(request).execute().use { response ->
+                val call = NasApplication.instance.fastApiClient.newCall(request)
+                call.timeout().timeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                call.execute().use { response ->
                     if (response.isSuccessful) {
                         val json = org.json.JSONObject(response.body?.string() ?: "{}")
                         withContext(Dispatchers.Main) {
@@ -911,36 +1047,21 @@ class SmartToolsViewModel(
         }
     }
 
+    private fun buildNasApiAuthHeader(): String {
+        val ctx = NasApplication.instance.applicationContext
+        val auth = WebDavManager.currentAuthState()
+        val u = auth.user.ifBlank { com.nas.naswebdav.SecurePrefsHelper.getUser(ctx) }
+        val p = auth.pass.ifBlank { com.nas.naswebdav.SecurePrefsHelper.getPass(ctx) }
+        return WebDavManager.AuthState(user = u, pass = p).authHeader
+    }
+
     fun stopThumbGeneration() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val json = org.json.JSONObject().put("action", "pause").toString()
-                    .toRequestBody("application/json".toMediaTypeOrNull())
-                val request = okhttp3.Request.Builder()
-                    .url("${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/thumb/control")
-                    .post(json).build()
-                NasApplication.instance.fastApiClient.newCall(request).execute().use { }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
-            withContext(Dispatchers.Main) { thumbRunning = false }
-        }
+        controlThumbnailDaemon("pause")
     }
 
     fun toggleThumbPause() {
-        val action = if (thumbPaused) "resume" else "pause"
-        thumbPaused = action == "pause"
-        if (thumbPaused) thumbRunning = false
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val body = org.json.JSONObject().put("action", action).toString().toRequestBody("application/json".toMediaTypeOrNull())
-                val request = okhttp3.Request.Builder().url("${WebDavManager.currentBaseUrl.toApiBaseUrl()}/api/thumb/control").post(body).build()
-                NasApplication.instance.fastApiClient.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
-                    .newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) withContext(Dispatchers.Main) { thumbPaused = action != "pause" }
-                }
-                kotlinx.coroutines.delay(1500)
-                fetchThumbStatus()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { withContext(Dispatchers.Main) { thumbPaused = action != "pause" } }
-        }
+        val currentlyPaused = _thumbnailAudit.value.paused || thumbPaused
+        controlThumbnailDaemon(if (currentlyPaused) "resume" else "pause")
     }
 
     fun fetchThumbnailAudit() {
@@ -949,36 +1070,74 @@ class SmartToolsViewModel(
                 val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
                 if (apiBase.isBlank()) return@launch
                 val apiUrl = "$apiBase/api/thumb/status"
-                val user = com.nas.naswebdav.SecurePrefsHelper.getUser(NasApplication.instance.applicationContext)
-                val pass = com.nas.naswebdav.SecurePrefsHelper.getPass(NasApplication.instance.applicationContext)
                 val request = okhttp3.Request.Builder()
                     .url(apiUrl)
-                    .header("Authorization", WebDavManager.AuthState(user = user, pass = pass).authHeader)
+                    .header("Authorization", buildNasApiAuthHeader())
                     .build()
                 NasApplication.instance.fastApiClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) {
                         val body = response.body?.string() ?: "{}"
                         val obj = org.json.JSONObject(body)
-                        // so thumbnail thuc te tren dia (khong phai con tro quet nen)
                         val actualGenerated = obj.optInt("actual_generated", obj.optInt("generated", 0))
                         val actualTotal = obj.optInt("actual_total", obj.optInt("total_media", 0))
                         val actualMissing = obj.optInt("actual_missing",
                             if (actualTotal > actualGenerated) actualTotal - actualGenerated else 0)
-                        // tien trinh quet nen (con tro quet), duoc liet ke roi bo qua neu da co thumb
                         val workObj = obj.optJSONObject("work")
-                        val scanProgress = workObj?.optInt("completed", 0) ?: obj.optInt("scan_cursor", 0)
-                        val scanTotal = obj.optInt("scan_total", workObj?.optInt("total", 0) ?: 0)
-                        val actualStatus = obj.optString("actual_status", "")
+                        val workState = obj.optString("work_state", workObj?.optString("state", "") ?: "")
+                        val workCompleted = obj.optInt("scan_completed", workObj?.optInt("completed", 0) ?: obj.optInt("scan_cursor", 0))
+                        val workTotal = workObj?.optInt("total", 0) ?: 0
+                        // Dong nhat don vi giua tu so (work.completed = so tep media) va mau so (work.total = tong tep media)!
+                        val rawScanTotal = obj.optInt("scan_total", 0)
+                        val resolvedScanTotal = when {
+                            workTotal > 0 -> workTotal
+                            actualTotal > 0 -> actualTotal
+                            else -> rawScanTotal
+                        }
+                        val resolvedScanProgress = if (resolvedScanTotal > 0) {
+                            workCompleted.coerceIn(0, resolvedScanTotal)
+                        } else {
+                            workCompleted.coerceAtLeast(0)
+                        }
+                        val reasonsList = mutableListOf<String>()
+                        val reasonsArr = obj.optJSONArray("block_reasons")
+                        if (reasonsArr != null) {
+                            for (i in 0 until reasonsArr.length()) {
+                                val r = reasonsArr.optString(i).trim()
+                                if (r.isNotEmpty()) reasonsList.add(r)
+                            }
+                        }
+                        val isRunning = obj.optBoolean("running", false)
+                        val isPaused = obj.optBoolean("paused", false)
+                        val lastFileStr = obj.optString("last_file", "")
+                        val etaStr = obj.optString("eta_fmt", "--:--")
+                        val rawActualStatus = obj.optString("actual_status", "")
+                        val normalizedStatus = when {
+                            isRunning -> rawActualStatus.ifBlank { "scanning" }
+                            rawActualStatus == "index_not_ready" && workState == "complete" && resolvedScanTotal > 0 && resolvedScanProgress >= resolvedScanTotal -> "complete"
+                            rawActualStatus == "index_not_ready" && reasonsList.isNotEmpty() -> "paused:" + reasonsList.joinToString(",")
+                            rawActualStatus == "index_not_ready" && isPaused && lastFileStr.startsWith("Tạm dừng:") -> "paused:" + lastFileStr.removePrefix("Tạm dừng:").trim()
+                            else -> rawActualStatus
+                        }
+                        withContext(Dispatchers.Main) {
+                            thumbRunning = isRunning
+                            thumbPaused = isPaused
+                            thumbLastFile = lastFileStr
+                            thumbEtaFmt = etaStr
+                        }
                         _thumbnailAudit.value = ThumbnailAuditData(
-                            total = actualTotal,
-                            thumbnailed = actualGenerated,
+                            total = if (actualTotal > 0) actualTotal else resolvedScanTotal,
+                            thumbnailed = if (actualGenerated > 0) actualGenerated else if (workState == "complete") resolvedScanProgress else 0,
                             missing = actualMissing,
-                            running = obj.optBoolean("running", false),
-                            paused = obj.optBoolean("paused", false),
+                            running = isRunning,
+                            paused = isPaused,
                             errors = obj.optInt("errors", 0),
-                            scanProgress = scanProgress,
-                            scanTotal = scanTotal,
-                            actualStatus = actualStatus
+                            scanProgress = resolvedScanProgress,
+                            scanTotal = resolvedScanTotal,
+                            actualStatus = normalizedStatus,
+                            workState = workState,
+                            blockReasons = reasonsList,
+                            lastFile = lastFileStr,
+                            etaFmt = etaStr
                         )
                     }
                 }
@@ -988,27 +1147,63 @@ class SmartToolsViewModel(
         }
     }
 
-    fun triggerThumbnailScan() {
+    fun controlThumbnailDaemon(action: String) {
+        val cleanAct = action.trim().lowercase()
+        if (cleanAct !in setOf("scan", "rescan", "pause", "resume")) {
+            fetchThumbnailAudit()
+            return
+        }
+        val cur = _thumbnailAudit.value
+        when (cleanAct) {
+            "pause" -> {
+                thumbPaused = true
+                thumbRunning = false
+                _thumbnailAudit.value = cur.copy(running = false, paused = true, actualStatus = "paused")
+            }
+            "resume", "scan", "rescan" -> {
+                thumbPaused = false
+                _thumbnailAudit.value = cur.copy(
+                    paused = false,
+                    actualStatus = if (cur.blockReasons.isNotEmpty()) "paused:" + cur.blockReasons.joinToString(",") else "scanning"
+                )
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val apiBase = WebDavManager.currentBaseUrl.toApiBaseUrl()
                 if (apiBase.isBlank()) return@launch
                 val apiUrl = "$apiBase/api/thumb/control"
-                val user = com.nas.naswebdav.SecurePrefsHelper.getUser(NasApplication.instance.applicationContext)
-                val pass = com.nas.naswebdav.SecurePrefsHelper.getPass(NasApplication.instance.applicationContext)
-                val body = "{\"action\": \"resume\"}".toRequestBody("application/json".toMediaTypeOrNull())
-                val request = okhttp3.Request.Builder()
-                    .url(apiUrl)
-                    .post(body)
-                    .header("Authorization", WebDavManager.AuthState(user = user, pass = pass).authHeader)
+                val authHeader = buildNasApiAuthHeader()
+                val client = NasApplication.instance.fastApiClient.newBuilder()
+                    .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
                     .build()
-                NasApplication.instance.fastApiClient.newCall(request).execute().use { }
-                kotlinx.coroutines.delay(1000)
+                val steps = if (cleanAct == "scan" || cleanAct == "rescan") listOf("resume", cleanAct) else listOf(cleanAct)
+                for (stepAct in steps) {
+                    val body = org.json.JSONObject().put("action", stepAct).toString()
+                        .toRequestBody("application/json".toMediaTypeOrNull())
+                    val req = okhttp3.Request.Builder()
+                        .url(apiUrl)
+                        .post(body)
+                        .header("Authorization", authHeader)
+                        .build()
+                    client.newCall(req).execute().use { }
+                }
+                kotlinx.coroutines.delay(600)
                 fetchThumbnailAudit()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                android.util.Log.w("SmartToolsVM", "triggerThumbnailScan failed", e)
+                fetchThumbStatus()
+                kotlinx.coroutines.delay(1800)
+                fetchThumbnailAudit()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("SmartToolsVM", "controlThumbnailDaemon($cleanAct) failed", e)
+                fetchThumbnailAudit()
             }
         }
+    }
+
+    fun triggerThumbnailScan() {
+        controlThumbnailDaemon("scan")
     }
 
     fun smartOrganizeScan(filter: OrganizerFilter, path: String = "") {

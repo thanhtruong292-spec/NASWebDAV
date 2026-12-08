@@ -26,11 +26,35 @@
   var curPreviewGroupIdx = 0;
   var pendingDeletePaths = [];
 
+  function escHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function isTrashPath(p) {
+    var s = String(p || "");
+    return /(^|\/)\.trash(\/|$)/i.test(s);
+  }
+
+  function isTrashView(fState) {
+    if (fileFilter === "timeline") return false;
+    var fs = fState || activeFileSnapshot() || {};
+    return isTrashPath(fs.folder) || fs.title === "Thùng rác";
+  }
+
+  function isTextFile(name) {
+    return /\.(txt|md|log|json|xml|csv|yml|yaml|ini|conf|cfg|py|sh|js|ts|css|html|kt|rs|toml|properties|env)$/i.test(name || "");
+  }
+
   function thumbnailUrl(apiBase, path, item) {
     if (!apiBase || !path) return "";
     var url = apiBase + "/api/thumb?path=" + encodeURIComponent(path);
-    return item && item.mtime > 0 && item.size > 0
-      ? url + "&v=" + encodeURIComponent(item.mtime + ":" + item.size) : url;
+    return item && (item.mtime > 0 || item.size > 0)
+      ? url + "&v=" + encodeURIComponent((item.mtime || 0) + ":" + (item.size || 0)) : url;
   }
 
   function openDupPreview(g, fIdx, gIdx) {
@@ -54,7 +78,7 @@
       }
     }
     var mediaUrl = apiBase ? (apiBase + "/api/media?path=" + encodeURIComponent(rel)) : f.path;
-    var thumbUrl = thumbnailUrl(apiBase, rel);
+    var thumbUrl = thumbnailUrl(apiBase, rel, f);
 
     var tEl = document.getElementById("dupPrevTitle");
     if (tEl) tEl.textContent = f.name || "--";
@@ -91,7 +115,11 @@
         if (fbSub) fbSub.textContent = sub;
         if (fbBtn) {
           fbBtn.textContent = actionText || "Mở ngoài";
-          fbBtn.onclick = function () { callBridge("openDuplicateMedia", f.path); };
+          fbBtn.onclick = function () {
+            if (isImg) { closeDupPreview(); openPhotoViewer(f, g.files); }
+            else if (isVid) { closeDupPreview(); openVideoViewer(f, g.files); }
+            else callBridge("openDuplicateMedia", f.path);
+          };
         }
         if (fbThumb) {
           if (thumbUrl) {
@@ -134,7 +162,7 @@
       if (vidEl) { vidEl.pause(); vidEl.src = ""; vidEl.classList.add("hidden"); }
       if (imgEl) {
         imgEl.classList.remove("hidden");
-        imgEl.onclick = function () { callBridge("openDuplicateMedia", f.path); };
+        imgEl.onclick = function () { closeDupPreview(); openPhotoViewer(f, g.files); };
         imgEl.style.cursor = "pointer";
         imgEl.onload = function () {
           if (loadEl) loadEl.classList.add("hidden");
@@ -173,6 +201,20 @@
       });
     }
 
+    if (window.NasCompare060) {
+      window.NasCompare060.setup(g, fIdx, function (fileObj, useThumbFallback) {
+        if (!fileObj) return "";
+        var r = fileObj.relPath || "";
+        if (!r && fileObj.path) {
+          var fp = fileObj.path;
+          var wi = fp.indexOf("/webdav/");
+          r = wi !== -1 ? decodeURIComponent(fp.substring(wi + 8)) : fp.replace(/^https?:\/\/[^\/]+/, "").replace(/^\/+/, "");
+        }
+        if (useThumbFallback) return thumbnailUrl(apiBase, r);
+        return apiBase ? (apiBase + "/api/media?path=" + encodeURIComponent(r)) : (fileObj.path || "");
+      });
+    }
+
     var chkDel = document.getElementById("dupPrevCheckDel");
     if (chkDel) {
       var outChk = document.querySelector('.dup-file-chk[data-gidx="' + gIdx + '"][data-fidx="' + fIdx + '"]');
@@ -203,6 +245,7 @@
     if (imgEl) { imgEl.src = ""; imgEl.classList.add("hidden"); }
     var fbEl = document.getElementById("dupPrevFallback");
     if (fbEl) fbEl.classList.add("hidden");
+    if (window.NasCompare060) window.NasCompare060.close();
     curPreviewGroup = null;
   }
 
@@ -249,15 +292,12 @@
     var modal = document.getElementById("dupAutoCleanModal");
     if (modal) modal.classList.add("hidden");
   }
-  var bgTasksExpanded = true;
-  var dashLogsExpanded = true;
-  var dashLogsFilter = "all";
+  var bgTasksExpanded = false;
   var fanCustomExpanded = false;
   var selectMode = false;
   var selectedPaths = {};
   var timelineData = null;
   var timelineLoading = false;
-  var lastDashLogsSignature = "";
   var lastChartSignature = "";
   var lastStorageSignature = "";
   var lastBgTasksSignature = "";
@@ -293,25 +333,23 @@
     warning: ["Cảnh báo", "M12 9v4 M12 17h.01 M10.3 4.8 3 18a1 1 0 0 0 .9 1.5h16.2A1 1 0 0 0 21 18L13.7 4.8a2 2 0 0 0-3.4 0Z"],
     error: ["Lỗi", "m9 9 6 6m0-6-6 6 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"]
   };
-  function showToast(msg, kind) {
+  function showToast(msg, kind, options) {
     if (kind && kind !== "info") {
       showFeedback(msg, kind);
       return;
     }
+    if (window.NasToastNotifications) {
+      window.NasToastNotifications.post(msg, options);
+      return;
+    }
     var el = document.getElementById("uxToast");
     if (!el) return;
-    kind = kind || "info";
-    var style = toastStyles[kind];
-    el.dataset.kind = kind;
-    el.querySelector("path").setAttribute("d", style[1]);
-    document.getElementById("uxToastTitle").textContent = style[0];
-    document.getElementById("uxToastMessage").textContent = msg;
+    el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       el.classList.remove("show");
-      document.getElementById("uxToastTitle").textContent = "";
-      document.getElementById("uxToastMessage").textContent = "";
+      el.textContent = "";
     }, 4500);
   }
 
@@ -402,11 +440,15 @@
     fileActionModal: "modalCancelBtn", fileDeleteDialog: "fileDeleteCancel", processModal: "procCloseBtn",
     smartModal: "smartCloseBtn", toolboxModal: "toolboxCloseBtn",
     autoBackupModal: "abCloseBtn", smbModal: "smbCloseBtn",
-    dockerModal: "dockerCloseBtn", logsModal: "logsCloseBtn",
+    dockerModal: "dockerCloseBtn",
     livestreamModal: "liveCloseBtn", subUiModal: "subUiCloseBtn",
     dupPreviewModal: "dupPrevCloseBtn", dupConfirmModal: "dupConfirmCloseBtn",
     dupAutoCleanModal: "dupAutoCleanCloseBtn", feedbackDialog: "feedbackCloseBtn",
-    fileUploadDialog: "fileUploadCloseBtn"
+    fileUploadDialog: "fileUploadCloseBtn", shareModal: "shareCloseBtn",
+    commandPaletteModal: "u046CloseBtn", archiveProgressModal: "arcCloseBtn",
+    photoViewerModal: "pvCloseBtn", ipApprovalModal: "ipAppHiddenCloseBtn",
+    createFolderModal: "cfCloseBtn", textViewerModal: "tvCloseBtn",
+    videoViewerModal: "vvCloseBtn", biometricLockModal: "bioLockHiddenCloseBtn"
   };
   var activeDialog = null;
   var dialogOpeners = new WeakMap();
@@ -417,10 +459,21 @@
     });
   }
 
+  function syncAndroidModalVisibility() {
+    var logsOpen = window.NasSystemLogNotifications && window.NasSystemLogNotifications.isOpen();
+    var accountOpen = document.getElementById("accountTrigger").getAttribute("aria-expanded") === "true";
+    var searchOpen = window.NasSearchAutocomplete && window.NasSearchAutocomplete.isOpen();
+    var createMenuOpen = window.NasFileCreateMenu && window.NasFileCreateMenu.isOpen();
+    var bnav = document.getElementById("nasBottomNav");
+    if (bnav) bnav.classList.toggle("is-hidden", !!(activeDialog || logsOpen));
+    callBridge("onModalVisibilityChanged", !!(activeDialog || logsOpen || accountOpen || searchOpen || createMenuOpen));
+  }
+
   function syncDialogs() {
     var dialogs = openDialogs();
     var next = dialogs[dialogs.length - 1] || null;
     if (next === activeDialog) return;
+    if (next && window.NasSystemLogNotifications) window.NasSystemLogNotifications.close(false);
     var previous = activeDialog;
     var restore = previous && dialogOpeners.get(previous);
     if (next && !dialogOpeners.has(next)) {
@@ -441,13 +494,19 @@
     } else if (next) {
       (document.getElementById(modalCloseButtons[next.id]) || next.querySelector(".ux-modal")).focus();
     }
-    callBridge("onModalVisibilityChanged", !!next);
+    syncAndroidModalVisibility();
   }
 
   function closeTopModal(immediate) {
     var dialogs = openDialogs();
     var next = dialogs[dialogs.length - 1];
-    if (!next) return !!(window.NasAccountMenu && window.NasAccountMenu.close(true));
+    if (!next) {
+      if (window.NasFileCreateMenu && window.NasFileCreateMenu.close(!immediate)) return true;
+      var logs = window.NasSystemLogNotifications;
+      if (logs && (immediate ? logs.close(false) : logs.back())) return true;
+      if (window.NasAccountMenu && window.NasAccountMenu.close(true)) return true;
+      return !!(window.NasSearchAutocomplete && window.NasSearchAutocomplete.closeAll());
+    }
     if (next.id === "feedbackDialog") {
       closeFeedback(immediate === true);
       return true;
@@ -468,11 +527,15 @@
   var fileDeleteConfirmed = false;
   var fileDeleteTimer = null;
 
-  function openFileDeleteConfirmation(title, subject, containsFolder, opener, action) {
+  function openFileDeleteConfirmation(title, subject, containsFolder, opener, action, permanentMode) {
     var dialog = document.getElementById("fileDeleteDialog");
     if (!dialog.classList.contains("hidden")) return;
-    var warning = containsFolder ? "Thao tác bao gồm nội dung trong thư mục. " : "";
-    warning += "Mục sẽ được chuyển vào Thùng rác nếu vị trí hỗ trợ. Ở vị trí khác, mục có thể bị xóa vĩnh viễn.";
+    var warning = containsFolder ? "Thao tác bao gồm toàn bộ nội dung trong thư mục. " : "";
+    if (permanentMode || isTrashView()) {
+      warning += "Mục đang nằm trong Thùng rác sẽ bị XÓA VĨNH VIỄN khỏi ổ đĩa NAS và không thể khôi phục.";
+    } else {
+      warning += "Mục sẽ được chuyển an toàn vào Thùng rác NAS để có thể khôi phục khi cần.";
+    }
     document.getElementById("fileDeleteTitle").textContent = title;
     document.getElementById("fileDeleteSubject").textContent = subject;
     document.getElementById("fileDeleteWarning").textContent = warning;
@@ -539,6 +602,19 @@
       var close = document.getElementById(modalCloseButtons[backdrop.id]);
       if (close && !close.hasAttribute("aria-label")) close.setAttribute("aria-label", "Đóng hộp thoại");
       observer.observe(backdrop, {attributes: true, attributeFilter: ["class"]});
+      var noBackdropDismiss = {
+        biometricLockModal: 1, ipApprovalModal: 1, fileDeleteDialog: 1,
+        dupConfirmModal: 1, dupAutoCleanModal: 1, fileActionModal: 1, toolboxModal: 1
+      };
+      if (!noBackdropDismiss[backdrop.id]) {
+        backdrop.addEventListener("click", function (ev) {
+          if (ev.target === backdrop) {
+            var btn = document.getElementById(modalCloseButtons[backdrop.id]);
+            if (btn) btn.click();
+            else backdrop.classList.add("hidden");
+          }
+        });
+      }
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && closeTopModal()) {
@@ -562,13 +638,39 @@
     });
   }
 
+  function formatThumbBlockReason(raw) {
+    var r = String(raw || "").trim().toLowerCase();
+    if (!r) return "";
+    if (r.indexOf("livestream") !== -1) return "đang ghi Livestream";
+    if (r.indexOf("ytdlp") !== -1 || r.indexOf("social") !== -1) return "đang tải Video MXH";
+    if (r.indexOf("usb") !== -1) return "đang nhập từ USB";
+    if (r.indexOf("sync") !== -1 || r.indexOf("backup") !== -1 || r.indexOf("upload") !== -1) return "đang đồng bộ tệp";
+    if (r.indexOf("hdd_hot") !== -1) return "chờ hạ nhiệt ổ cứng";
+    if (r.indexOf("overload") !== -1 || r.indexOf("busy") !== -1) return "nhường tải hệ thống";
+    return raw;
+  }
+
   function thumbnailStatus(th) {
-    var code = String(th.actualStatus || "").split(":")[0];
-    if (code === "index_not_ready") return "Đang chờ danh mục tệp";
-    if (code === "paused" || th.paused) return "Đang tạm dừng";
+    var raw = String(th.actualStatus || "");
+    var parts = raw.split(":");
+    var code = parts[0];
+    var reasonPart = parts.slice(1).join(":");
+    var scanP = Number(th.scanProgress || 0);
+    var scanT = Number(th.scanTotal || 0);
+    if (code === "scanning_eco") return "Đang quét êm (Eco)";
     if (code === "scanning" || th.running) return "Đang quét";
-    if (code === "idle" || !code) return "Sẵn sàng";
-    return "Chưa rõ trạng thái";
+    if (code === "complete" || (!th.running && !th.paused && th.workState === "complete" && scanT > 0 && scanP >= scanT)) {
+      return "Đã hoàn tất 100%";
+    }
+    if (code === "paused" || th.paused) {
+      var reasonLbl = formatThumbBlockReason(reasonPart || (th.blockReasons && th.blockReasons.join(",")) || "");
+      return reasonLbl ? ("Tạm hoãn • " + reasonLbl) : "Đang tạm dừng";
+    }
+    if (code === "index_not_ready") {
+      return scanT > 0 ? "Đang đồng bộ mục lục" : "Đang chờ danh mục tệp";
+    }
+    if (code === "idle" || !code) return (scanT > 0 && scanP >= scanT) ? "Đã hoàn tất 100%" : "Sẵn sàng";
+    return "Sẵn sàng";
   }
 
   function renderView() {
@@ -587,6 +689,18 @@
     var pair = titles[currentView] || titles.dashboard;
     document.getElementById("topTitle").textContent = pair[0];
     document.getElementById("topSub").textContent = pair[1];
+    var navBar = document.getElementById("nasBottomNav");
+    var navOrder = { dashboard: 0, apps: 1, files: 2, system: 3 };
+    if (navBar) {
+      var navIdx = Object.prototype.hasOwnProperty.call(navOrder, currentView) ? navOrder[currentView] : 0;
+      navBar.style.setProperty("--nav-idx", String(navIdx));
+    }
+    document.querySelectorAll("#nasBottomNav [data-nav-tab]").forEach(function (btn) {
+      var active = btn.getAttribute("data-nav-tab") === currentView;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
   }
 
   function updateStatText(cell, value) {
@@ -604,7 +718,37 @@
     connText.textContent = state.connLabel || "NAS";
     connDot.className = "dot" + (state.connOk ? "" : " err");
     if (window.NasAccountMenu) window.NasAccountMenu.update(state);
-    if (currentView === "files" && !document.querySelector(".ux-modal-backdrop:not(.hidden)")) return;
+    renderScreenRecBanner();
+    renderBiometricLockModal();
+    renderArchiveProgressModal();
+    renderIpApprovalModal();
+
+    // Sync smooth timer states & background tasks globally across all tabs
+    var dupForTimer = (state && (state.duplicate || (state.bgTasks && state.bgTasks.dup))) || {};
+    syncDupTimer(dupForTimer);
+    var bakForTimer = (state && state.bgTasks && state.bgTasks.backup) || {};
+    syncBakTimer(bakForTimer);
+    var liveJobsForTimer = (state && state.livestream && state.livestream.jobs) || [];
+    syncLiveJobTimers(liveJobsForTimer);
+    renderBgTasks();
+    if (window.NasSystemLogNotifications) window.NasSystemLogNotifications.update((state && state.logs) || []);
+
+    // More tab fields
+    document.getElementById("moreUser").textContent = state.user || "admin";
+    document.getElementById("moreUrl").textContent = (state.baseUrl || "") + " (" + (state.connLabel || "") + ")";
+    document.getElementById("moreVersion").textContent = "Phiên bản " + (state.versionName || "1.0");
+
+    // Refresh any open modal even when viewing Files tab!
+    if (!document.getElementById("processModal").classList.contains("hidden")) renderProcesses();
+    if (!document.getElementById("smartModal").classList.contains("hidden")) renderSmartModal();
+    if (!document.getElementById("toolboxModal").classList.contains("hidden")) renderToolboxModal();
+    if (!document.getElementById("autoBackupModal").classList.contains("hidden")) renderAutoBackupModal();
+    if (!document.getElementById("smbModal").classList.contains("hidden")) renderSmbModal();
+    if (!document.getElementById("dockerModal").classList.contains("hidden")) renderDockerModal();
+    if (!document.getElementById("livestreamModal").classList.contains("hidden")) renderLivestreamModal();
+    if (!document.getElementById("subUiModal").classList.contains("hidden")) renderSubUiModal(true);
+
+    if (currentView === "files") return;
 
     // Storage
     var st = state.storage || {};
@@ -647,6 +791,7 @@
         largestHtml += '<div class="file-row"><span class="file-name">' + name.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</span><span class="file-size">' + fmtBytes(f.bytes) + '</span></div>';
       });
       document.getElementById("storageLargest").innerHTML = largestHtml || '<div class="list-sub">Chưa có dữ liệu</div>';
+      if (window.NasTreemap152) window.NasTreemap152.update(st);
     }
 
     // System Gauges
@@ -727,19 +872,52 @@
           var offSl = document.getElementById("fanOffSlider");
           if (onSl) { onSl.value = onT; document.getElementById("fanOnVal").textContent = onT + "°C"; }
           if (offSl) { offSl.value = offT; document.getElementById("fanOffVal").textContent = offT + "°C"; }
+          if (window.NasSlider017) window.NasSlider017.sync();
         }
       }
     }
 
     // System tab
     var th = state.thumb || {};
-    updateStatText(document.getElementById("thumbStatusBadge"), thumbnailStatus(th));
+    var bgTh = (state.bgTasks && state.bgTasks.thumb) || {};
+    if (!th.blockReasons || !th.blockReasons.length) {
+      if (bgTh.lastFile && String(bgTh.lastFile).indexOf("Tạm dừng:") === 0) {
+        th = Object.assign({}, th, {
+          blockReasons: [String(bgTh.lastFile).replace("Tạm dừng:", "").trim()]
+        });
+      }
+    }
+    var thBadgeEl = document.getElementById("thumbStatusBadge");
+    var thStatusTxt = thumbnailStatus(th);
+    updateStatText(thBadgeEl, thStatusTxt);
+    if (thBadgeEl) {
+      thBadgeEl.style.color = thStatusTxt.indexOf("100%") !== -1
+        ? "var(--ux-green)"
+        : (th.running ? "var(--ux-cyan)" : (th.paused ? "var(--ux-amber, #fbbf24)" : ""));
+    }
     var scanP = Number(th.scanProgress || 0);
-    var scanT = Math.max(1, Number(th.scanTotal || 1));
-    var thPct = Math.min(100, (scanP / scanT) * 100);
-    updateStatText(document.getElementById("thumbDetailText"), "Đã rà soát " + scanP.toLocaleString() + " / " + Number(th.scanTotal || 0).toLocaleString() + " tệp");
-    document.getElementById("thumbBar").style.width = thPct.toFixed(1) + "%";
-    document.getElementById("backupStatusSub").textContent = state.backupSub || "Chạy nền qua WorkManager Native";
+    var rawTotal = Number(th.scanTotal || 0);
+    var scanT = Math.max(1, rawTotal || 1);
+    var thPct = rawTotal > 0 ? Math.min(100, (scanP / scanT) * 100) : 0;
+    var detailParts = [];
+    if (rawTotal > 0 && scanP >= rawTotal && !th.running) {
+      detailParts.push("Đã rà soát đủ " + scanP.toLocaleString() + " / " + rawTotal.toLocaleString() + " tệp ảnh & video (100%)");
+    } else {
+      detailParts.push("Đã rà soát " + scanP.toLocaleString() + " / " + rawTotal.toLocaleString() + " tệp ảnh & video (" + thPct.toFixed(1) + "%)");
+    }
+    if (th.running && th.lastFile && String(th.lastFile).indexOf("Tạm dừng:") !== 0) {
+      detailParts.push(th.lastFile);
+    }
+    if (th.running && th.etaFmt && th.etaFmt !== "--:--") {
+      detailParts.push("ETA " + th.etaFmt);
+    }
+    updateStatText(document.getElementById("thumbDetailText"), detailParts.join(" • "));
+    var thBarEl = document.getElementById("thumbBar");
+    if (thBarEl) {
+      thBarEl.style.width = thPct.toFixed(1) + "%";
+      thBarEl.style.background = (rawTotal > 0 && scanP >= rawTotal && !th.running) ? "var(--ux-green)" : "var(--ux-cyan)";
+    }
+    document.getElementById("backupStatusSub").textContent = state.backupSub || "Đồng bộ tự động ảnh & video lên NAS";
     updateStatText(document.getElementById("sysSmartLine"), smartStatus + " • " + (sys.hddTemp || "--"));
     document.getElementById("sysOmvLine").textContent = sys.omvInfo || "OpenMediaVault";
     var al = state.alerts || {};
@@ -750,52 +928,9 @@
       document.getElementById("alertCpuInput").value = al.cpuTemp || 90;
       document.getElementById("alertDiskInput").value = al.diskPct || 90;
       document.getElementById("alertSmartChk").checked = al.smart !== false;
+      if (window.NasStepper018) window.NasStepper018.sync();
     }
-
-    // Sync smooth timer states for background tasks
-    var dupForTimer = (state && (state.duplicate || (state.bgTasks && state.bgTasks.dup))) || {};
-    syncDupTimer(dupForTimer);
-    var bakForTimer = (state && state.bgTasks && state.bgTasks.backup) || {};
-    syncBakTimer(bakForTimer);
-    var liveJobsForTimer = (state && state.livestream && state.livestream.jobs) || [];
-    syncLiveJobTimers(liveJobsForTimer);
-
-    // Background tasks panel on Dashboard
-    renderBgTasks();
-    renderDashLogs();
-
-    // More tab
-    document.getElementById("moreUser").textContent = state.user || "admin";
-    document.getElementById("moreUrl").textContent = (state.baseUrl || "") + " (" + (state.connLabel || "") + ")";
-    document.getElementById("moreVersion").textContent = "Phiên bản " + (state.versionName || "1.0");
-
-    if (!document.getElementById("processModal").classList.contains("hidden")) {
-      renderProcesses();
-    }
-    if (!document.getElementById("smartModal").classList.contains("hidden")) {
-      renderSmartModal();
-    }
-    if (!document.getElementById("toolboxModal").classList.contains("hidden")) {
-      renderToolboxModal();
-    }
-    if (!document.getElementById("autoBackupModal").classList.contains("hidden")) {
-      renderAutoBackupModal();
-    }
-    if (!document.getElementById("smbModal").classList.contains("hidden")) {
-      renderSmbModal();
-    }
-    if (!document.getElementById("dockerModal").classList.contains("hidden")) {
-      renderDockerModal();
-    }
-    if (!document.getElementById("logsModal").classList.contains("hidden")) {
-      renderLogsModal();
-    }
-    if (!document.getElementById("livestreamModal").classList.contains("hidden")) {
-      renderLivestreamModal();
-    }
-    if (!document.getElementById("subUiModal").classList.contains("hidden")) {
-      renderSubUiModal(true);
-    }
+    if (window.NasStatusNet238) window.NasStatusNet238.updateSystem(state);
 
     // Range & tab UI
     if (state && typeof state.metricsHours === "number" && (state.metricsHours === 1 || state.metricsHours === 6 || state.metricsHours === 24)) {
@@ -816,37 +951,116 @@
     return /\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$/i.test(name || "");
   }
   function isVidFile(name) {
-    return /\.(mp4|mkv|avi|mov|mpg|mpeg|wmv|flv|ts|m4v|webm)$/i.test(name || "");
+    return /\.(mp4|mkv|avi|mov|mpg|mpeg|wmv|flv|ts|m4v|webm|3gp)$/i.test(name || "");
+  }
+  function isZipFile(name) {
+    return /\.zip$/i.test(name || "");
   }
 
   function syncBatchBar(itemsMap) {
     var keys = Object.keys(selectedPaths);
     var bar = document.getElementById("batchActionBar");
     var selBtn = document.getElementById("fileSelectBtn");
-    if (selBtn) selBtn.classList.toggle("active", selectMode);
+    if (selectMode && window.NasFileCreateMenu) window.NasFileCreateMenu.close(false);
+    document.getElementById("filesContainer").classList.toggle("file-selection-active", selectMode);
+    document.getElementById("filesActionsBar").classList.toggle("hidden", selectMode);
+    document.getElementById("filesSortBar").classList.toggle("hidden", selectMode || fileFilter === "timeline");
+    if (selBtn) {
+      selBtn.classList.toggle("active", selectMode);
+      selBtn.setAttribute("aria-pressed", String(selectMode));
+    }
     if (!bar) return;
-    bar.classList.toggle("hidden", !selectMode || keys.length === 0);
-    updateStatText(document.getElementById("batchCountText"), keys.length + " mục");
+    bar.classList.toggle("hidden", !selectMode);
+    var all = document.getElementById("batchSelectAllBtn");
+    all.disabled = currentRenderedFiles.length === 0;
+    var allSelected = !all.disabled && currentRenderedFiles.every(function (item) {
+      return selectedPaths[item.path];
+    });
+    all.setAttribute("aria-pressed", String(allSelected));
+    all.setAttribute("aria-label", allSelected ? "Bỏ chọn tất cả" : "Chọn tất cả");
+    all.title = allSelected ? "Bỏ chọn tất cả" : "Chọn tất cả các mục đang hiển thị";
+    document.getElementById("batchDeleteBtn").disabled = keys.length === 0;
+    document.getElementById("batchDownloadBtn").disabled = isTrashView() || !keys.some(function (path) {
+      return itemsMap[path] && !itemsMap[path].isDir;
+    });
+    var count = document.getElementById("batchCountText");
+    var countText = keys.length.toLocaleString("vi-VN") + " mục";
+    if (count.textContent !== countText) count.textContent = countText;
+    var restoreBtn = document.getElementById("batchRestoreBtn");
+    if (restoreBtn) {
+      restoreBtn.classList.toggle("hidden", !isTrashView());
+      restoreBtn.disabled = keys.length === 0;
+    }
     var shareBtn = document.getElementById("batchShareBtn");
     if (shareBtn) {
       var singleItem = keys.length === 1 ? itemsMap[keys[0]] : null;
-      shareBtn.disabled = !(singleItem && !singleItem.isDir);
+      shareBtn.disabled = !(singleItem && !singleItem.isDir) || isTrashView();
     }
+  }
+
+  function setRenderedFiles(items) {
+    currentRenderedFiles = items;
+    var visible = new Set(items.map(function (item) { return item.path; }));
+    Object.keys(selectedPaths).forEach(function (path) {
+      if (!visible.has(path)) delete selectedPaths[path];
+    });
+  }
+
+  function selectionAttributes(isSelected) {
+    return selectMode ? ' tabindex="0" role="checkbox" aria-checked="' + isSelected + '"' : "";
+  }
+
+  function selectionBadge(isSelected) {
+    return selectMode ? '<span class="file-selection-check" aria-hidden="true"><span class="sel-check">' +
+      (isSelected ? "✓" : "") + '</span></span>' : "";
+  }
+
+  function updateFileSelection(container) {
+    var itemsMap = Object.create(null);
+    currentRenderedFiles.forEach(function (item) { itemsMap[item.path] = item; });
+    container.querySelectorAll("[data-fidx]").forEach(function (row) {
+      var item = currentRenderedFiles[Number(row.getAttribute("data-fidx"))];
+      if (!item) return;
+      var selected = !!selectedPaths[item.path];
+      row.classList.toggle("selected", selected);
+      row.setAttribute("aria-checked", String(selected));
+      var check = row.querySelector(".sel-check");
+      if (check) check.textContent = selected ? "✓" : "";
+    });
+    syncBatchBar(itemsMap);
+  }
+
+  function updateFilesCount(directories, files) {
+    var labels = [];
+    if (directories > 0) labels.push(directories.toLocaleString("vi-VN") + " thư mục");
+    if (files > 0) labels.push(files.toLocaleString("vi-VN") + " tệp");
+    document.getElementById("filesCountBadge").textContent = directories === null ? "…" : labels.join(" / ");
   }
 
   function renderTimeline(container, apiBase) {
     window.NasBreadcrumb.render("Dòng thời gian Ảnh", [], "");
     if (timelineLoading) {
-      updateStatText(document.getElementById("filesCountBadge"), "...");
+      setRenderedFiles([]);
+      syncBatchBar({});
+      updateFilesCount(null);
       container.className = "files-center-state";
       container.innerHTML = '<div class="ux-spinner"></div><div style="font-size:13px;color:var(--ux-text-2);font-weight:600;">Đang tải dòng thời gian ảnh...</div>';
       return;
     }
     var items = (timelineData && timelineData.items) || [];
-    updateStatText(document.getElementById("filesCountBadge"), String((timelineData && timelineData.total) || items.length));
+    updateFilesCount(0, Number((timelineData && timelineData.total) || items.length));
     if (items.length === 0) {
+      setRenderedFiles([]);
+      syncBatchBar({});
       container.className = "files-center-state";
-      container.innerHTML = '<div style="font-size:13px;color:var(--ux-text-2);">Chưa có ảnh nào trong chỉ mục NAS.</div>';
+      container.innerHTML =
+        '<div class="u088-empty">' +
+          '<div class="u088-art" aria-hidden="true">' +
+            '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
+          '</div>' +
+          '<div class="u088-title">Chưa có ảnh trong dòng thời gian</div>' +
+          '<div class="u088-sub">Ảnh sẽ xuất hiện tại đây sau khi NAS hoàn tất lập chỉ mục.</div>' +
+        '</div>';
       return;
     }
     var groups = {};
@@ -861,29 +1075,32 @@
     });
     container.className = "";
     var html = "";
-    currentRenderedFiles = items;
+    setRenderedFiles(items);
     order.forEach(function (label) {
       html += '<div class="timeline-group-title">' + label + ' (' + groups[label].length + ')</div><div class="files-grid">';
       groups[label].forEach(function (it) {
         var idx = items.indexOf(it);
-        var thumbUrl = thumbnailUrl(apiBase, it.relPath);
-        var safeName = String(it.name || "").replace(/</g, "&lt;");
-        html += '<div class="f-tile" data-fidx="' + idx + '" data-tlpath="' + String(it.path || "").replace(/"/g, "&quot;") + '">' +
-          '<div class="f-thumb"><img loading="lazy" draggable="false" style="pointer-events:none;-webkit-user-drag:none;" src="' + thumbUrl + '" /></div>' +
+        var isSel = !!selectedPaths[it.path];
+        var selBadge = selectionBadge(isSel);
+        var thumbUrl = thumbnailUrl(apiBase, it.relPath, it);
+        var safeName = escHtml(it.name);
+        html += '<div class="f-tile' + (isSel ? ' selected' : '') + '" data-fidx="' + idx + '"' + selectionAttributes(isSel) + '>' +
+          selBadge +
+          '<div class="f-thumb"><img class="u258-img" loading="lazy" decoding="async" draggable="false" style="pointer-events:none;-webkit-user-drag:none;" src="' + thumbUrl + '" /></div>' +
           '<div class="f-name">' + safeName + '</div>' +
         '</div>';
       });
       html += '</div>';
     });
     container.innerHTML = html;
-    container.querySelectorAll("[data-tlpath]").forEach(function (el) {
-      el.addEventListener("click", function () {
-        callBridge("openFile", el.getAttribute("data-tlpath"));
-      });
-    });
+    if (window.NasFilesMotion) window.NasFilesMotion.bindImages(container);
+    var tlMap = {};
+    items.forEach(function (f) { tlMap[f.path] = f; });
+    syncBatchBar(tlMap);
   }
 
   var lastFilesRenderSig = "";
+  var lastFilesViewMode = "grid3";
   var currentRenderedFiles = [];
 
   function updateViewToggleUI() {
@@ -916,18 +1133,42 @@
     renderFiles();
   }
 
+  function refreshFiles() {
+    if (fileFilter === "timeline") {
+      timelineLoading = true;
+      renderFiles();
+      callBridge("fetchTimeline", 0);
+    } else {
+      lastFilesRenderSig = "";
+      callBridge("fileRefresh");
+    }
+    showToast("Đang làm mới danh sách tệp...");
+  }
+
   function renderFiles() {
     updateViewToggleUI();
     var fState = activeFileSnapshot() || { loading: true };
     var container = document.getElementById("filesContainer");
     if (!container) return;
+    bindFilesContainerDelegation(container);
     var apiBase = (state && state.apiBase) || "";
     var pager = document.getElementById("filesPager");
     pager.classList.add("hidden");
+    var inTrash = isTrashView(fState);
+    var trashBanner = document.getElementById("trashBanner");
+    if (trashBanner) trashBanner.classList.toggle("hidden", !inTrash || fileFilter === "timeline");
+    var newFolderBtn = document.getElementById("fileNewFolderBtn");
+    if (newFolderBtn) newFolderBtn.disabled = inTrash || fileFilter === "timeline";
+    var sortBar = document.getElementById("filesSortBar");
+    if (sortBar) sortBar.classList.toggle("hidden", selectMode || fileFilter === "timeline");
+    var activeSortRaw = String(fState.sort || "name");
+    var activeSort = activeSortRaw === "date" ? "date" : (activeSortRaw === "size" ? "size" : "name");
+    document.querySelectorAll("[data-fsort]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-fsort") === activeSort);
+    });
     if (fileFilter === "timeline") {
       lastFilesRenderSig = "";
       renderTimeline(container, apiBase);
-      syncBatchBar({});
       return;
     }
     window.NasBreadcrumb.render(fState.title || "/webdav/", fState.breadcrumbs || [], fState.folder, function (index, folder) {
@@ -945,8 +1186,18 @@
     });
     var waitingForPage = pendingFilePage !== 0 && fState.requestId !== pendingFilePage;
     var total = hasFullCount ? fState.totalMatches : filtered.length;
-    updateStatText(document.getElementById("filesCountBadge"), fState.loading || waitingForPage ? "..." : String(total));
+    var directories = hasFullCount && Number.isInteger(fState.directoryMatches)
+      ? fState.directoryMatches
+      : filtered.filter(function (item) { return item.isDir; }).length;
+    if (fState.loading || waitingForPage) {
+      updateFilesCount(null);
+    } else {
+      var countedTotal = Number.isInteger(fState.directoryMatches) ? total : filtered.length;
+      updateFilesCount(directories, countedTotal - directories);
+    }
     if (waitingForPage || (fState.loading && filtered.length === 0)) {
+      setRenderedFiles([]);
+      syncBatchBar({});
       lastFilesRenderSig = "";
       container.className = "files-center-state";
       container.innerHTML = '<div class="ux-spinner"></div><div>Đang tải danh sách tệp...</div>';
@@ -957,23 +1208,110 @@
       document.getElementById("filesPrevPageBtn").disabled = fState.page === 0;
       document.getElementById("filesNextPageBtn").disabled = end >= total;
       updateStatText(document.getElementById("filesPageRange"), (fState.offset + 1) + "–" + end + " / " + total);
+      if (window.NasPagination043) {
+        window.NasPagination043.render(fState.page || 0, total, Math.max(1, fState.pageSize || 300), function (targetPage) {
+          requestFilePage(targetPage);
+          window.scrollTo(0, 0);
+        });
+      }
       pager.classList.remove("hidden");
     }
+    setRenderedFiles(filtered);
     if (filtered.length === 0) {
       lastFilesRenderSig = "";
       container.className = "files-center-state";
-      container.innerHTML = '<div class="files-empty-title">' +
-        (q || fileFilter !== "all" ? "Không có tệp phù hợp" : "Chưa có tệp để hiển thị") +
-        '</div>' + (q || fileFilter !== "all" ? '<p>Thử đổi từ khóa hoặc bộ lọc.</p>' : '');
+      var rawQuery = (document.getElementById("fileSearchInput").value || "").trim();
+      var hasQuery = !!q;
+      var hasTypeFilter = fileFilter !== "all";
+      if (hasQuery || hasTypeFilter) {
+        var filterLabel = fileFilter === "dir" ? "Thư mục" : (fileFilter === "image" ? "Ảnh" : (fileFilter === "video" ? "Video" : fileFilter));
+        var safeQ = rawQuery.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        var actHtml = "";
+        if (hasQuery) {
+          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearQuery">✕ Bỏ từ khóa “' + safeQ + '”</button>';
+        }
+        if (hasTypeFilter) {
+          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearFilter">✕ Bỏ lọc ' + filterLabel + '</button>';
+        }
+        if (hasQuery && hasTypeFilter) {
+          actHtml += '<button type="button" class="u092-chip is-secondary" data-empty-act="resetAll">Đặt lại tất cả</button>';
+        }
+        if (hasQuery) {
+          actHtml += '<button type="button" class="u092-chip is-primary" data-empty-act="searchAllNas">Tìm trên toàn NAS</button>';
+        }
+        container.innerHTML =
+          '<div class="u088-empty">' +
+            '<div class="u088-art is-search" aria-hidden="true">' +
+              '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8.5" y1="11" x2="13.5" y2="11"/></svg>' +
+            '</div>' +
+            '<div class="u088-title files-empty-title">Không tìm thấy tệp phù hợp</div>' +
+            '<div class="u088-sub">Chạm nhanh bên dưới để nới lỏng điều kiện lọc hoặc tìm trên toàn bộ máy chủ NAS.</div>' +
+            '<div class="u092-actions">' + actHtml + '</div>' +
+          '</div>';
+      } else {
+        container.innerHTML =
+          '<div class="u088-empty">' +
+            '<div class="u088-art" aria-hidden="true">' +
+              '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4"/><path d="M10 13h4"/></svg>' +
+            '</div>' +
+            '<div class="u088-title files-empty-title">Thư mục này đang trống</div>' +
+            '<div class="u088-sub">Tải tệp lên ngay hoặc kéo xuống để làm mới dữ liệu từ NAS.</div>' +
+            '<div class="u092-actions">' +
+              '<button type="button" class="u092-chip is-primary" data-empty-act="upload">Tải tệp lên</button>' +
+              '<button type="button" class="u092-chip is-secondary" data-empty-act="refresh">Làm mới</button>' +
+            '</div>' +
+          '</div>';
+      }
+      container.querySelectorAll("[data-empty-act]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var act = btn.getAttribute("data-empty-act");
+          var inputEl = document.getElementById("fileSearchInput");
+          if (act === "clearQuery") {
+            if (inputEl) {
+              inputEl.value = "";
+              inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+            } else {
+              requestFilePage(0);
+            }
+          } else if (act === "clearFilter") {
+            fileFilter = "all";
+            document.querySelectorAll("[data-ffilter]").forEach(function (b) {
+              b.classList.toggle("active", b.getAttribute("data-ffilter") === "all");
+            });
+            requestFilePage(0);
+          } else if (act === "resetAll") {
+            fileFilter = "all";
+            document.querySelectorAll("[data-ffilter]").forEach(function (b) {
+              b.classList.toggle("active", b.getAttribute("data-ffilter") === "all");
+            });
+            if (inputEl) {
+              inputEl.value = "";
+              inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+            } else {
+              requestFilePage(0);
+            }
+          } else if (act === "searchAllNas") {
+            if (rawQuery) callBridge("search", rawQuery);
+          } else if (act === "upload") {
+            var upBtn = document.getElementById("fileUploadBtn");
+            if (upBtn) upBtn.click();
+          } else if (act === "refresh") {
+            refreshFiles();
+          }
+        });
+      });
+      syncBatchBar({});
       return;
     }
 
     var selKeys = Object.keys(selectedPaths).sort().join(",");
     var fSig = [apiBase, fileRowsRevision, fileFilter, fileViewMode, q, selectMode ? 1 : 0, selKeys].join("::");
-    currentRenderedFiles = filtered;
     if (fSig === lastFilesRenderSig && container.children.length > 0) {
       return;
     }
+    var flipSnap = (fileViewMode !== lastFilesViewMode && container.children.length > 0 && window.NasFilesMotion)
+      ? window.NasFilesMotion.capture(container)
+      : null;
     lastFilesRenderSig = fSig;
 
     var isList = fileViewMode === "list";
@@ -984,113 +1322,190 @@
     filtered.forEach(function (f, idx) {
       itemsMap[f.path] = f;
       var isSel = !!selectedPaths[f.path];
-      var selBadge = selectMode ? ('<span class="sel-check">' + (isSel ? "✓" : "") + '</span>') : "";
+      var selBadge = selectionBadge(isSel);
       var thumbUrl = !f.isDir && (isImgFile(f.name) || isVidFile(f.name))
         ? thumbnailUrl(apiBase, f.relPath, f) : "";
       var icoSvg = f.isDir
-        ? '<svg class="svg-ico" style="width:26px;height:26px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+        ? '<svg class="svg-ico" style="width:36px;height:36px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="rgba(56,189,248,0.16)" stroke="currentColor" stroke-width="1.8"/></svg>'
         : isVidFile(f.name)
-          ? '<svg class="svg-ico" style="width:24px;height:24px;color:var(--ux-purple);" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>'
-          : '<svg class="svg-ico" style="width:24px;height:24px;color:var(--ux-text-2);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+          ? '<svg class="svg-ico" style="width:26px;height:26px;color:var(--ux-purple);" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>'
+          : '<svg class="svg-ico" style="width:26px;height:26px;color:var(--ux-text-2);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
       var firstRow = isList ? 1 : (fileViewMode === "grid6" ? 6 : 3);
-      var thumbHtml = icoSvg + (thumbUrl ? ('<img loading="' + (idx < firstRow ? 'eager' : 'lazy') + '" decoding="async" alt="" draggable="false" src="' + thumbUrl + '" onerror="this.remove()" />') : "");
+      var thumbHtml = icoSvg + (thumbUrl ? ('<img class="u258-img" loading="' + (idx < firstRow ? 'eager' : 'lazy') + '" decoding="async" alt="" draggable="false" src="' + thumbUrl + '" onerror="this.remove()" />') : "");
       var safeName = String(f.name || "").replace(/</g, "&lt;");
-      var meta = f.isDir ? "Thư mục" : fmtBytes(f.size);
+      var sizeLabel = f.isDir ? "" : ('<span class="f-meta">' + fmtBytes(f.size) + '</span>');
       if (isList) {
-        html += '<div class="f-row' + (isSel ? ' selected' : '') + '" data-fidx="' + idx + '">' +
+        html += '<div class="f-row' + (isSel ? ' selected' : '') + '" data-fidx="' + idx + '"' + selectionAttributes(isSel) + '>' +
           '<div class="f-row-thumb">' + thumbHtml + '</div>' +
-          '<div style="flex:1;min-width:0;"><div class="list-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + safeName + '</div><div class="list-sub">' + meta + '</div></div>' +
-          (selectMode ? ('<span class="sel-check" style="position:static;">' + (isSel ? "✓" : "") + '</span>') : ('<button class="btn-icon" data-fmenu="' + idx + '">⋮</button>')) +
+          '<div class="list-title f-row-name">' + safeName + '</div>' +
+          sizeLabel +
+          (selectMode ? selBadge : ('<button class="btn-icon" data-fmenu="' + idx + '">⋮</button>')) +
         '</div>';
       } else {
-        html += '<div class="f-tile' + (isSel ? ' selected' : '') + '" data-fidx="' + idx + '">' +
+        html += '<div class="f-tile' + (isSel ? ' selected' : '') + '" data-fidx="' + idx + '"' + selectionAttributes(isSel) + '>' +
           selBadge +
-          '<div class="f-thumb">' + thumbHtml + '</div>' +
+          '<div class="f-thumb' + (f.isDir ? ' is-dir' : '') + '">' + thumbHtml +
+          (fileViewMode === "grid3" ? sizeLabel : "") + '</div>' +
           '<div class="f-name">' + safeName + '</div>' +
-          (fileViewMode === "grid3" ? ('<div class="f-meta">' + meta + '</div>') : "") +
         '</div>';
       }
     });
     container.innerHTML = html;
+    lastFilesViewMode = fileViewMode;
+    if (window.NasFilesMotion) {
+      window.NasFilesMotion.bindImages(container);
+      if (flipSnap) window.NasFilesMotion.play(container, flipSnap);
+    }
     syncBatchBar(itemsMap);
+  }
 
-    if (!container.getAttribute("data-files-delegated")) {
-      container.setAttribute("data-files-delegated", "1");
-      var lpTimer = null;
-      var lpStartX = 0;
-      var lpStartY = 0;
-      var lpFired = false;
+  function bindFilesContainerDelegation(container) {
+    if (!container || container.getAttribute("data-files-delegated")) return;
+    container.setAttribute("data-files-delegated", "1");
+    var lpTimer = null;
+    var lpStartX = 0;
+    var lpStartY = 0;
+    var lpFired = false;
+    var drag = null;
+    var suppressDragClick = false;
 
-      container.addEventListener("touchstart", function (ev) {
-        if (!ev.touches || ev.touches.length !== 1) return;
-        var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
-        if (!row) return;
-        lpFired = false;
-        lpStartX = ev.touches[0].clientX;
-        lpStartY = ev.touches[0].clientY;
-        var idx = Number(row.getAttribute("data-fidx"));
-        if (lpTimer) clearTimeout(lpTimer);
-        lpTimer = setTimeout(function () {
-          lpTimer = null;
-          var item = currentRenderedFiles[idx];
-          if (item) {
-            lpFired = true;
-            if (navigator.vibrate) try { navigator.vibrate(35); } catch (_) {}
-            openFileModal(item);
-          }
-        }, 420);
-      }, { passive: true });
-
-      container.addEventListener("touchmove", function (ev) {
-        if (!lpTimer || !ev.touches || !ev.touches[0]) return;
-        var dx = Math.abs(ev.touches[0].clientX - lpStartX);
-        var dy = Math.abs(ev.touches[0].clientY - lpStartY);
-        if (dx > 28 || dy > 28) {
-          clearTimeout(lpTimer);
-          lpTimer = null;
-        }
-      }, { passive: true });
-
-      var clearLp = function () {
-        if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    container.addEventListener("pointerdown", function (ev) {
+      suppressDragClick = false;
+      if (!selectMode || !ev.isPrimary || ev.button !== 0) return;
+      lpFired = false;
+      var row = ev.target.closest("[data-fidx]");
+      if (!row || (ev.pointerType !== "mouse" && !ev.target.closest(".file-selection-check"))) return;
+      var rows = Array.from(container.querySelectorAll("[data-fidx]"));
+      drag = {
+        id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: rows.indexOf(row),
+        rows: rows, items: currentRenderedFiles, last: -1, moved: false
       };
-      container.addEventListener("touchend", clearLp, { passive: true });
-      container.addEventListener("touchcancel", clearLp, { passive: true });
+    });
 
-      container.addEventListener("contextmenu", function (ev) {
-        var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
-        if (!row) return;
-        ev.preventDefault();
-        clearLp();
-        var item = currentRenderedFiles[Number(row.getAttribute("data-fidx"))];
+    container.addEventListener("pointermove", function (ev) {
+      if (!drag || drag.id !== ev.pointerId || !selectMode || !container.contains(drag.rows[drag.start])) return;
+      if (!drag.moved) {
+        if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 8) return;
+        drag.moved = true;
+        suppressDragClick = true;
+        container.setPointerCapture(ev.pointerId);
+      }
+      var hit = document.elementFromPoint(ev.clientX, ev.clientY);
+      var end = hit ? drag.rows.indexOf(hit.closest("[data-fidx]")) : -1;
+      if (end < 0 || end === drag.last) return;
+      drag.last = end;
+      var first = Math.min(drag.start, end);
+      var last = Math.max(drag.start, end);
+      for (var i = first; i <= last; i++) {
+        var item = drag.items[Number(drag.rows[i].getAttribute("data-fidx"))];
+        selectedPaths[item.path] = true;
+      }
+      updateFileSelection(container);
+    });
+
+    function finishDrag(ev) {
+      if (drag && drag.id === ev.pointerId) drag = null;
+    }
+    container.addEventListener("pointerup", finishDrag);
+    container.addEventListener("pointercancel", finishDrag);
+    container.addEventListener("lostpointercapture", function (ev) {
+      if (ev.target === container) finishDrag(ev);
+    });
+
+    container.addEventListener("keydown", function (ev) {
+      if (!selectMode || ev.repeat || (ev.key !== " " && ev.key !== "Enter")) return;
+      if (!ev.target.matches("[data-fidx]")) return;
+      ev.preventDefault();
+      ev.target.click();
+    });
+
+    container.addEventListener("touchstart", function (ev) {
+      if (selectMode) return;
+      if (!ev.touches || ev.touches.length !== 1) return;
+      var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
+      if (!row) return;
+      lpFired = false;
+      lpStartX = ev.touches[0].clientX;
+      lpStartY = ev.touches[0].clientY;
+      var idx = Number(row.getAttribute("data-fidx"));
+      if (lpTimer) clearTimeout(lpTimer);
+      lpTimer = setTimeout(function () {
+        lpTimer = null;
+        var item = currentRenderedFiles[idx];
         if (item) {
           lpFired = true;
+          if (navigator.vibrate) try { navigator.vibrate(35); } catch (_) {}
           openFileModal(item);
         }
-      });
+      }, 420);
+    }, { passive: true });
 
-      container.addEventListener("click", function (ev) {
-        if (lpFired) { lpFired = false; ev.preventDefault(); ev.stopPropagation(); return; }
-        var menuBtn = ev.target && ev.target.closest ? ev.target.closest("[data-fmenu]") : null;
-        if (menuBtn) {
-          ev.stopPropagation();
-          var mItem = currentRenderedFiles[Number(menuBtn.getAttribute("data-fmenu"))];
-          if (mItem) openFileModal(mItem);
-          return;
-        }
-        var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
-        if (!row) return;
-        var item = currentRenderedFiles[Number(row.getAttribute("data-fidx"))];
-        if (!item) return;
-        if (selectMode) {
-          if (selectedPaths[item.path]) delete selectedPaths[item.path];
-          else selectedPaths[item.path] = true;
-          renderFiles();
-        } else {
-          callBridge("openFile", item.path);
-        }
-      });
-    }
+    container.addEventListener("touchmove", function (ev) {
+      if (!lpTimer || !ev.touches || !ev.touches[0]) return;
+      var dx = Math.abs(ev.touches[0].clientX - lpStartX);
+      var dy = Math.abs(ev.touches[0].clientY - lpStartY);
+      if (dx > 28 || dy > 28) {
+        clearTimeout(lpTimer);
+        lpTimer = null;
+      }
+    }, { passive: true });
+
+    var clearLp = function () {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    };
+    container.addEventListener("touchend", clearLp, { passive: true });
+    container.addEventListener("touchcancel", clearLp, { passive: true });
+
+    container.addEventListener("contextmenu", function (ev) {
+      var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
+      if (!row) return;
+      ev.preventDefault();
+      if (selectMode) return;
+      clearLp();
+      var item = currentRenderedFiles[Number(row.getAttribute("data-fidx"))];
+      if (item) {
+        lpFired = true;
+        openFileModal(item);
+      }
+    });
+
+    container.addEventListener("click", function (ev) {
+      if (suppressDragClick && ev.detail !== 0) {
+        suppressDragClick = false;
+        ev.preventDefault();
+        return;
+      }
+      if (lpFired) { lpFired = false; ev.preventDefault(); ev.stopPropagation(); return; }
+      var menuBtn = ev.target && ev.target.closest ? ev.target.closest("[data-fmenu]") : null;
+      if (menuBtn) {
+        ev.stopPropagation();
+        var mItem = currentRenderedFiles[Number(menuBtn.getAttribute("data-fmenu"))];
+        if (mItem) openFileModal(mItem);
+        return;
+      }
+      var row = ev.target && ev.target.closest ? ev.target.closest("[data-fidx]") : null;
+      if (!row) return;
+      var item = currentRenderedFiles[Number(row.getAttribute("data-fidx"))];
+      if (!item) return;
+      if (selectMode) {
+        var nowSel = !selectedPaths[item.path];
+        if (nowSel) selectedPaths[item.path] = true;
+        else delete selectedPaths[item.path];
+        updateFileSelection(container);
+      } else if (isTrashView()) {
+        openFileModal(item);
+      } else if (item.isDir) {
+        callBridge("openFile", item.path);
+      } else if (isImgFile(item.name)) {
+        openPhotoViewer(item, currentRenderedFiles);
+      } else if (isVidFile(item.name)) {
+        openVideoViewer(item, currentRenderedFiles);
+      } else if (isTextFile(item.name)) {
+        openTextViewer(item);
+      } else {
+        openFileModal(item);
+      }
+    });
   }
 
   function openSmartModal(tab) {
@@ -1144,10 +1559,10 @@
     var pending = parseSmartAttr(raw, "Current_Pending_Sector");
 
     var rows = [
-      ["Trạng thái", '<span style="color:' + statusBadgeColor + ';font-weight:800;">' + statusLabel + '</span>'],
-      ["Ổ đĩa", model],
-      ["Nhiệt độ hiện tại", sys.hddTemp || "--"],
-      ["Dung lượng đã dùng", (sys.diskCap || "--") + " (" + Number(sys.diskPercent || 0).toFixed(1) + "%)"]
+      ["Trạng thái", '<span style="color:' + statusBadgeColor + ';font-weight:800;">' + escHtml(statusLabel) + '</span>'],
+      ["Ổ đĩa", escHtml(model)],
+      ["Nhiệt độ hiện tại", escHtml(sys.hddTemp || "--")],
+      ["Dung lượng đã dùng", escHtml((sys.diskCap || "--") + " (" + Number(sys.diskPercent || 0).toFixed(1) + "%)")]
     ];
     if (hours !== null) {
       rows.push(["Thời gian hoạt động", hours.toLocaleString() + " giờ (~" + Math.floor(hours / 24) + " ngày)"]);
@@ -1177,14 +1592,14 @@
       String(raw).split(/\r?\n/).forEach(function (line) {
         var m = line.match(/^\s*(\d+)\s+(\S+)\s+0x[0-9a-fA-F]+\s+(\d+)\s+(\d+)\s+(\d+)\s+\S+\s+\S+\s+\S+\s+(.+)$/);
         if (m) {
-          var attrName = m[2].replace(/_/g, " ");
+          var attrName = escHtml(m[2].replace(/_/g, " "));
           attrHtml += '<div class="list-item" style="padding:8px 0;">' +
             '<div style="flex:1;min-width:0;">' +
               '<div class="list-title" style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
-                attrName + ' <span style="color:var(--ux-text-3);font-size:10.5px;">#' + m[1] + '</span></div>' +
-              '<div class="list-sub" style="font-variant-numeric:tabular-nums;">Giá trị: <b>' + m[3] + '</b> • Tệ nhất: <b>' + m[4] + '</b> • Ngưỡng: <b>' + m[5] + '</b></div>' +
+                attrName + ' <span style="color:var(--ux-text-3);font-size:10.5px;">#' + escHtml(m[1]) + '</span></div>' +
+              '<div class="list-sub" style="font-variant-numeric:tabular-nums;">Giá trị: <b>' + escHtml(m[3]) + '</b> • Tệ nhất: <b>' + escHtml(m[4]) + '</b> • Ngưỡng: <b>' + escHtml(m[5]) + '</b></div>' +
             '</div>' +
-            '<span class="badge" style="font-variant-numeric:tabular-nums;max-width:44%;overflow:hidden;text-overflow:ellipsis;">' + m[6].trim().replace(/</g, "&lt;") + '</span>' +
+            '<span class="badge" style="font-variant-numeric:tabular-nums;max-width:44%;overflow:hidden;text-overflow:ellipsis;">' + escHtml(m[6].trim()) + '</span>' +
           '</div>';
         }
       });
@@ -1623,7 +2038,7 @@
     var devBadge = document.getElementById("abDevicesCountBadge");
     if (devBox && devList) {
       devBox.classList.toggle("hidden", sessions.length === 0);
-      if (devBadge) devBadge.textContent = sessions.length + " máy (tối đa " + (bak.maxConcurrent || 2) + " luồng)";
+      if (devBadge) devBadge.textContent = sessions.length + " thiết bị";
       if (sessions.length > 0) {
         var dHtml = "";
         sessions.forEach(function (sItem) {
@@ -1668,8 +2083,24 @@
     var on = !!tb.smbEnabled;
     document.getElementById("smbBadge").textContent = tb.smbLoading ? "..." : (on ? "ĐANG BẬT" : "ĐANG TẮT");
     document.getElementById("smbBadge").style.color = on ? COLOR_GREEN : "var(--ux-text-2)";
-    document.getElementById("smbSubText").textContent = on ? "Máy tính Windows/Mac có thể truy cập qua mạng LAN" : "Dịch vụ chia sẻ Samba đang tắt";
+    document.getElementById("smbSubText").textContent = on ? "Máy tính Windows, macOS và Smart TV có thể kết nối trực tiếp" : "Dịch vụ chia sẻ mạng nội bộ Samba đang tắt";
     document.getElementById("smbToggleBtn").textContent = on ? "Tắt Samba" : "Bật Samba";
+    var pathsBox = document.getElementById("smbPathsBox");
+    if (pathsBox) {
+      var hostMatch = String((state && (state.baseUrl || state.apiBase)) || "").match(/\/\/([^:/]+)/);
+      var hostIp = (hostMatch && hostMatch[1]) || "nas.local";
+      var winPath = "\\\\" + hostIp + "\\";
+      var macPath = "smb://" + hostIp + "/";
+      var btnWin = window.NasShareQr ? window.NasShareQr.copyButtonMarkup("", "Chép", winPath) : "";
+      var btnMac = window.NasShareQr ? window.NasShareQr.copyButtonMarkup("", "Chép", macPath) : "";
+      pathsBox.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;">' +
+          '<div style="min-width:0;"><span style="color:var(--ux-text-3);">Windows:</span> <b style="color:var(--ux-cyan);">' + escHtml(winPath) + '</b></div>' + btnWin +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;">' +
+          '<div style="min-width:0;"><span style="color:var(--ux-text-3);">macOS / TV:</span> <b style="color:var(--ux-cyan);">' + escHtml(macPath) + '</b></div>' + btnMac +
+        '</div>';
+    }
   }
 
   function openDockerModal() {
@@ -1698,25 +2129,26 @@
     }
     var list = (state && state.docker) || [];
     if (fetching || !state || state.dockerLoading || state.dockerLoadError || !list.length) {
-      c.textContent = fetching || !state || state.dockerLoading ? "Đang tải danh sách container…" :
-        state.dockerLoadError ? "Không tải được danh sách. Hãy bấm làm mới để thử lại." :
-        "Không có container Docker.";
+      var msg = fetching || !state || state.dockerLoading ? "Đang tải danh sách container…" :
+        state.dockerLoadError ? "Không tải được danh sách. Hãy bấm ↻ để thử lại." :
+        "Chưa có container Docker nào đang được cấu hình trên NAS.";
+      c.innerHTML = '<div class="files-center-state" style="padding:20px 14px;font-size:12.5px;">' + escHtml(msg) + '</div>';
       return;
     }
     var html = "";
     list.forEach(function (d) {
       var up = String(d.status || "").toLowerCase().indexOf("running") >= 0 || String(d.status || "").toLowerCase().indexOf("up") >= 0;
-      var safeName = String(d.name || "").replace(/</g, "&lt;");
-      var attrName = String(d.name || "").replace(/"/g, "&quot;");
+      var safeName = escHtml(d.name || "");
       html += '<div class="list-item" style="padding:9px 0;">' +
         '<div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12.5px;">' + safeName + '</div>' +
-          '<div class="list-sub" style="color:' + (up ? COLOR_GREEN : COLOR_YELLOW) + ';">' + String(d.status || "").replace(/</g, "&lt;") + '</div></div>' +
-        '<div style="display:flex;gap:4px;">' +
-          (up ? ('<button class="zoom-btn" data-dact="stop" data-dname="' + attrName + '">Stop</button>') : ('<button class="zoom-btn" data-dact="start" data-dname="' + attrName + '">Start</button>')) +
-          '<button class="zoom-btn" data-dact="restart" data-dname="' + attrName + '">↻</button>' +
+          '<div class="list-sub" style="color:' + (up ? COLOR_GREEN : COLOR_YELLOW) + ';">' + escHtml(d.status || "") + '</div></div>' +
+        '<div style="display:flex;gap:5px;">' +
+          (up ? ('<button class="zoom-btn" data-dact="stop" data-dname="' + safeName + '" data-u003-hold="800" style="color:var(--ux-orange);">Giữ dừng</button>') : ('<button class="zoom-btn" data-dact="start" data-dname="' + safeName + '" style="color:var(--ux-green);">Bật</button>')) +
+          '<button class="zoom-btn icon-sq" data-dact="restart" data-dname="' + safeName + '" aria-label="Khởi động lại" title="Khởi động lại"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>' +
         '</div></div>';
     });
     c.innerHTML = html;
+    if (window.NasHoldConfirm003) window.NasHoldConfirm003.bindAll();
     c.querySelectorAll("[data-dact]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         callBridge("controlDocker", btn.getAttribute("data-dact"), btn.getAttribute("data-dname"));
@@ -1725,30 +2157,8 @@
     });
   }
 
-  function openLogsModal() {
-    callBridge("fetchLogs");
-    renderLogsModal();
-    document.getElementById("logsModal").classList.remove("hidden");
-  }
-  function renderLogsModal() {
-    var c = document.getElementById("logsListContainer");
-    if (!c) return;
-    var list = (state && state.logs) || [];
-    if (!list.length) {
-      c.innerHTML = '<div class="list-sub" style="padding:12px 0;">Chưa có nhật ký hệ thống...</div>';
-      return;
-    }
-    var html = "";
-    list.forEach(function (l) {
-      var t = String(l.type || "INFO").toUpperCase();
-      var col = t === "ERROR" ? COLOR_RED : (t === "WARNING" ? COLOR_YELLOW : (t === "SUCCESS" ? COLOR_GREEN : COLOR_BLUE));
-      html += '<div class="list-item" style="padding:8px 0;align-items:flex-start;">' +
-        '<div style="flex:1;min-width:0;">' +
-          '<div class="list-title" style="font-size:11.5px;color:' + col + ';">[' + t + '] ' + String(l.module || "").replace(/</g, "&lt;") + ' <span style="color:var(--ux-text-3);font-weight:400;">• ' + (l.time || "") + '</span></div>' +
-          '<div class="list-sub" style="white-space:normal;word-break:break-word;">' + String(l.message || "").replace(/</g, "&lt;") + '</div>' +
-        '</div></div>';
-    });
-    c.innerHTML = html;
+  function openSystemLogNotifications() {
+    if (window.NasSystemLogNotifications) window.NasSystemLogNotifications.open();
   }
 
   function openLivestreamModal() {
@@ -1797,7 +2207,7 @@
     } else {
       msgBox.classList.add("hidden");
     }
-    document.getElementById("liveMaxStreamActions").classList.toggle("hidden", !(lv.isError && lv.errorCode === "MAX_STREAMS"));
+    document.getElementById("liveMaxStreamActions").classList.toggle("hidden", !(lv.isError && ["NAS_BUSY", "MAX_STREAMS"].includes(lv.errorCode)));
 
     // Queue
     var qHtml = "";
@@ -1832,10 +2242,10 @@
         var dur = fmtLiveModalDur(getLiveJobDurationSec(jId, j.duration));
         aHtml += '<div class="list-item" style="padding:9px 0;align-items:center;">' +
           '<div style="flex:1;min-width:0;">' +
-            '<div class="list-title" style="font-size:12.5px;color:' + COLOR_RED + ';">● ' + String(j.platform || "LIVE").toUpperCase() + ' • <span class="live-modal-time" data-job-id="' + jId.replace(/"/g, "&quot;") + '">' + dur + '</span></div>' +
-            '<div class="list-sub live-modal-sub" data-job-id="' + jId.replace(/"/g, "&quot;") + '">' + (j.speed || "—") + ' • ' + (j.fileSize || "0 B") + (j.outputFile ? (' • ' + String(j.outputFile).replace(/</g, "&lt;")) : '') + '</div>' +
+            '<div class="list-title" style="font-size:12.5px;color:' + COLOR_RED + ';">● ' + escHtml(String(j.platform || "LIVE").toUpperCase()) + ' • <span class="live-modal-time" data-job-id="' + escHtml(jId) + '">' + dur + '</span></div>' +
+            '<div class="list-sub live-modal-sub" data-job-id="' + escHtml(jId) + '">' + escHtml(j.speed || "—") + ' • ' + escHtml(j.fileSize || "0 B") + (j.outputFile ? (' • ' + escHtml(j.outputFile)) : '') + '</div>' +
           '</div>' +
-          '<button class="btn-pill danger" data-lstop="' + jId.replace(/"/g, "&quot;") + '" style="padding:5px 10px;font-size:11px;">Dừng</button>' +
+          '<button class="btn-pill danger" data-lstop="' + escHtml(jId) + '" style="padding:5px 10px;font-size:11px;">Dừng</button>' +
         '</div>';
       });
       aCont.innerHTML = aHtml;
@@ -1854,7 +2264,9 @@
       document.getElementById("liveExStart").value = lv.excludeStart || "23:00";
       document.getElementById("liveExEnd").value = lv.excludeEnd || "07:00";
     }
-    document.getElementById("liveWatchMeta").textContent = (lv.daemonRunning ? "Watchdog: Đang chạy" : "Watchdog: Tạm dừng") + " • Cookies: " + (lv.cookiesStatus || "unknown");
+    var rawCookieSt = String(lv.cookiesStatus || "").toLowerCase();
+    var cookieLbl = rawCookieSt === "valid" || rawCookieSt === "ok" ? "Hợp lệ" : (rawCookieSt === "missing" || rawCookieSt === "none" ? "Chưa cấu hình" : "Mặc định");
+    document.getElementById("liveWatchMeta").textContent = (lv.daemonRunning ? "Theo dõi tự động: Đang bật" : "Theo dõi tự động: Tạm dừng") + " • Phiên: " + cookieLbl;
     var users = lv.watchUsers || [];
     var wHtml = users.length ? "" : '<div class="list-sub" style="padding:10px 0;">Chưa theo dõi người dùng TikTok nào.</div>';
     users.forEach(function (u) {
@@ -1862,10 +2274,10 @@
       var isLive = st.toLowerCase().indexOf("live") >= 0 || st.toLowerCase().indexOf("record") >= 0;
       wHtml += '<div class="list-item" style="padding:8px 0;">' +
         '<div style="flex:1;min-width:0;">' +
-          '<div class="list-title" style="font-size:12.5px;">@' + String(u.username || "").replace(/</g, "&lt;") + ' <span class="badge" style="color:' + (isLive ? COLOR_RED : COLOR_GREEN) + ';">' + (st || "Chờ") + '</span></div>' +
-          '<div class="list-sub">' + (u.lastCheck ? ("Kiểm tra: " + u.lastCheck) : (u.lastError || "")) + '</div>' +
+          '<div class="list-title" style="font-size:12.5px;">@' + escHtml(u.username || "") + ' <span class="badge" style="color:' + (isLive ? COLOR_RED : COLOR_GREEN) + ';">' + escHtml(st || "Chờ") + '</span></div>' +
+          '<div class="list-sub">' + escHtml(u.lastCheck ? ("Kiểm tra: " + u.lastCheck) : (u.lastError || "")) + '</div>' +
         '</div>' +
-        '<button class="zoom-btn" data-wdel="' + String(u.username || "").replace(/"/g, "&quot;") + '" style="color:var(--ux-red);">✕</button>' +
+        '<button class="zoom-btn" data-wdel="' + escHtml(u.username || "") + '" style="color:var(--ux-red);">✕</button>' +
       '</div>';
     });
     var wCont = document.getElementById("liveWatchListContainer");
@@ -1893,12 +2305,15 @@
 
     var bakSessions = bak.sessions || [];
     var hasBackupActivity = !!(bak.active || bakSessions.length > 0);
-    var count = (dup.active ? 1 : 0) + (hasBackupActivity ? 1 : 0) + (usb.running ? 1 : 0) + (liveArr.length ? 1 : 0);
+    var arc = s.archive || null;
+    var arcRunning = !!(arc && !arc.finished);
+    var count = (dup.active ? 1 : 0) + (hasBackupActivity ? 1 : 0) + (usb.running ? 1 : 0) + (liveArr.length ? 1 : 0) + (arcRunning ? 1 : 0);
     if (count === 0) {
       card.classList.add("hidden");
       return;
     }
     card.classList.remove("hidden");
+    if (window.NasDynamicIsland459) window.NasDynamicIsland459.update(s, bgTasksExpanded);
     if (cntEl) updateStatText(cntEl, count + " đang thực thi");
     if (chev) chev.textContent = bgTasksExpanded ? "▴" : "▾";
     body.classList.toggle("hidden", !bgTasksExpanded);
@@ -1916,7 +2331,8 @@
       curBakMode || "",
       bakSessions.length,
       usb.running ? 1 : 0,
-      liveArr.length
+      liveArr.length,
+      arcRunning ? (arc.kind + ":" + (arc.written || 0) + ":" + (arc.total || 0)) : ""
     ].join("|");
 
     if (bgTaskSig === lastBgTasksSignature && body.children.length > 0) {
@@ -1975,6 +2391,22 @@
     lastBgTasksSignature = bgTaskSig;
 
     var html = "";
+    if (arcRunning) {
+      var ap = arc.total > 0 ? Math.min(99, Math.max(0, (arc.written * 100) / arc.total)) : 0;
+      var arcTitle = arc.kind === "zip" ? "Nén thư mục ZIP (Rust ZIP64)" : "Giải nén tại NAS (Rust ZIP64)";
+      var arcSub = arc.total > 0
+        ? (fmtBytes(arc.written || 0) + " / " + fmtBytes(arc.total) + (arc.speedBps > 0 ? (" • " + fmtBytes(arc.speedBps) + "/s") : ""))
+        : (arc.message || "Đang xử lý trực tiếp trên NAS...");
+      html += '<div id="bgArchiveOpen" style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.12);cursor:pointer;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '<div style="flex:1;min-width:0;"><div class="list-title">' + arcTitle + '</div>' +
+          '<div class="list-sub" style="color:var(--ux-cyan);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + String(arc.fileName || "--").replace(/</g, "&lt;") + '</div></div>' +
+          '<span class="badge" style="color:var(--ux-cyan);">' + (arc.total > 0 ? (ap.toFixed(0) + "%") : "Đang chạy") + '</span>' +
+        '</div>' +
+        '<div class="bar-track" style="margin:6px 0;"><div class="bar-fill" style="width:' + (arc.total > 0 ? ap.toFixed(1) : "45") + '%;background:var(--ux-cyan);"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ux-text-2);"><span>' + String(arcSub).replace(/</g, "&lt;") + '</span><b>Chạm để mở</b></div>' +
+      '</div>';
+    }
     if (dup.active) {
       var dp = Math.min(100, Math.max(0, (dup.percent || 0) * 100));
       var dLbl = dup.resultCount > 0 ? ("✅ Tìm thấy " + dup.resultCount + " tệp trùng") : ("🟢 Đang quét Rust — Tầng " + (dup.stageNum || 1) + "/" + (dup.totalStages || 3));
@@ -2039,7 +2471,7 @@
       var up = usb.bytesTotal > 0 ? Math.min(100, (usb.bytesProcessed * 100) / usb.bytesTotal) : (usb.filesTotal > 0 ? Math.min(100, (usb.filesDone * 100) / usb.filesTotal) : 0);
       html += '<div style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.12);">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-          '<div id="bgUsbOpen" style="flex:1;cursor:pointer;"><div class="list-title">Nhập dữ liệu USB</div><div class="list-sub" style="color:var(--ux-cyan);">' + (usb.phase === "cancelling" ? "Đang hủy..." : ("Đang chép từ " + (usb.device || "USB"))) + '</div></div>' +
+          '<div id="bgUsbOpen" style="flex:1;cursor:pointer;"><div class="list-title">Nhập dữ liệu USB</div><div class="list-sub" style="color:var(--ux-cyan);">' + escHtml(usb.phase === "cancelling" ? "Đang hủy..." : ("Đang chép từ " + (usb.device || "USB"))) + '</div></div>' +
           '<button class="zoom-btn" id="bgUsbCancelBtn" style="color:var(--ux-red);">■</button>' +
         '</div>' +
         (usb.currentFile ? '<div class="list-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Tệp: ' + String(usb.currentFile).replace(/</g, "&lt;") + '</div>' : '') +
@@ -2056,8 +2488,8 @@
         var fName = (j.outputFile || "").split("/").pop() || "đang tạo file...";
         var jId = String(j.jobId || "");
         html += '<div style="margin-top:6px;padding-left:8px;border-left:2px solid var(--ux-orange);">' +
-          '<div style="display:flex;justify-content:space-between;font-size:12px;"><b>' + String(lbl).replace(/</g, "&lt;") + '</b><span class="bg-live-time" data-job-id="' + jId.replace(/"/g, "&quot;") + '" style="color:var(--ux-orange);">' + fmtDurSec(getLiveJobDurationSec(jId, j.duration)) + '</span></div>' +
-          '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ux-text-2);"><span class="bg-live-fname" data-job-id="' + jId.replace(/"/g, "&quot;") + '" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:65%;">' + String(fName).replace(/</g, "&lt;") + '</span><span class="bg-live-sub" data-job-id="' + jId.replace(/"/g, "&quot;") + '">' + (j.fileSize || "0 B") + (j.speed ? (" • " + j.speed) : "") + '</span></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:12px;"><b>' + escHtml(lbl) + '</b><span class="bg-live-time" data-job-id="' + escHtml(jId) + '" style="color:var(--ux-orange);">' + fmtDurSec(getLiveJobDurationSec(jId, j.duration)) + '</span></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ux-text-2);"><span class="bg-live-fname" data-job-id="' + escHtml(jId) + '" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:65%;">' + escHtml(fName) + '</span><span class="bg-live-sub" data-job-id="' + escHtml(jId) + '">' + escHtml((j.fileSize || "0 B") + (j.speed ? (" • " + j.speed) : "")) + '</span></div>' +
         '</div>';
       });
       html += '</div>';
@@ -2071,97 +2503,12 @@
         if (!target || !target.closest) return;
         if (target.closest("#bgDupCancelBtn")) { ev.stopPropagation(); callBridge("cancelDuplicateScan"); return; }
         if (target.closest("#bgUsbCancelBtn")) { ev.stopPropagation(); callBridge("cancelUsbImport"); return; }
+        if (target.closest("#bgArchiveOpen")) { callBridge("restoreArchiveProgress"); return; }
         if (target.closest("#bgDupOpen")) { openSubUiModal("duplicate"); return; }
         if (target.closest("#bgBakOpen")) { openAutoBackupModal(); return; }
         if (target.closest("#bgUsbOpen")) { openSubUiModal("usbImport"); return; }
         if (target.closest("#bgLiveOpen")) { openLivestreamModal(); return; }
       });
-    }
-  }
-
-  function renderDashLogs() {
-    var card = document.getElementById("dashLogsCard");
-    var body = document.getElementById("dashLogsBody");
-    var listEl = document.getElementById("dashLogsList");
-    var badge = document.getElementById("dashLogsBadge");
-    var chev = document.getElementById("dashLogsChevron");
-    var foot = document.getElementById("dashLogsTimeFoot");
-    if (!card || !body || !listEl) return;
-
-    var list = (state && state.logs) || [];
-    var errCount = 0;
-    var warnCount = 0;
-    list.forEach(function (l) {
-      var t = String(l.type || "").toUpperCase();
-      if (t === "ERROR" || t === "CRASH") errCount++;
-      else if (t === "WARNING") warnCount++;
-    });
-
-    if (badge) {
-      if (errCount > 0) {
-        badge.textContent = errCount + " lỗi" + (warnCount > 0 ? " • " + warnCount + " cảnh báo" : "");
-        badge.style.color = COLOR_RED;
-      } else if (warnCount > 0) {
-        badge.textContent = warnCount + " cảnh báo";
-        badge.style.color = COLOR_YELLOW;
-      } else {
-        badge.textContent = list.length + " log";
-        badge.style.color = list.length > 0 ? COLOR_GREEN : "var(--ux-text-2)";
-      }
-    }
-
-    if (chev) chev.textContent = dashLogsExpanded ? "▴" : "▾";
-    body.classList.toggle("hidden", !dashLogsExpanded);
-    if (!dashLogsExpanded) return;
-
-    document.querySelectorAll("[data-log-filter]").forEach(function (btn) {
-      btn.classList.toggle("active", btn.getAttribute("data-log-filter") === dashLogsFilter);
-    });
-
-    var filtered = list.filter(function (l) {
-      var t = String(l.type || "INFO").toLowerCase();
-      if (dashLogsFilter === "error") return t === "error" || t === "crash";
-      if (dashLogsFilter === "warning") return t === "warning";
-      if (dashLogsFilter === "info") return t === "info" || t === "success";
-      return true;
-    });
-
-    var lastLog = list[0];
-    var logsSig = [
-      dashLogsExpanded,
-      dashLogsFilter,
-      filtered.length,
-      lastLog ? (lastLog.time + "|" + lastLog.message) : ""
-    ].join("|");
-    if (logsSig !== lastDashLogsSignature) {
-      lastDashLogsSignature = logsSig;
-      if (!filtered.length) {
-        listEl.innerHTML = '<div class="list-sub" style="padding:14px 0;text-align:center;">' +
-          (list.length ? "Không có nhật ký khớp với bộ lọc." : "Chưa có nhật ký hệ thống...") + '</div>';
-      } else {
-        var html = "";
-        filtered.slice(0, 30).forEach(function (l) {
-          var t = String(l.type || "INFO").toUpperCase();
-          var col = (t === "ERROR" || t === "CRASH") ? COLOR_RED : (t === "WARNING" ? COLOR_YELLOW : (t === "SUCCESS" ? COLOR_GREEN : COLOR_BLUE));
-          var bg = (t === "ERROR" || t === "CRASH") ? "rgba(239,83,80,0.12)" : ((t === "WARNING") ? "rgba(255,196,0,0.12)" : "rgba(148,163,184,0.06)");
-          var mod = String(l.module || "System").replace(/</g, "&lt;");
-          var msg = String(l.message || "").replace(/</g, "&lt;");
-          var tm = String(l.time || "");
-
-          html += '<div style="background:' + bg + ';border-radius:8px;padding:6px 9px;border:1px solid rgba(148,163,184,0.1);">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">' +
-              '<div style="font-size:11px;font-weight:700;color:' + col + ';">[' + t + '] ' + mod + '</div>' +
-              '<div style="font-size:10px;color:var(--ux-text-3);font-variant-numeric:tabular-nums;">' + tm + '</div>' +
-            '</div>' +
-            '<div style="font-size:11.5px;color:var(--ux-text);white-space:normal;word-break:break-word;line-height:1.35;">' + msg + '</div>' +
-          '</div>';
-        });
-        listEl.innerHTML = html;
-      }
-    }
-
-    if (foot) {
-      foot.textContent = "Hiển thị " + Math.min(filtered.length, 30) + "/" + list.length + " log";
     }
   }
 
@@ -2174,13 +2521,15 @@
     else if (kind === "failedUploads") callBridge("fetchFailedUploads");
     else if (kind === "usbImport") callBridge("fetchUsbImport");
     else if (kind === "sleepSchedule") callBridge("fetchSleepSchedule");
+    else if (kind === "download") callBridge("refreshDashboard");
     else if (kind === "duplicate") {
       lastDupModalSig = "";
       dupVisibleLimit = 25;
       callBridge("refreshDuplicateSchedule");
     }
-    renderSubUiModal(false);
     modal.classList.remove("hidden");
+    renderSubUiModal(false);
+    syncDialogs();
   }
 
   function renderSubUiModal(fromUpdate) {
@@ -2208,10 +2557,25 @@
       if (g.loading) html += '<div class="list-sub" style="padding:8px 0;">Đang tạo tài khoản khách...</div>';
       if (g.error) html += '<div class="list-sub" style="color:' + COLOR_RED + ';padding:6px 0;">' + String(g.error).replace(/</g, "&lt;") + '</div>';
       if (g.username) {
-        html += '<div class="list-item"><div><div class="list-title">User: ' + g.username + '</div><div class="list-sub">Pass: <b>' + g.password + '</b> • Hết hạn: ' + (g.expiresAt || "") + '</div></div>' +
-          '<button class="btn-pill danger" id="gRevokeBtn">Thu hồi</button></div>';
+        var hostMatch = String(s.baseUrl || s.apiBase || "").match(/\/\/([^:/]+)/);
+        var hostIp = (hostMatch && hostMatch[1]) || "192.168.100.254";
+        var ftpUrl = "ftp://" + encodeURIComponent(g.username) + ":" + encodeURIComponent(g.password || "") + "@" + hostIp + ":2121/";
+        var qrMarkup = window.NasShareQr ? window.NasShareQr.renderQrSvg(ftpUrl) : "";
+        var btnUser = window.NasShareQr ? window.NasShareQr.copyButtonMarkup("", "Chép User", g.username) : "";
+        var btnPass = window.NasShareQr ? window.NasShareQr.copyButtonMarkup("", "Chép Pass", g.password || "") : "";
+        var btnUrl = window.NasShareQr ? window.NasShareQr.copyButtonMarkup("", "Chép FTP", ftpUrl) : "";
+        html += '<div class="u478-card" style="margin:6px 0 10px;">' +
+          (qrMarkup ? ('<div class="u478-frame">' + qrMarkup + '</div>') : '') +
+          '<div class="u478-hint">Quét mã QR để đăng nhập FTP tạm thời • Hết hạn: <b>' + String(g.expiresAt || "--").replace(/</g, "&lt;") + '</b></div>' +
+          '<div class="u254-guest-creds">' +
+            '<div class="u254-cred-row"><span>User: <b class="u254-cred-val">' + String(g.username).replace(/</g, "&lt;") + '</b></span>' + btnUser + '</div>' +
+            '<div class="u254-cred-row"><span>Pass: <b class="u254-cred-val">' + String(g.password || "").replace(/</g, "&lt;") + '</b></span>' + btnPass + '</div>' +
+            '<div class="u254-cred-row"><span class="u254-cred-val" style="font-size:11px;color:var(--ux-cyan);">' + ftpUrl.replace(/</g, "&lt;") + '</span>' + btnUrl + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<button class="btn-pill danger" id="gRevokeBtn" style="width:100%;">Thu hồi tài khoản khách</button>';
       } else {
-        html += '<div class="list-sub">Chọn thời hạn phía trên để tạo tài khoản FTP tạm thời cho khách.</div>';
+        html += '<div class="list-sub">Chọn thời hạn phía trên để tạo tài khoản FTP tạm thời kèm mã QR cho khách.</div>';
       }
       bodyEl.innerHTML = html;
       bodyEl.querySelectorAll("[data-gmin]").forEach(function (b) {
@@ -2230,7 +2594,7 @@
         '</div>';
       if (sc.status) html += '<div class="list-sub" style="margin-bottom:8px;color:var(--ux-cyan);">' + String(sc.status).replace(/</g, "&lt;") + '</div>';
       (sc.history || []).forEach(function (h) {
-        html += '<div class="list-item"><div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12px;">' + String(h.title || "").replace(/</g, "&lt;") + '</div><div class="list-sub">' + (h.status || "") + ' • ' + (h.folder || "") + '</div></div></div>';
+        html += '<div class="list-item"><div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12px;">' + escHtml(h.title || "") + '</div><div class="list-sub">' + escHtml(h.status || "") + ' • ' + escHtml(h.folder || "") + '</div></div></div>';
       });
       bodyEl.innerHTML = html;
       document.getElementById("socPasteBtn").addEventListener("click", function () {
@@ -2249,23 +2613,40 @@
         return true;
       });
       window.NasPerformanceGauge.render(bodyEl, s.perf || {}, s.connLabel);
+      if (window.NasStatusNet238) window.NasStatusNet238.renderInPerfModal(bodyEl, s);
     } else if (activeSubUi === "lanWhitelist") {
       titleEl.textContent = "LAN WHITELIST";
       var wl = s.whitelist || {};
-      html += '<div style="display:flex;gap:6px;margin-bottom:8px;"><input class="ux-input" style="margin:0;flex:1;" id="wlInp" placeholder="192.168.1.50 hoặc 100.64.0.0/10" /><button class="btn-pill primary" id="wlAddBtn">Thêm</button></div>';
-      if (wl.error) html += '<div class="list-sub" style="color:var(--ux-red);">' + wl.error + '</div>';
+      var prevWlVal = (document.getElementById("wlInp") && document.getElementById("wlInp").value) || "";
+      html += '<div style="display:flex;gap:6px;margin-bottom:8px;"><input class="ux-input" style="margin:0;flex:1;" id="wlInp" placeholder="192.168.1.50 hoặc 100.64.0.0/10" value="' + escHtml(prevWlVal) + '" /><button class="btn-pill primary" id="wlAddBtn">Thêm</button></div>';
+      if (wl.error || wl.status || wl.loading) html += '<div id="wlMessage" class="list-sub" role="status"></div>';
       (wl.ips || []).forEach(function (ip) {
-        html += '<div class="list-item"><div class="list-title">' + ip + '</div><button class="zoom-btn" data-wldel="' + ip + '" data-wlsub="0" style="color:var(--ux-red);">✕</button></div>';
+        var safeIp = escHtml(ip);
+        html += '<div class="list-item"><div class="list-title">' + safeIp + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeIp + '" data-wlsub="0" style="color:var(--ux-red);" aria-label="Xóa IP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
       });
       (wl.subnets || []).forEach(function (sb) {
-        html += '<div class="list-item"><div class="list-title">' + sb + '</div><button class="zoom-btn" data-wldel="' + sb + '" data-wlsub="1" style="color:var(--ux-red);">✕</button></div>';
+        var safeSb = escHtml(sb);
+        html += '<div class="list-item"><div class="list-title">' + safeSb + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeSb + '" data-wlsub="1" style="color:var(--ux-red);" aria-label="Xóa subnet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
       });
       bodyEl.innerHTML = html;
+      var wlInpEl = document.getElementById("wlInp");
+      if (wlInpEl) wlInpEl.addEventListener("input", function () { if (modal) modal.setAttribute("data-dirty", "1"); });
+      var wlMessage = document.getElementById("wlMessage");
+      if (wlMessage) {
+        wlMessage.textContent = wl.error || wl.status || "Đang cập nhật whitelist…";
+        if (wl.error) wlMessage.style.color = "var(--ux-red)";
+      }
+      document.getElementById("wlAddBtn").disabled = !!wl.loading;
       document.getElementById("wlAddBtn").addEventListener("click", function () {
         var v = (document.getElementById("wlInp").value || "").trim();
-        if (v) callBridge("addLanWhitelist", v);
+        if (v) {
+          if (modal) modal.removeAttribute("data-dirty");
+          document.getElementById("wlInp").value = "";
+          callBridge("addLanWhitelist", v);
+        }
       });
       bodyEl.querySelectorAll("[data-wldel]").forEach(function (b) {
+        b.disabled = !!wl.loading;
         b.addEventListener("click", function () { callBridge("removeLanWhitelist", b.getAttribute("data-wldel"), b.getAttribute("data-wlsub") === "1"); });
       });
     } else if (activeSubUi === "bandwidth") {
@@ -2284,15 +2665,34 @@
       titleEl.textContent = "SAO LƯU CẤU HÌNH NAS";
       var nb = s.nasBackup || {};
       html += '<button class="btn-pill primary" id="nbCreateBtn" style="width:100%;margin-bottom:10px;">' + (nb.creating ? "Đang tạo..." : "+ Tạo bản sao lưu cấu hình") + '</button>';
-      if (nb.message) html += '<div class="list-sub" style="margin-bottom:8px;">' + nb.message + '</div>';
-      (nb.items || []).forEach(function (it) {
-        html += '<div class="list-item"><div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12px;">' + it.filename + '</div><div class="list-sub">' + it.size + ' • ' + it.date + '</div></div>' +
-          '<div style="display:flex;gap:4px;"><button class="zoom-btn" data-nbrest="' + it.filename + '">Khôi phục</button><button class="zoom-btn" data-nbdel="' + it.filename + '" style="color:var(--ux-red);">✕</button></div></div>';
+      if (nb.message) html += '<div class="list-sub" style="margin-bottom:8px;">' + escHtml(nb.message) + '</div>';
+      var nbItems = nb.items || [];
+      if (!nbItems.length) {
+        html += '<div class="files-center-state" style="padding:18px 12px;font-size:12px;">Chưa có bản sao lưu cấu hình nào trên NAS.</div>';
+      }
+      nbItems.forEach(function (it) {
+        var safeFn = escHtml(it.filename || "");
+        html += '<div class="list-item"><div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12px;">' + safeFn + '</div><div class="list-sub">' + escHtml(it.size || "") + ' • ' + escHtml(it.date || "") + '</div></div>' +
+          '<div style="display:flex;gap:5px;align-items:center;"><button class="zoom-btn" data-nbrest="' + safeFn + '" data-u003-hold="1000" style="color:var(--ux-cyan);">Giữ khôi phục</button><button class="zoom-btn icon-sq" data-nbdel="' + safeFn + '" style="color:var(--ux-red);" aria-label="Xóa bản sao lưu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>';
       });
       bodyEl.innerHTML = html;
-      document.getElementById("nbCreateBtn").addEventListener("click", function () { callBridge("createNasBackup"); });
-      bodyEl.querySelectorAll("[data-nbrest]").forEach(function (b) { b.addEventListener("click", function () { callBridge("restoreNasBackup", b.getAttribute("data-nbrest")); }); });
-      bodyEl.querySelectorAll("[data-nbdel]").forEach(function (b) { b.addEventListener("click", function () { callBridge("deleteNasBackup", b.getAttribute("data-nbdel")); }); });
+      if (window.NasHoldConfirm003) window.NasHoldConfirm003.bindAll();
+      document.getElementById("nbCreateBtn").addEventListener("click", function () { callBridge("createNasBackup"); showToast("Đang tạo bản sao lưu cấu hình..."); });
+      bodyEl.querySelectorAll("[data-nbrest]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var fn = b.getAttribute("data-nbrest");
+          if (fn) { callBridge("restoreNasBackup", fn); showToast("Đang khôi phục cấu hình: " + fn); }
+        });
+      });
+      bodyEl.querySelectorAll("[data-nbdel]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var fn = b.getAttribute("data-nbdel");
+          if (!fn) return;
+          openFileDeleteConfirmation("Xóa bản sao lưu cấu hình?", fn, false, b, function () {
+            callBridge("deleteNasBackup", fn);
+          }, true);
+        });
+      });
     } else if (activeSubUi === "failedUploads") {
       titleEl.textContent = "TỆP TẢI LÊN LỖI";
       var fu = s.failedUploads || [];
@@ -2340,21 +2740,25 @@
       var curIdle = dirty ? (document.getElementById("slIdleChk") && document.getElementById("slIdleChk").checked) : (sl.idleOnly !== false);
       var curStart = dirty ? Number((document.getElementById("slStartInp") && document.getElementById("slStartInp").value) || 23) : (sl.startHour !== undefined ? sl.startHour : 23);
       var curEnd = dirty ? Number((document.getElementById("slEndInp") && document.getElementById("slEndInp").value) || 7) : (sl.endHour !== undefined ? sl.endHour : 7);
-      html += '<div class="list-item"><div class="list-title">Trạng thái ổ cứng</div><span class="badge">' + (sl.hddState || "unknown") + '</span></div>' +
-        '<div class="list-item"><div class="list-title">Bật lịch ngủ tự động</div><input type="checkbox" id="slEnChk" ' + (curEn ? "checked" : "") + ' style="width:18px;height:18px;accent-color:var(--ux-cyan);" /></div>' +
+      var rawHddSt = String(sl.hddState || "").toLowerCase();
+      var hddStLbl = rawHddSt.indexOf("standby") >= 0 || rawHddSt.indexOf("sleep") >= 0 ? "Đang nghỉ (Standby)" : (rawHddSt.indexOf("active") >= 0 || rawHddSt.indexOf("idle") >= 0 ? "Đang hoạt động" : "Đang giám sát");
+      html += '<div class="list-item"><div class="list-title">Trạng thái ổ cứng</div><span class="badge" style="color:var(--ux-cyan);">' + escHtml(hddStLbl) + '</span></div>' +
+        '<div class="list-item"><div class="list-title">Bật lịch ngủ tự động</div><input type="checkbox" role="switch" class="u013" id="slEnChk" ' + (curEn ? "checked" : "") + ' aria-label="Bật lịch ngủ tự động" /></div>' +
         '<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;">' +
           '<div class="list-title">Chế độ ngủ NAS</div>' +
           '<div class="seg-tabs" id="slModeGroup" style="width:100%;grid-template-columns:repeat(2,1fr);margin:0;">' +
             '<button type="button" class="seg-btn' + (curMode === "spindown" ? " active" : "") + '" data-slmode="spindown">Ngủ ổ cứng (Spindown)</button>' +
             '<button type="button" class="seg-btn' + (curMode === "suspend" ? " active" : "") + '" data-slmode="suspend">Ngủ toàn hệ thống</button>' +
           '</div>' +
-          '<input type="hidden" id="slModeVal" value="' + curMode + '" />' +
+          '<input type="hidden" id="slModeVal" value="' + escHtml(curMode) + '" />' +
         '</div>' +
-        '<div class="list-item"><div class="list-title">Khung giờ (giờ)</div><div style="display:flex;gap:6px;align-items:center;"><input id="slStartInp" type="number" min="0" max="23" value="' + curStart + '" class="ux-input alert-num" style="width:54px;" /><span>–</span><input id="slEndInp" type="number" min="0" max="23" value="' + curEnd + '" class="ux-input alert-num" style="width:54px;" /></div></div>' +
-        '<div class="list-item"><div class="list-title">Chỉ ngủ khi NAS rảnh</div><input type="checkbox" id="slIdleChk" ' + (curIdle ? "checked" : "") + ' style="width:18px;height:18px;accent-color:var(--ux-cyan);" /></div>' +
-        (sl.message ? ('<div class="list-sub" style="padding:6px 0;color:var(--ux-cyan);">' + String(sl.message).replace(/</g, "&lt;") + '</div>') : '') +
+        '<div class="list-item" style="flex-wrap:wrap;gap:8px;"><div class="list-title">Khung giờ nghỉ (0–23h)</div><div style="display:flex;gap:8px;align-items:center;"><input id="slStartInp" type="number" min="0" max="23" value="' + curStart + '" data-u018 data-u018-unit="h" aria-label="Giờ bắt đầu ngủ" class="ux-input alert-num" /><span style="color:var(--ux-text-3);">→</span><input id="slEndInp" type="number" min="0" max="23" value="' + curEnd + '" data-u018 data-u018-unit="h" aria-label="Giờ đánh thức" class="ux-input alert-num" /></div></div>' +
+        '<div class="list-item"><div class="list-title">Chỉ ngủ khi NAS rảnh</div><input type="checkbox" role="switch" class="u013" id="slIdleChk" ' + (curIdle ? "checked" : "") + ' aria-label="Chỉ ngủ khi NAS rảnh" /></div>' +
+        (sl.message ? ('<div class="list-sub" style="padding:6px 0;color:var(--ux-cyan);">' + escHtml(sl.message) + '</div>') : '') +
         '<button class="btn-pill primary" id="slSaveBtn" style="width:100%;margin-top:10px;">Lưu lịch ngủ NAS</button>';
       bodyEl.innerHTML = html;
+      if (window.NasStepper018) window.NasStepper018.bindAll();
+      if (window.NasSlidingTabs) window.NasSlidingTabs.sync(bodyEl, true);
       bodyEl.querySelectorAll("[data-slmode]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var m = btn.getAttribute("data-slmode") || "spindown";
@@ -2374,18 +2778,71 @@
         showToast("Đã gửi cấu hình lịch ngủ NAS");
       });
     } else if (activeSubUi === "download") {
-      titleEl.textContent = "TẢI XUỐNG / QBITTORRENT";
+      titleEl.textContent = "TẢI XUỐNG & QBITTORRENT";
       var oldDl = (document.getElementById("dlLinkInp") && document.getElementById("dlLinkInp").value) || "";
-      html += '<input class="ux-input" style="margin:0 0 10px;" id="dlLinkInp" placeholder="Dán link Magnet hoặc HTTP/HTTPS..." value="' + oldDl.replace(/"/g, "&quot;") + '" />' +
-        '<div style="display:flex;gap:8px;">' +
+      var torrents = s.torrents || [];
+      html += '<input class="ux-input" style="margin:0 0 8px;" id="dlLinkInp" placeholder="Dán link Magnet hoặc HTTP/HTTPS..." value="' + escHtml(oldDl) + '" />' +
+        '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
           '<button class="btn-pill" id="dlPickBtn" style="flex:1;">Chọn file .torrent</button>' +
-          '<button class="btn-pill primary" id="dlSendBtn" style="flex:1;">Tải về NAS</button>' +
-        '</div>';
+          '<button class="btn-pill primary" id="dlSendBtn" style="flex:1;">+ Thêm tải về NAS</button>' +
+        '</div>' +
+        '<div class="card-header" style="margin:4px 0 6px;"><span class="card-title" style="font-size:11px;">DANH SÁCH TORRENT TRÊN NAS</span><span class="badge" style="color:var(--ux-cyan);">' + torrents.length + ' tác vụ</span></div>';
+      if (!torrents.length) {
+        html += '<div class="files-center-state" style="padding:18px 12px;font-size:12px;">Chưa có tiến trình tải qBittorrent nào đang hoạt động.</div>';
+      } else {
+        torrents.forEach(function (t) {
+          var rawProg = Number(t.progress || 0);
+          var pctT = rawProg <= 1.01 ? Math.min(100, Math.max(0, rawProg * 100)) : Math.min(100, Math.max(0, rawProg));
+          var stLow = String(t.state || "").toLowerCase();
+          var isPausedT = stLow.indexOf("pause") >= 0 || stLow.indexOf("stop") >= 0;
+          var isDoneT = pctT >= 99.9 || stLow.indexOf("up") >= 0 || stLow.indexOf("seed") >= 0;
+          var stLbl = isPausedT ? "Tạm dừng" : (isDoneT ? "Hoàn tất • Seeding" : (stLow.indexOf("check") >= 0 ? "Đang kiểm tra" : "Đang tải"));
+          var stCol = isPausedT ? COLOR_YELLOW : (isDoneT ? COLOR_GREEN : COLOR_BLUE);
+          var safeHash = escHtml(t.hash || "");
+          html += '<div class="torrent-card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+              '<div style="font-size:12px;font-weight:700;color:var(--ux-text);word-break:break-word;flex:1;">' + escHtml(t.name || "Torrent") + '</div>' +
+              '<span class="badge" style="color:' + stCol + ';flex-shrink:0;">' + stLbl + '</span>' +
+            '</div>' +
+            '<div class="bar-track" style="margin:6px 0;"><div class="bar-fill" style="width:' + pctT.toFixed(1) + '%;background:' + stCol + ';"></div></div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ux-text-2);font-variant-numeric:tabular-nums;">' +
+              '<span><b>' + pctT.toFixed(1) + '%</b> • ' + escHtml(t.speed || "0 B/s") + '</span>' +
+              (safeHash ? ('<div style="display:flex;gap:5px;">' +
+                (isPausedT
+                  ? ('<button type="button" class="zoom-btn" data-tact="resume" data-thash="' + safeHash + '" style="color:var(--ux-green);">Tiếp tục</button>')
+                  : ('<button type="button" class="zoom-btn" data-tact="pause" data-thash="' + safeHash + '">Tạm dừng</button>')) +
+                '<button type="button" class="zoom-btn icon-sq" data-tact="delete" data-thash="' + safeHash + '" data-tname="' + escHtml(t.name || "Torrent") + '" style="color:var(--ux-red);" aria-label="Xóa torrent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
+              '</div>') : '') +
+            '</div>' +
+          '</div>';
+        });
+      }
       bodyEl.innerHTML = html;
+      var dlInp = document.getElementById("dlLinkInp");
+      if (dlInp) dlInp.addEventListener("input", function () { if (modal) modal.setAttribute("data-dirty", "1"); });
       document.getElementById("dlPickBtn").addEventListener("click", function () { callBridge("pickTorrentFile"); });
       document.getElementById("dlSendBtn").addEventListener("click", function () {
         var u = (document.getElementById("dlLinkInp").value || "").trim();
-        if (u) { callBridge("sendDownloadLink", u); document.getElementById("subUiModal").classList.add("hidden"); }
+        if (u) {
+          if (modal) modal.removeAttribute("data-dirty");
+          document.getElementById("dlLinkInp").value = "";
+          callBridge("sendDownloadLink", u);
+        }
+      });
+      bodyEl.querySelectorAll("[data-tact]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var act = btn.getAttribute("data-tact");
+          var h = btn.getAttribute("data-thash");
+          if (!act || !h) return;
+          if (act === "delete") {
+            openFileDeleteConfirmation("Xóa tác vụ Torrent?", btn.getAttribute("data-tname") || h, false, btn, function () {
+              callBridge("controlTorrent", "delete", h);
+            }, true);
+          } else {
+            callBridge("controlTorrent", act, h);
+            showToast(act === "pause" ? "Đã tạm dừng Torrent" : "Đã tiếp tục tải Torrent");
+          }
+        });
       });
     } else if (activeSubUi === "duplicate") {
       titleEl.textContent = "QUÉT & DỌN TRÙNG LẶP";
@@ -2559,9 +3016,9 @@
         '</div>';
       } else {
         settingsStart = html.length;
-        html += '<div class="list-item"><div class="list-title">Động cơ quét</div><span class="badge" style="color:var(--ux-cyan);">Rust 3 tầng (100% NAS)</span></div>' +
-          '<div class="list-item"><div class="list-title">Quét lại từ đầu</div><input type="checkbox" id="dupForceChk" style="width:18px;height:18px;accent-color:var(--ux-cyan);" /></div>' +
-          '<button class="btn-pill primary" data-dup-start style="width:100%;margin-top:6px;">Bắt đầu quét trùng lặp (Rust)</button>';
+        html += '<div class="list-item"><div class="list-title">Chế độ quét</div><span class="badge" style="color:var(--ux-cyan);">Đối chiếu 3 tầng trực tiếp trên NAS</span></div>' +
+          '<div class="list-item"><div class="list-title">Quét lại từ đầu</div><input type="checkbox" role="switch" class="u013" id="dupForceChk" aria-label="Quét lại từ đầu" /></div>' +
+          '<button class="btn-pill primary" data-dup-start style="width:100%;margin-top:6px;">Bắt đầu quét trùng lặp</button>';
       }
 
       if (dup.scanning) settingsStart = html.length;
@@ -2570,9 +3027,9 @@
       var schDays = (typeof dsch.intervalDays === "number") ? dsch.intervalDays : 7;
       var lastRunTxt = dsch.lastRunAt > 0 ? ("Lần gần nhất: " + new Date(dsch.lastRunAt).toLocaleString("vi-VN") + " (" + (dsch.lastGroups || 0) + " nhóm)") : "Chưa chạy tự động";
       html += '<div style="background:rgba(9,14,28,0.65);border:1px solid rgba(148,163,184,0.12);border-radius:var(--ux-radius-inner);padding:8px 10px;margin:8px 0;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
           '<div><div class="list-title" style="font-size:12.5px;">Tự động quét ngầm trên NAS</div><div class="list-sub" style="font-size:10.5px;">' + lastRunTxt + '</div></div>' +
-          '<input type="checkbox" id="dupSchedEnChk" ' + (schEn ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:var(--ux-green);" />' +
+          '<input type="checkbox" role="switch" class="u013 u013-green" id="dupSchedEnChk" ' + (schEn ? 'checked' : '') + ' aria-label="Tự động quét ngầm trên NAS" />' +
         '</div>' +
         '<div style="margin-top:8px;">' +
           '<div style="font-size:11px;font-weight:700;color:var(--ux-text-2);margin-bottom:5px;">Chu kỳ tự quét:</div>' +
@@ -2583,16 +3040,16 @@
           '</div>' +
           '<input type="hidden" id="dupSchedDaysVal" value="' + schDays + '" />' +
           '<div style="font-size:11px;font-weight:700;color:var(--ux-text-2);margin-bottom:5px;">Giờ tự quét ban đêm:</div>' +
-          '<div class="chip-row" id="dupSchedHourGroup" style="padding-bottom:3px;margin-bottom:4px;">' +
+          '<div class="chip-row" id="dupSchedHourGroup" style="flex-wrap:wrap;gap:6px;padding-bottom:2px;margin-bottom:4px;overflow-x:visible;">' +
             [0,1,2,3,4,5,6,12,22,23].map(function(h){
-              return '<button type="button" class="chip' + (schHr === h ? ' active' : '') + '" data-dup-hour="' + h + '" style="font-size:11px;padding:4px 8px;flex-shrink:0;">' + (h < 10 ? '0' + h : h) + ':00</button>';
+              return '<button type="button" class="chip' + (schHr === h ? ' active' : '') + '" data-dup-hour="' + h + '" style="height:28px;font-size:11px;padding:0 10px;flex-shrink:0;">' + (h < 10 ? '0' + h : h) + ':00</button>';
             }).join('') +
           '</div>' +
           '<input type="hidden" id="dupSchedHourVal" value="' + schHr + '" />' +
         '</div>' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.12);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.12);">' +
           '<div><div class="list-title" style="font-size:11.5px;color:var(--ux-cyan);">Tự động dọn dẹp sau khi quét</div><div class="list-sub" style="font-size:10px;">Giữ 1 bản gốc an toàn nhất, tự dọn các bản sao thừa</div></div>' +
-          '<input type="checkbox" id="dupSchedAutoCleanChk" ' + (dsch.autoClean ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:var(--ux-cyan);" />' +
+          '<input type="checkbox" role="switch" class="u013" id="dupSchedAutoCleanChk" ' + (dsch.autoClean ? 'checked' : '') + ' aria-label="Tự động dọn dẹp sau khi quét" />' +
         '</div>' +
       '</div>';
 
@@ -2608,7 +3065,7 @@
         var delRem = Math.max(0, Number(dup.delRemaining != null ? dup.delRemaining : (delTot - delProc)));
         var delPct = Math.min(100, Math.max(0, (delProc / delTot) * 100));
         html += '<div id="dupDelBox" style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:var(--ux-radius-inner);padding:10px 11px;margin:8px 0;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--ux-red);"><span>Đang xóa trùng (Rust SHA-256 + F_SETLEASE)</span><span id="dupDelPct">' + delPct.toFixed(1) + '%</span></div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--ux-red);"><span>Đang dọn bản sao trùng lặp an toàn</span><span id="dupDelPct">' + delPct.toFixed(1) + '%</span></div>' +
           '<div id="dupDelCur" class="list-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Đang xóa: <b>' + String(dup.delCurrentFile || "...").replace(/</g, "&lt;") + '</b></div>' +
           '<div class="bar-track" style="margin:6px 0;"><div id="dupDelBar" class="bar-fill" style="width:' + delPct.toFixed(1) + '%;background:var(--ux-red);"></div></div>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ux-text-2);flex-wrap:wrap;gap:6px;">' +
@@ -2619,7 +3076,8 @@
       }
 
       if (groups.length > 0 || sessionDeleted > 0) {
-        var scannedTxt = dup.scanned ? fmtCount(dup.scanned) : "427K";
+        var catTotal = (s.storage && s.storage.totalFiles) || 0;
+        var scannedTxt = dup.scanned ? fmtCount(dup.scanned) : (catTotal > 0 ? fmtCount(catTotal) : "--");
         html += '<div class="dup-hero-card">' +
           '<div class="dup-hero-title-row">' +
             '<div class="dup-hero-wasted-box">' +
@@ -2708,9 +3166,9 @@
           (g.files || []).forEach(function (f, fIdx) {
             var isFImg = f.isImage || isImgFile(f.name);
             var isFVid = f.isVideo || isVidFile(f.name);
-            var thumbUrl = (isFImg || isFVid) ? thumbnailUrl(apiBase, f.relPath) : "";
+            var thumbUrl = (isFImg || isFVid) ? thumbnailUrl(apiBase, f.relPath, f) : "";
             html += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(148,163,184,0.1);">' +
-              '<input type="checkbox" class="dup-file-chk" data-gidx="' + gIdx + '" data-fidx="' + fIdx + '" data-isvid="' + (isFVid ? '1' : '0') + '" data-isimg="' + (isFImg ? '1' : '0') + '" data-size="' + (f.size || g.size || 0) + '" value="' + String(f.path || "").replace(/"/g, "&quot;") + '" ' + (fIdx > 0 ? "checked" : "") + ' style="width:18px;height:18px;accent-color:var(--ux-red);cursor:pointer;flex-shrink:0;" />' +
+              '<input type="checkbox" class="dup-file-chk nas-chk" data-gidx="' + gIdx + '" data-fidx="' + fIdx + '" data-isvid="' + (isFVid ? '1' : '0') + '" data-isimg="' + (isFImg ? '1' : '0') + '" data-size="' + (f.size || g.size || 0) + '" value="' + escHtml(f.path || "") + '" ' + (fIdx > 0 ? "checked" : "") + ' />' +
               '<div class="dup-preview-trigger" data-gidx="' + gIdx + '" data-fidx="' + fIdx + '" style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;padding:3px 4px;border-radius:8px;transition:background 0.15s;">' +
                 '<div style="position:relative;width:38px;height:38px;flex-shrink:0;">' +
                   (thumbUrl ? ('<img loading="lazy" decoding="async" src="' + thumbUrl + '" style="width:38px;height:38px;border-radius:7px;object-fit:cover;background:var(--ux-surface-elevated);box-shadow:0 2px 6px rgba(0,0,0,0.3);" onerror="this.style.display=\'none\'" />') : ('<div style="width:38px;height:38px;border-radius:7px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:16px;">' + (isFVid ? '🎬' : '📷') + '</div>')) +
@@ -2740,10 +3198,11 @@
           '<button type="button" class="btn-pill" id="dupSmartSelBtn" style="flex:1;padding:8px 6px;font-size:11.5px;font-weight:700;">Chọn thông minh</button>' +
           '<button type="button" class="btn-pill danger" id="dupDelSelBtn" style="flex:0.9;padding:8px 6px;font-size:11.5px;font-weight:700;">Xóa đã chọn</button>' +
         '</div>';
-        html += '<details id="dupScanSettings"><summary>Cài đặt quét và lịch tự động</summary>' + settingsHtml + '</details>';
+        html += '<details id="dupScanSettings" class="dup-acc"><summary>Cài đặt quét &amp; lịch tự động</summary><div class="dup-acc-body">' + settingsHtml + '</div></details>';
       }
 
       bodyEl.innerHTML = html;
+      if (window.NasSlidingTabs) window.NasSlidingTabs.sync(bodyEl, true);
       var settingsPanel = document.getElementById("dupScanSettings");
       if (dup.nasCleanupActive) {
         bodyEl.querySelectorAll("[data-dup-start], #dupAutoCleanAllBtn, #dupDelSelBtn").forEach(function (button) {
@@ -2943,25 +3402,40 @@
         '<button type="button" class="seg-btn' + (curFilter === "image" ? " active" : "") + '" data-orgf="image">Chỉ ảnh</button>' +
         '<button type="button" class="seg-btn' + (curFilter === "video" ? " active" : "") + '" data-orgf="video">Chỉ video</button>' +
       '</div>' +
-      '<input class="ux-input" style="margin:0 0 8px;" id="orgPathInp" placeholder="Thư mục nguồn (để trống = toàn bộ NAS)..." value="' + curPath.replace(/"/g, "&quot;") + '" />' +
+      '<div class="chip-row" style="margin-bottom:6px;">' +
+        [["", "Toàn bộ NAS"], ["Uploads", "/Uploads"], ["Camera", "/Camera"], ["Downloads", "/Downloads"]].map(function (p) {
+          return '<button type="button" class="chip' + (curPath === p[0] ? ' active' : '') + '" data-orgpath="' + escHtml(p[0]) + '" style="font-size:11px;padding:4px 9px;">' + escHtml(p[1]) + '</button>';
+        }).join("") +
+      '</div>' +
+      '<input class="ux-input" style="margin:0 0 8px;" id="orgPathInp" placeholder="Thư mục nguồn (để trống = toàn bộ NAS)..." value="' + escHtml(curPath) + '" />' +
       '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
         '<button class="btn-pill primary" id="orgScanBtn" style="flex:1;">' + (org.scanning ? "Đang phân tích..." : "Phân tích & Xem trước") + '</button>' +
-        ((org.groups && org.groups.length > 0) ? ('<button class="btn-pill" id="orgExecBtn" style="flex:1;background:rgba(102,187,106,0.18);color:var(--ux-green);border-color:rgba(102,187,106,0.35);">' + (org.executing ? "Đang sắp xếp..." : "Thực thi sắp xếp") + '</button>') : '') +
+        ((org.groups && org.groups.length > 0) ? ('<button class="btn-pill" id="orgExecBtn" data-u003-hold="1000" style="flex:1;background:rgba(102,187,106,0.18);color:var(--ux-green);border-color:rgba(102,187,106,0.35);">' + (org.executing ? "Đang sắp xếp..." : "Giữ để sắp xếp") + '</button>') : '') +
       '</div>';
-      if (org.error) html += '<div class="list-sub" style="color:var(--ux-red);margin-bottom:8px;">' + String(org.error).replace(/</g, "&lt;") + '</div>';
-      if (org.result) html += '<div class="list-sub" style="color:var(--ux-green);margin-bottom:8px;font-weight:700;">' + String(org.result).replace(/</g, "&lt;") + '</div>';
+      if (org.error) html += '<div class="list-sub" style="color:var(--ux-red);margin-bottom:8px;">' + escHtml(org.error) + '</div>';
+      if (org.result) html += '<div class="list-sub" style="color:var(--ux-green);margin-bottom:8px;font-weight:700;">' + escHtml(org.result) + '</div>';
       if (org.groups && org.groups.length > 0) {
         html += '<div class="list-sub" style="margin-bottom:6px;">Tổng cộng: <b>' + (org.totalFiles || 0) + ' tệp</b> trong ' + org.groups.length + ' nhóm Năm/Tháng:</div>' +
           '<div style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">';
         org.groups.forEach(function (g) {
           html += '<div style="background:rgba(9,14,28,0.72);border:1px solid rgba(148,163,184,0.11);border-radius:var(--ux-radius-inner);padding:8px 10px;">' +
-            '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span style="color:var(--ux-cyan);">' + String(g.label || "").replace(/</g, "&lt;") + '</span><span>' + (g.count || 0) + ' tệp • ' + fmtBytes(g.size || 0) + '</span></div>' +
-            ((g.samples && g.samples.length) ? ('<div class="list-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Mẫu: ' + g.samples.map(function (n) { return String(n).replace(/</g, "&lt;"); }).join(", ") + '</div>') : '') +
+            '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span style="color:var(--ux-cyan);">' + escHtml(g.label || "") + '</span><span>' + (g.count || 0) + ' tệp • ' + fmtBytes(g.size || 0) + '</span></div>' +
+            ((g.samples && g.samples.length) ? ('<div class="list-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Mẫu: ' + g.samples.map(escHtml).join(", ") + '</div>') : '') +
           '</div>';
         });
         html += '</div>';
       }
       bodyEl.innerHTML = html;
+      if (window.NasSlidingTabs) window.NasSlidingTabs.sync(bodyEl, true);
+      if (window.NasHoldConfirm003) window.NasHoldConfirm003.bindAll();
+      var orgInp = document.getElementById("orgPathInp");
+      if (orgInp) orgInp.addEventListener("input", function () { if (modal) modal.setAttribute("data-dirty", "1"); });
+      bodyEl.querySelectorAll("[data-orgpath]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          if (orgInp) orgInp.value = chip.getAttribute("data-orgpath") || "";
+          bodyEl.querySelectorAll("[data-orgpath]").forEach(function (c) { c.classList.toggle("active", c === chip); });
+        });
+      });
       bodyEl.querySelectorAll("[data-orgf]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           if (modal) modal.setAttribute("data-org-filter", btn.getAttribute("data-orgf") || "all");
@@ -2987,9 +3461,9 @@
     } else if (activeSubUi === "about") {
       titleEl.textContent = "GIỚI THIỆU ỨNG DỤNG";
       html += '<div class="list-item"><div class="list-title">Ứng dụng</div><span class="badge">NAS WebDAV</span></div>' +
-        '<div class="list-item"><div class="list-title">Phiên bản</div><span class="badge">' + (s.versionName || "1.0") + '</span></div>' +
-        '<div class="list-item"><div class="list-title">Máy chủ</div><span class="badge">' + (s.connLabel || "NAS") + '</span></div>' +
-        '<div class="list-sub" style="padding:10px 0;">Ứng dụng quản lý NAS Chainedbox L1 Pro qua WebDAV &amp; API đồng bộ HTML5 + Native.</div>';
+        '<div class="list-item"><div class="list-title">Phiên bản</div><span class="badge" style="color:var(--ux-cyan);">' + escHtml(s.versionName || "1.0") + '</span></div>' +
+        '<div class="list-item"><div class="list-title">Kết nối hiện tại</div><span class="badge">' + escHtml(s.connLabel || "NAS") + '</span></div>' +
+        '<div class="list-sub" style="padding:10px 0;line-height:1.5;">Ứng dụng quản trị NAS Chainedbox L1 Pro toàn diện với giao diện HTML5 Clean Slate Glass đồng nhất và động cơ lập chỉ mục tốc độ cao.</div>';
       bodyEl.innerHTML = html;
     }
   }
@@ -3021,14 +3495,15 @@
       html += '<div class="list-item" style="padding:8px 0;">' +
         '<div style="flex:1;min-width:0;">' +
           '<div class="list-title" style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
-            String(p.name || "?").replace(/</g, "&lt;") +
-            ' <span style="color:var(--ux-text-3);font-size:10.5px;">#' + p.pid + ' (' + (p.user || '') + ')</span></div>' +
+            escHtml(p.name || "?") +
+            ' <span style="color:var(--ux-text-3);font-size:10.5px;">#' + Number(p.pid || 0) + ' (' + escHtml(p.user || '') + ')</span></div>' +
           '<div class="list-sub" style="font-variant-numeric:tabular-nums;">CPU: <b style="color:' + pctColor(p.cpu) + '">' + Number(p.cpu || 0).toFixed(1) + '%</b> • RAM: <b style="color:' + pctColor(p.mem) + '">' + Number(p.mem || 0).toFixed(1) + '%</b></div>' +
         '</div>' +
-        (!p.isSystem ? ('<button class="btn-pill danger" data-killpid="' + p.pid + '" style="padding:4px 8px;font-size:11px;">Dừng</button>') : '<span class="badge">Hệ thống</span>') +
+        (!p.isSystem ? ('<button class="btn-pill danger" data-killpid="' + Number(p.pid || 0) + '" data-u003-hold="900" style="padding:4px 9px;font-size:11px;">Giữ dừng</button>') : '<span class="badge">Hệ thống</span>') +
       '</div>';
     });
     container.innerHTML = html;
+    if (window.NasHoldConfirm003) window.NasHoldConfirm003.bindAll();
     container.querySelectorAll("[data-killpid]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var pid = Number(btn.getAttribute("data-killpid"));
@@ -3038,9 +3513,22 @@
     });
   }
 
+  function downloadFiles(items) {
+    var paths = items.filter(function (item) { return !item.isDir && item.path; })
+      .map(function (item) { return item.path; });
+    if (!paths.length) return;
+    var b = bridge();
+    if (!b || typeof b.fileDownloadBatch !== "function") {
+      showToast("Không thể kết nối chức năng tải xuống", "error");
+      return;
+    }
+    b.fileDownloadBatch(JSON.stringify(paths));
+  }
+
   function openFileModal(item) {
     if (!item) return;
     activeModalFile = item;
+    document.getElementById("modalDownloadBtn").classList.toggle("hidden", item.isDir || isTrashView());
     var apiBase = (state && state.apiBase) ? state.apiBase.replace(/\/+$/, "") : "";
     var thumbEl = document.getElementById("modalFileThumb");
     var nameEl = document.getElementById("modalFileName");
@@ -3085,8 +3573,19 @@
       }
     }
 
+    var inTrash = isTrashView();
     var openLbl = document.getElementById("modalOpenLbl");
-    if (openLbl) openLbl.textContent = item.isDir ? "Mở thư mục" : "Mở tệp";
+    if (openLbl) {
+      openLbl.textContent = item.isDir ? "Mở thư mục" : (isImgFile(item.name) ? "Xem ảnh" : (isVidFile(item.name) ? "Phát video" : (isTextFile(item.name) ? "Xem nội dung" : "Mở app ngoài")));
+    }
+    var restoreRow = document.getElementById("fActRestoreRow");
+    if (restoreRow) restoreRow.classList.toggle("hidden", !inTrash);
+    var unzipRow = document.getElementById("fActUnzipRow");
+    if (unzipRow) unzipRow.classList.toggle("hidden", inTrash || !(!item.isDir && isZipFile(item.name)));
+    var zipRow = document.getElementById("fActZipRow");
+    if (zipRow) zipRow.classList.toggle("hidden", inTrash || !item.isDir);
+    var renameRow = document.getElementById("fActRenameToggle");
+    if (renameRow) renameRow.classList.toggle("hidden", inTrash);
 
     document.getElementById("fileActionModal").classList.remove("hidden");
   }
@@ -3103,6 +3602,7 @@
     var chartSig = [
       chartTab, chartRange, zoomScale.toFixed(2), panFraction.toFixed(2), touchedIdx,
       Math.round(rect.width), Math.round(rect.height), history.length, lastPointTs,
+      chartTab === 0 ? JSON.stringify(state.fanEvents || []) : "",
       state.metricsLoading ? "L" : (state.metricsError || "OK")
     ].join("|");
     if (chartSig === lastChartSignature) return;
@@ -3141,7 +3641,7 @@
       minVal = 20; maxVal = 80;
       series = [
         { label: "CPU", unit: "°C", dashed: false, vals: vis.map(function (x) { return x.cpuTemp; }), colorFn: cpuTempColor, fallback: COLOR_GREEN },
-        { label: "HDD", unit: "°C", dashed: true, vals: vis.map(function (x) { return x.hddTemp; }), colorFn: hddTempColor, fallback: COLOR_GREEN }
+        { label: "HDD", unit: "°C", dashed: true, vals: vis.map(function (x) { return typeof x.hddTemp === "number" && isFinite(x.hddTemp) && x.hddTemp !== 0 ? x.hddTemp : null; }), colorFn: hddTempColor, fallback: COLOR_GREEN }
       ];
     } else if (chartTab === 1) {
       minVal = 0; maxVal = 100;
@@ -3164,23 +3664,55 @@
     var legIdx = (touchedIdx >= startIdx && touchedIdx <= endIdx) ? (touchedIdx - startIdx) : (vis.length - 1);
     var legHtml = "";
     series.forEach(function (s) {
-      var v = s.vals[legIdx] || 0;
-      var c = s.colorFn ? s.colorFn(v) : s.fallback;
+      var v = s.vals[legIdx];
+      var c = v != null && s.colorFn ? s.colorFn(v) : s.fallback;
       var lineStyle = s.dashed ? "- - " : "━━ ";
-      var txt = (chartTab === 2 ? v.toFixed(2) : v.toFixed(1)) + s.unit;
+      var txt = v == null ? "—" : (chartTab === 2 ? v.toFixed(2) : v.toFixed(1)) + s.unit;
       legHtml += '<span style="color:' + c + ';font-weight:700;">' + lineStyle + s.label + ': ' + txt + '</span>';
     });
+    var fanEvents = chartTab === 0 ? (state.fanEvents || []) : [];
+    var times = chartTab === 0 ? vis.map(function (pt) { return Date.parse(pt.ts); }) : [];
+    var fanColor = "#c084fc";
+    if (chartTab === 0) {
+      legHtml += '<span style="color:' + fanColor + '">⌁ Quạt</span>';
+    }
     document.getElementById("chartLegend").innerHTML = legHtml;
 
     var leftPad = 38, rightPad = 10, topPad = 10, bottomPad = 20;
     var usableW = Math.max(10, w - leftPad - rightPad);
-    var usableH = Math.max(10, h - topPad - bottomPad);
+    var usableH = Math.max(10, h - topPad - bottomPad - (chartTab === 0 ? 25 : 0));
     var range = Math.max(0.1, maxVal - minVal);
 
     function xOf(i) { return leftPad + (i / (vis.length - 1)) * usableW; }
     function yOf(v) {
       var clamped = Math.max(minVal, Math.min(maxVal, v));
       return (topPad + usableH) - ((clamped - minVal) / range) * usableH;
+    }
+
+    if (chartTab === 0) {
+      var fanY = function (on) { return topPad + usableH + (on ? 6 : 18); };
+      var active = null, cursor = 0;
+      ctx.save();
+      ctx.strokeStyle = fanColor;
+      ctx.beginPath();
+      fanEvents.forEach(function (event) {
+        var at = Date.parse(event.ts);
+        if (at <= times[0]) {
+          active = event.on;
+          ctx.moveTo(xOf(0), fanY(active));
+          return;
+        }
+        if (at > times[times.length - 1] || !isFinite(at)) return;
+        while (cursor < times.length - 2 && times[cursor + 1] < at) cursor++;
+        var x = xOf(cursor + (at - times[cursor]) / Math.max(1, times[cursor + 1] - times[cursor]));
+        if (active !== null) ctx.lineTo(x, fanY(active));
+        if (active === null || !event.changed) ctx.moveTo(x, fanY(event.on));
+        else ctx.lineTo(x, fanY(event.on));
+        active = event.on;
+      });
+      if (active !== null) ctx.lineTo(xOf(vis.length - 1), fanY(active));
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Grid horizontal
@@ -3229,10 +3761,15 @@
       // Subtle threshold gradient fill
       ctx.save();
       ctx.beginPath();
-      ctx.moveTo(xOf(0), topPad + usableH);
-      for (var i = 0; i < pts.length; i++) ctx.lineTo(xOf(i), yOf(pts[i]));
-      ctx.lineTo(xOf(pts.length - 1), topPad + usableH);
-      ctx.closePath();
+      for (var i = 0; i < pts.length; i++) {
+        if (pts[i] == null) continue;
+        if (i === 0 || pts[i - 1] == null) ctx.moveTo(xOf(i), topPad + usableH);
+        ctx.lineTo(xOf(i), yOf(pts[i]));
+        if (pts[i + 1] == null) {
+          ctx.lineTo(xOf(i), topPad + usableH);
+          ctx.closePath();
+        }
+      }
       if (s.colorFn) {
         var grad = ctx.createLinearGradient(0, topPad, 0, topPad + usableH);
         grad.addColorStop(0, "rgba(239, 83, 80, 0.08)");
@@ -3251,6 +3788,7 @@
       if (s.dashed) ctx.setLineDash([4, 3]);
       else ctx.setLineDash([]);
       for (var i = 0; i < pts.length - 1; i++) {
+        if (pts[i] == null || pts[i + 1] == null) continue;
         var c1 = s.colorFn ? s.colorFn(pts[i]) : s.fallback;
         var c2 = s.colorFn ? s.colorFn(pts[i + 1]) : s.fallback;
         ctx.strokeStyle = lerpHex(c1, c2, 0.5);
@@ -3264,6 +3802,7 @@
       if (s.colorFn) {
         var dotR = zoomScale > 2 ? 1.6 : 1.1;
         for (var i = 0; i < pts.length; i++) {
+          if (pts[i] == null) continue;
           ctx.fillStyle = s.colorFn(pts[i]);
           ctx.beginPath();
           ctx.arc(xOf(i), yOf(pts[i]), dotR, 0, Math.PI * 2);
@@ -3286,6 +3825,7 @@
       ctx.restore();
       series.forEach(function (s) {
         var v = s.vals[li];
+        if (v == null) return;
         var c = s.colorFn ? s.colorFn(v) : s.fallback;
         var cy = yOf(v);
         ctx.fillStyle = c;
@@ -3301,6 +3841,7 @@
       // Lucian-style floating scrub tooltip pill
       var tipParts = series.map(function (s) {
         var v = s.vals[li];
+        if (v == null) return s.label + ": —";
         return s.label + ": " + (chartTab === 2 ? v.toFixed(2) : v.toFixed(1)) + s.unit;
       });
       var tipText = tipParts.join("  •  ");
@@ -3358,41 +3899,46 @@
       });
     }
 
-    var dlHdr = document.getElementById("dashLogsHeader");
-    if (dlHdr) {
-      dlHdr.addEventListener("click", function (e) {
-        if (e.target && e.target.closest("button")) return;
-        dashLogsExpanded = !dashLogsExpanded;
-        renderDashLogs();
-      });
+    document.addEventListener("nas:system-logs:visibility", function () {
+      var open = window.NasSystemLogNotifications.isOpen();
+      if (open && window.NasAccountMenu) window.NasAccountMenu.close(false);
+      callBridge("onSystemLogVisibilityChanged", open);
+      syncAndroidModalVisibility();
+    });
+    document.addEventListener("nas:system-logs:open", function () {
+      callBridge("fetchLogs");
+    });
+    document.addEventListener("nas:system-logs:refresh", function () {
+      callBridge("fetchLogs");
+      showToast("Đang tải nhật ký...");
+    });
+    document.addEventListener("nas:system-logs:clear", function () {
+      callBridge("clearLogs");
+      showToast("Đã xóa nhật ký hệ thống");
+    });
+    document.addEventListener("nas:search-autocomplete:visibility", syncAndroidModalVisibility);
+    document.addEventListener("nas:account-menu:visibility", syncAndroidModalVisibility);
+    document.addEventListener("nas:file-create:visibility", syncAndroidModalVisibility);
+
+    function switchSpaTab(tab, notifyKotlin) {
+      var target = tab || "dashboard";
+      if (target === "files" && !activeFileSnapshot()) {
+        callBridge("openFilesMode", "files");
+      } else if (notifyKotlin !== false) {
+        callBridge("onTabChanged", target);
+      }
+      window.NasUI.setView(target);
+      window.scrollTo(0, 0);
     }
-    var dlRef = document.getElementById("dashLogsRefreshBtn");
-    if (dlRef) {
-      dlRef.addEventListener("click", function (e) {
-        e.stopPropagation();
-        callBridge("fetchLogs");
-        showToast("Đang tải nhật ký...");
-      });
-    }
-    var dlClr = document.getElementById("dashLogsClearBtn");
-    if (dlClr) {
-      dlClr.addEventListener("click", function (e) {
-        e.stopPropagation();
-        callBridge("clearLogs");
-        showToast("Đã xóa nhật ký hệ thống");
-      });
-    }
-    var dlOpen = document.getElementById("dashLogsOpenModalBtn");
-    if (dlOpen) {
-      dlOpen.addEventListener("click", function () {
-        openLogsModal();
-      });
-    }
-    document.querySelectorAll("[data-log-filter]").forEach(function (btn) {
-      btn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        dashLogsFilter = btn.getAttribute("data-log-filter") || "all";
-        renderDashLogs();
+
+    document.querySelectorAll("#nasBottomNav [data-nav-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var tab = btn.getAttribute("data-nav-tab") || "dashboard";
+        if (tab === currentView) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+        switchSpaTab(tab, true);
       });
     });
 
@@ -3404,10 +3950,21 @@
       else if (act === "backup" || act === "sync") openAutoBackupModal();
       else if (act === "smb") openSmbModal();
       else if (act === "docker") openDockerModal();
-      else if (act === "logs") openLogsModal();
+      else if (act === "logs") openSystemLogNotifications();
       else if (act === "livestream" || act === "stream") openLivestreamModal();
+      else if (act === "files" || act === "photos" || act === "videos" || act === "trash") {
+        window.NasUI.resetFileSearch();
+        callBridge("openFilesMode", act);
+        window.NasUI.setView("files");
+        window.scrollTo(0, 0);
+      }
       else if (act === "guest" || act === "social" || act === "performance" || act === "lanWhitelist" || act === "bandwidth" || act === "nasBackup" || act === "failedUploads" || act === "usbImport" || act === "sleepSchedule" || act === "download" || act === "duplicate" || act === "organizer" || act === "about") openSubUiModal(act);
       else callBridge("action", act);
+    }
+    window.__nasDispatchAction = dispatchHtml5OrNativeAction;
+
+    if (window.NasCommandPalette046) {
+      window.NasCommandPalette046.onSelect(dispatchHtml5OrNativeAction);
     }
 
     document.querySelectorAll("[data-action]").forEach(function (el) {
@@ -3474,8 +4031,6 @@
       if (window.NasButtonFeedback) window.NasButtonFeedback.reset("dockerRefreshBtn");
     });
     document.getElementById("dockerRefreshBtn").addEventListener("click", refreshDockerModal);
-    document.getElementById("logsCloseBtn").addEventListener("click", function () { document.getElementById("logsModal").classList.add("hidden"); });
-    document.getElementById("logsRefreshBtn").addEventListener("click", function () { callBridge("fetchLogs"); showToast("Đang tải nhật ký..."); });
     document.getElementById("liveCloseBtn").addEventListener("click", function () { document.getElementById("livestreamModal").classList.add("hidden"); });
     document.getElementById("subUiCloseBtn").addEventListener("click", function () { document.getElementById("subUiModal").classList.add("hidden"); });
     document.getElementById("subUiRefreshBtn").addEventListener("click", function () { openSubUiModal(activeSubUi); showToast("Đang cập nhật..."); });
@@ -3694,7 +4249,10 @@
       el.addEventListener("click", function () {
         var act = el.getAttribute("data-thumb");
         callBridge("thumbControl", act);
-        showToast("Đã gửi lệnh Thumbnail: " + act);
+        var msg = act === "scan"
+          ? "Đã gửi lệnh quét Thumbnail ngay"
+          : (act === "pause" ? "Đã gửi lệnh tạm dừng Thumbnail" : "Đã gửi lệnh tiếp tục Thumbnail");
+        showToast(msg);
       });
     });
     document.querySelectorAll("[data-range]").forEach(function (el) {
@@ -3753,6 +4311,12 @@
       selectedPaths = {};
       renderFiles();
     });
+    document.getElementById("batchSelectAllBtn").addEventListener("click", function () {
+      var allSelected = currentRenderedFiles.every(function (item) { return selectedPaths[item.path]; });
+      selectedPaths = {};
+      if (!allSelected) currentRenderedFiles.forEach(function (item) { selectedPaths[item.path] = true; });
+      updateFileSelection(document.getElementById("filesContainer"));
+    });
     document.getElementById("batchDeleteBtn").addEventListener("click", function () {
       var paths = Object.keys(selectedPaths);
       if (!paths.length) return;
@@ -3760,37 +4324,96 @@
       var containsFolder = currentRenderedFiles.some(function (item) {
         return item.isDir && selection.has(item.path);
       });
-      openFileDeleteConfirmation("Xóa các mục đã chọn?", paths.length + " mục", containsFolder, this, function () {
+      var inTrash = isTrashView();
+      openFileDeleteConfirmation(inTrash ? "Xóa vĩnh viễn các mục đã chọn?" : "Xóa các mục đã chọn?", paths.length + " mục", containsFolder, this, function () {
         callBridge("fileDeleteBatch", JSON.stringify(paths));
         selectMode = false;
         selectedPaths = {};
         renderFiles();
-      });
+      }, inTrash);
     });
+    var batchRestoreBtn = document.getElementById("batchRestoreBtn");
+    if (batchRestoreBtn) {
+      batchRestoreBtn.addEventListener("click", function () {
+        var paths = Object.keys(selectedPaths);
+        if (!paths.length) return;
+        callBridge("fileRestoreBatch", JSON.stringify(paths));
+        selectMode = false;
+        selectedPaths = {};
+        renderFiles();
+        showToast("Đang khôi phục " + paths.length + " mục về vị trí gốc...");
+      });
+    }
+    var emptyTrashBtn = document.getElementById("emptyTrashBtn");
+    if (emptyTrashBtn) {
+      emptyTrashBtn.addEventListener("click", function () {
+        openFileDeleteConfirmation("Dọn sạch Thùng rác NAS?", "Toàn bộ tệp trong Thùng rác", true, this, function () {
+          callBridge("emptyTrash");
+        }, true);
+      });
+    }
+    var newFolderBtn = document.getElementById("fileNewFolderBtn");
+    if (newFolderBtn) {
+      newFolderBtn.addEventListener("click", function () {
+        if (isTrashView() || fileFilter === "timeline") return;
+        var modal = document.getElementById("createFolderModal");
+        var inp = document.getElementById("cfNameInput");
+        var hint = document.getElementById("cfLocationHint");
+        var fs = activeFileSnapshot() || {};
+        if (hint) hint.textContent = "Vị trí: " + (fs.title || "/webdav/");
+        if (inp) inp.value = "";
+        if (modal) {
+          modal.classList.remove("hidden");
+          syncDialogs();
+          if (inp) setTimeout(function () { inp.focus(); }, 40);
+        }
+      });
+    }
+    var closeCfModal = function () {
+      var m = document.getElementById("createFolderModal");
+      if (m) m.classList.add("hidden");
+      syncDialogs();
+    };
+    var cfClose = document.getElementById("cfCloseBtn");
+    var cfCancel = document.getElementById("cfCancelBtn");
+    var cfConfirm = document.getElementById("cfConfirmBtn");
+    var cfInp = document.getElementById("cfNameInput");
+    if (cfClose) cfClose.addEventListener("click", closeCfModal);
+    if (cfCancel) cfCancel.addEventListener("click", closeCfModal);
+    var submitNewFolder = function () {
+      var name = (cfInp && cfInp.value || "").trim();
+      if (!name) { showToast("Vui lòng nhập tên thư mục"); return; }
+      if (/[\/\\]/.test(name) || name === "." || name === "..") {
+        showToast("Tên thư mục không được chứa ký tự / hoặc \\", "warning");
+        return;
+      }
+      closeCfModal();
+      callBridge("createFolder", name);
+      showToast("Đang tạo thư mục: " + name);
+    };
+    if (cfConfirm) cfConfirm.addEventListener("click", submitNewFolder);
+    if (cfInp) cfInp.addEventListener("keydown", function (e) { if (e.key === "Enter") submitNewFolder(); });
     document.getElementById("batchDownloadBtn").addEventListener("click", function () {
-      var paths = Object.keys(selectedPaths);
-      if (!paths.length) return;
-      callBridge("fileDownloadBatch", JSON.stringify(paths));
-      showToast("Đang tải " + paths.length + " tệp về Downloads/NASWebDAV...");
+      if (isTrashView()) return;
+      downloadFiles(currentRenderedFiles.filter(function (item) { return selectedPaths[item.path]; }));
     });
     document.getElementById("batchShareBtn").addEventListener("click", function () {
       var keys = Object.keys(selectedPaths);
       if (keys.length !== 1) return;
       var list = (activeFileSnapshot() || {}).items || [];
-      var item = list.find(function (f) { return f.path === keys[0]; });
-      if (item && item.relPath) callBridge("createShareLink", item.relPath);
+      var item = list.find(function (f) { return f.path === keys[0]; }) || currentRenderedFiles.find(function (f) { return f.path === keys[0]; });
+      if (!item) return;
+      if (window.NasShareQr) window.NasShareQr.open(item);
+      else if (item.relPath) callBridge("createShareLink", item.relPath);
     });
-    document.getElementById("fileRefreshBtn").addEventListener("click", function () {
-      if (fileFilter === "timeline") {
-        timelineLoading = true;
-        renderFiles();
-        callBridge("fetchTimeline", 0);
-      } else {
-        lastFilesRenderSig = "";
-        renderFiles();
-        callBridge("fileRefresh");
-        showToast("Đang tải lại thư mục...");
-      }
+    document.getElementById("filesHeaderToggle").addEventListener("click", function (event) {
+      var button = event.currentTarget;
+      var expanded = button.getAttribute("aria-expanded") !== "true";
+      var label = expanded ? "Thu gọn phần đầu" : "Hiện phần đầu";
+      button.setAttribute("aria-expanded", String(expanded));
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      document.getElementById("filesHeaderTools").classList.toggle("hidden", !expanded);
     });
     document.getElementById("fileViewToggleBtn").addEventListener("click", function () {
       fileViewMode = fileViewMode === "grid3" ? "grid6" : (fileViewMode === "grid6" ? "list" : "grid3");
@@ -3799,9 +4422,13 @@
       showToast("Chế độ xem: " + label);
       renderFiles();
     });
+    var fileSearchDebounce = null;
     document.getElementById("fileSearchInput").addEventListener("input", function () {
-      if (fileFilter === "timeline") renderFiles();
-      else requestFilePage(0);
+      if (fileSearchDebounce) clearTimeout(fileSearchDebounce);
+      fileSearchDebounce = setTimeout(function () {
+        if (fileFilter === "timeline") renderFiles();
+        else requestFilePage(0);
+      }, 150);
     });
     document.getElementById("filesPrevPageBtn").addEventListener("click", function () {
       var snapshot = activeFileSnapshot();
@@ -3839,8 +4466,10 @@
     document.querySelectorAll("[data-fsort]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var mode = btn.getAttribute("data-fsort");
+        document.querySelectorAll("[data-fsort]").forEach(function (b) { b.classList.toggle("active", b === btn); });
         callBridge("fileSort", mode);
-        showToast("Sắp xếp theo: " + mode);
+        var sortLabels = { name: "Tên A–Z", date: "Mới nhất", size: "Dung lượng lớn nhất" };
+        showToast("Đã sắp xếp: " + (sortLabels[mode] || mode));
       });
     });
     var mCancel = document.getElementById("modalCancelBtn");
@@ -3854,8 +4483,44 @@
     if (mOpen) {
       mOpen.addEventListener("click", function () {
         if (!activeModalFile) return;
+        var target = activeModalFile;
         document.getElementById("fileActionModal").classList.add("hidden");
-        callBridge("openFile", activeModalFile.path);
+        if (target.isDir) callBridge("openFile", target.path);
+        else if (isImgFile(target.name)) openPhotoViewer(target, currentRenderedFiles);
+        else if (isVidFile(target.name)) openVideoViewer(target, currentRenderedFiles);
+        else if (isTextFile(target.name)) openTextViewer(target);
+        else callBridge("openFileExternal", target.path);
+      });
+    }
+
+    var restoreRow = document.getElementById("fActRestoreRow");
+    if (restoreRow) {
+      restoreRow.addEventListener("click", function () {
+        if (!activeModalFile) return;
+        var target = activeModalFile;
+        document.getElementById("fileActionModal").classList.add("hidden");
+        callBridge("fileRestore", target.path);
+        showToast("Đang khôi phục: " + target.name);
+      });
+    }
+
+    var unzipRow = document.getElementById("fActUnzipRow");
+    if (unzipRow) {
+      unzipRow.addEventListener("click", function () {
+        if (!activeModalFile) return;
+        var target = activeModalFile;
+        document.getElementById("fileActionModal").classList.add("hidden");
+        callBridge("unzipFile", target.path);
+      });
+    }
+
+    var zipRow = document.getElementById("fActZipRow");
+    if (zipRow) {
+      zipRow.addEventListener("click", function () {
+        if (!activeModalFile) return;
+        var target = activeModalFile;
+        document.getElementById("fileActionModal").classList.add("hidden");
+        callBridge("zipFolder", target.path);
       });
     }
 
@@ -3864,18 +4529,18 @@
       mDownload.addEventListener("click", function () {
         if (!activeModalFile) return;
         document.getElementById("fileActionModal").classList.add("hidden");
-        callBridge("fileDownloadBatch", JSON.stringify([activeModalFile.path]));
-        showToast("Bắt đầu tải về: " + activeModalFile.name);
+        downloadFiles([activeModalFile]);
       });
     }
 
     var mShare = document.getElementById("modalShareBtn");
     if (mShare) {
       mShare.addEventListener("click", function () {
-        if (activeModalFile && activeModalFile.relPath) {
-          callBridge("createShareLink", activeModalFile.relPath);
-        }
+        var item = activeModalFile;
         document.getElementById("fileActionModal").classList.add("hidden");
+        if (!item) return;
+        if (window.NasShareQr) window.NasShareQr.open(item);
+        else if (item.relPath) callBridge("createShareLink", item.relPath);
       });
     }
 
@@ -3955,6 +4620,16 @@
         if (!activeModalFile) return;
         var p = activeModalFile.path || activeModalFile.relPath || "";
         if (!p) { showToast("Tệp này chưa có đường dẫn để sao chép", "warning"); return; }
+        var badgeBtn = document.getElementById("fActCopyBadge");
+        if (window.NasShareQr && badgeBtn) {
+          var ok = await window.NasShareQr.copyWithCheck(badgeBtn, p, "Đã chép");
+          var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          setTimeout(function () {
+            closeTopModal();
+            showToast(ok ? "Đã sao chép liên kết" : "Không thể sao chép liên kết", ok ? "success" : "error");
+          }, reduced ? 40 : 380);
+          return;
+        }
         closeTopModal();
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -4058,13 +4733,657 @@
       var maxStart = Math.max(0, state.metrics.length - visibleCount);
       var startIdx = Math.max(0, Math.min(maxStart, Math.floor(panFraction * maxStart)));
       touchedIdx = Math.min(state.metrics.length - 1, startIdx + Math.round(rel * (visibleCount - 1)));
-      renderState();
+      drawChart();
+    }
+
+    if (window.NasPullRefresh) {
+      window.NasPullRefresh.onRefresh(function (view) {
+        if (view === "files") {
+          refreshFiles();
+        } else if (view === "dashboard") {
+          var b = bridge();
+          if (b && typeof b.refreshDashboard === "function") {
+            b.refreshDashboard();
+          } else {
+            callBridge("refreshStorage");
+          }
+          showToast("Đang làm mới trạng thái NAS...");
+        }
+      });
     }
 
     window.addEventListener("resize", function () {
       drawChart();
     });
+
+    bindArchiveAndSecurityModals();
+    bindPhotoViewerModal();
+    bindVideoAndTextViewerModals();
   });
+
+  var lastArchiveWasRunning = false;
+
+  function renderArchiveProgressModal() {
+    var modal = document.getElementById("archiveProgressModal");
+    if (!modal) return;
+    var arc = state && state.archive;
+    if (!arc) {
+      lastArchiveWasRunning = false;
+      if (!modal.classList.contains("hidden")) {
+        modal.classList.add("hidden");
+        syncDialogs();
+      }
+      return;
+    }
+    if (!arc.finished) {
+      lastArchiveWasRunning = true;
+    } else if (lastArchiveWasRunning) {
+      lastArchiveWasRunning = false;
+      if (arc.succeeded && currentView === "files") {
+        lastFilesRenderSig = "";
+        callBridge("fileRefresh");
+      }
+    }
+
+    var isZip = arc.kind === "zip";
+    var badgeEl = document.getElementById("arcKindBadge");
+    if (badgeEl) badgeEl.textContent = isZip ? "NÉN THƯ MỤC ZIP" : "GIẢI NÉN TẠI NAS";
+
+    var orbEl = document.getElementById("arcHeroOrb");
+    var orbState = !arc.finished ? "running" : (arc.succeeded ? "done" : "error");
+    if (orbEl) orbEl.setAttribute("data-state", orbState);
+
+    var fnEl = document.getElementById("arcFileName");
+    if (fnEl) fnEl.textContent = arc.fileName || "--";
+
+    var msgEl = document.getElementById("arcStatusMsg");
+    if (msgEl) msgEl.textContent = arc.message || (isZip ? "Đang đóng gói ZIP trực tiếp trên NAS..." : "Đang giải nén trực tiếp trên NAS...");
+
+    var hasBytes = Number(arc.total || 0) > 0;
+    var pct = arc.succeeded ? 100 : (hasBytes ? Math.min(99, Math.max(0, (Number(arc.written || 0) * 100) / Number(arc.total))) : 0);
+    var pctEl = document.getElementById("arcPctVal");
+    if (pctEl) {
+      pctEl.textContent = arc.succeeded ? "100%" : (arc.finished ? "Lỗi" : (hasBytes ? (Math.floor(pct) + "%") : "NAS"));
+      pctEl.style.color = arc.finished ? (arc.succeeded ? "var(--ux-green)" : "var(--ux-red)") : "var(--ux-cyan)";
+    }
+
+    var fillEl = document.getElementById("arcProgFill");
+    if (fillEl) {
+      fillEl.classList.toggle("is-indeterminate", !arc.finished && !hasBytes);
+      fillEl.classList.toggle("is-active", !arc.finished && hasBytes);
+      fillEl.classList.toggle("is-done", !!(arc.finished && arc.succeeded));
+      fillEl.classList.toggle("is-error", !!(arc.finished && !arc.succeeded));
+      if (arc.finished || hasBytes) {
+        fillEl.style.width = (arc.finished ? 100 : Math.max(3, pct)).toFixed(1) + "%";
+      }
+    }
+
+    var bytesEl = document.getElementById("arcBytesText");
+    if (bytesEl) {
+      if (hasBytes) {
+        var shownWritten = arc.succeeded ? arc.total : (arc.written || 0);
+        bytesEl.textContent = fmtBytes(shownWritten) + " / " + fmtBytes(arc.total);
+      } else if (arc.finished) {
+        bytesEl.textContent = arc.succeeded ? "Đã đồng bộ mục lục tệp trên NAS" : "Tác vụ dừng do lỗi";
+      } else {
+        bytesEl.textContent = "Đang xử lý luồng I/O trực tiếp trên ổ cứng NAS";
+      }
+    }
+
+    var spdEl = document.getElementById("arcSpeedText");
+    if (spdEl) {
+      if (!arc.finished && Number(arc.speedBps || 0) > 0) {
+        spdEl.textContent = fmtBytes(arc.speedBps) + "/s";
+      } else if (arc.finished) {
+        spdEl.textContent = arc.succeeded ? "✓ Hoàn tất" : "✕ Thất bại";
+      } else {
+        var elapsedSec = arc.startedAtMs > 0 ? Math.max(0, Math.floor((Date.now() - arc.startedAtMs) / 1000)) : 0;
+        spdEl.textContent = elapsedSec > 0 ? ("⏱ " + fmtDurSec(elapsedSec)) : "Đang chạy";
+      }
+    }
+
+    var minBtn = document.getElementById("arcMinimizeBtn");
+    var bgBtn = document.getElementById("arcBgBtn");
+    var doneBtn = document.getElementById("arcDoneBtn");
+    if (minBtn) minBtn.classList.toggle("hidden", !!arc.finished);
+    if (bgBtn) bgBtn.classList.toggle("hidden", !!arc.finished);
+    if (doneBtn) doneBtn.classList.toggle("hidden", !arc.finished);
+
+    var shouldShow = !arc.minimized;
+    var isHidden = modal.classList.contains("hidden");
+    if (shouldShow && isHidden) {
+      modal.classList.remove("hidden");
+      syncDialogs();
+    } else if (!shouldShow && !isHidden) {
+      modal.classList.add("hidden");
+      syncDialogs();
+    }
+  }
+
+  var ipCountdownTimer = null;
+
+  function renderIpApprovalModal() {
+    var modal = document.getElementById("ipApprovalModal");
+    if (!modal) return;
+    var ipObj = state && state.ipApproval;
+    if (!ipObj || !ipObj.visible) {
+      if (ipCountdownTimer) { clearInterval(ipCountdownTimer); ipCountdownTimer = null; }
+      if (!modal.classList.contains("hidden")) {
+        modal.classList.add("hidden");
+        syncDialogs();
+      }
+      return;
+    }
+    var ip = String(ipObj.ip || "");
+    var isLocal = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+    var addrEl = document.getElementById("ipAppAddress");
+    if (addrEl) addrEl.textContent = ip || "Không xác định";
+    var badge = document.getElementById("ipAppRiskBadge");
+    if (badge) {
+      badge.textContent = isLocal ? "Mạng nội bộ (LAN)" : ("IP ngoài (" + (ipObj.country || "UNKNOWN") + ")");
+      badge.style.color = isLocal ? "var(--ux-orange)" : "var(--ux-red)";
+    }
+    var msgEl = document.getElementById("ipAppMessage");
+    if (msgEl) {
+      msgEl.textContent = ipObj.message || "Phát hiện thiết bị mới yêu cầu kết nối vào NAS. Bạn có muốn phê duyệt địa chỉ IP này không?";
+    }
+    function tickCountdown() {
+      var cdEl = document.getElementById("ipAppCountdown");
+      if (!cdEl) return;
+      var deadline = Number(ipObj.deadlineMs || 0);
+      if (deadline > 0) {
+        var left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
+        var extra = Number(ipObj.pendingCount || 0) > 1 ? (" • còn " + ipObj.pendingCount + " IP chờ") : "";
+        cdEl.textContent = "Tự đóng sau " + left + "s" + extra;
+      } else {
+        cdEl.textContent = "Phát hiện thiết bị mới yêu cầu truy cập NAS";
+      }
+    }
+    tickCountdown();
+    if (!ipCountdownTimer) {
+      ipCountdownTimer = setInterval(tickCountdown, 1000);
+    }
+    if (modal.classList.contains("hidden")) {
+      modal.classList.remove("hidden");
+      syncDialogs();
+    }
+  }
+
+  function bindArchiveAndSecurityModals() {
+    var minBtn = document.getElementById("arcMinimizeBtn");
+    var bgBtn = document.getElementById("arcBgBtn");
+    var closeBtn = document.getElementById("arcCloseBtn");
+    var doneBtn = document.getElementById("arcDoneBtn");
+    var onMinimizeOrDismiss = function () {
+      var arc = state && state.archive;
+      var modal = document.getElementById("archiveProgressModal");
+      if (modal) modal.classList.add("hidden");
+      syncDialogs();
+      if (arc && !arc.finished) {
+        arc.minimized = true;
+        callBridge("minimizeArchiveProgress");
+        showToast("Đã thu gọn xuống thanh tác vụ nền");
+      } else {
+        if (state) state.archive = null;
+        callBridge("dismissArchiveProgress");
+      }
+    };
+    if (minBtn) minBtn.addEventListener("click", onMinimizeOrDismiss);
+    if (bgBtn) bgBtn.addEventListener("click", onMinimizeOrDismiss);
+    if (closeBtn) closeBtn.addEventListener("click", onMinimizeOrDismiss);
+    if (doneBtn) doneBtn.addEventListener("click", function () {
+      var modal = document.getElementById("archiveProgressModal");
+      if (modal) modal.classList.add("hidden");
+      if (state) state.archive = null;
+      syncDialogs();
+      callBridge("dismissArchiveProgress");
+    });
+
+    var ipApprove = document.getElementById("ipAppApproveBtn");
+    var ipDeny = document.getElementById("ipAppDenyBtn");
+    var ipHiddenClose = document.getElementById("ipAppHiddenCloseBtn");
+    if (ipApprove) ipApprove.addEventListener("click", function () {
+      var ip = (state && state.ipApproval && state.ipApproval.ip) || "";
+      if (state && state.ipApproval) state.ipApproval.visible = false;
+      renderIpApprovalModal();
+      if (ip) callBridge("approvePendingIp", ip);
+    });
+    if (ipDeny) ipDeny.addEventListener("click", function () {
+      var ip = (state && state.ipApproval && state.ipApproval.ip) || "";
+      if (state && state.ipApproval) state.ipApproval.visible = false;
+      renderIpApprovalModal();
+      if (ip) callBridge("denyPendingIp", ip);
+    });
+    if (ipHiddenClose) ipHiddenClose.addEventListener("click", function () {
+      if (state && state.ipApproval) state.ipApproval.visible = false;
+      renderIpApprovalModal();
+    });
+  }
+
+  var pvPhotos = [];
+  var pvIndex = 0;
+  var pvZoomed = false;
+  var pvExifVisible = false;
+
+  function resolveMediaRelativePath(item) {
+    if (!item) return "";
+    var rel = item.relPath || "";
+    if (!rel && item.path) {
+      var wi = item.path.indexOf("/webdav/");
+      rel = wi >= 0 ? decodeURIComponent(item.path.substring(wi + 8)) : item.path.replace(/^https?:\/\/[^\/]+/, "").replace(/^\/+/, "");
+    }
+    return rel.replace(/^\/?webdav\/+/i, "");
+  }
+
+  function renderPhotoViewerSlide() {
+    var item = pvPhotos[pvIndex];
+    if (!item) return;
+    var apiBase = (state && state.apiBase) ? state.apiBase.replace(/\/+$/, "") : "";
+    var rel = resolveMediaRelativePath(item);
+    var thumb = thumbnailUrl(apiBase, item.relPath || rel, item);
+    var fullUrl = apiBase && rel ? (apiBase + "/api/media?path=" + encodeURIComponent(rel)) : (item.path || thumb);
+
+    var nameEl = document.getElementById("pvFileName");
+    var subEl = document.getElementById("pvFileSub");
+    var cntEl = document.getElementById("pvCountBadge");
+    if (nameEl) nameEl.textContent = item.name || "--";
+    var dateStr = item.mtime ? new Date(item.mtime * 1000).toLocaleString("vi-VN") : "";
+    if (subEl) subEl.textContent = fmtBytes(item.size || 0) + (dateStr ? (" • " + dateStr) : "");
+    if (cntEl) cntEl.textContent = (pvIndex + 1) + " / " + pvPhotos.length;
+
+    var prevBtn = document.getElementById("pvPrevBtn");
+    var nextBtn = document.getElementById("pvNextBtn");
+    if (prevBtn) prevBtn.classList.toggle("hidden", pvPhotos.length <= 1);
+    if (nextBtn) nextBtn.classList.toggle("hidden", pvPhotos.length <= 1);
+
+    pvZoomed = false;
+    var fullImg = document.getElementById("pvFullImg");
+    var blurImg = document.getElementById("pvBlurImg");
+    var loadEl = document.getElementById("pvLoading");
+    if (blurImg) blurImg.src = thumb || "";
+    if (loadEl) loadEl.classList.remove("hidden");
+    if (fullImg) {
+      fullImg.style.transform = "scale(1)";
+      fullImg.onload = function () {
+        if (loadEl) loadEl.classList.add("hidden");
+      };
+      fullImg.onerror = function () {
+        if (loadEl) loadEl.classList.add("hidden");
+        if (thumb && fullImg.src !== thumb) fullImg.src = thumb;
+      };
+      fullImg.src = fullUrl;
+    }
+
+    if (pvExifVisible) {
+      var grid = document.getElementById("pvExifGrid");
+      if (grid) grid.innerHTML = '<div>Đang đọc EXIF từ NAS...</div>';
+      callBridge("fetchPhotoExif", item.path || rel);
+    }
+  }
+
+  function openPhotoViewer(item, sourceList) {
+    if (!item) return;
+    var candidates = Array.isArray(sourceList) ? sourceList.filter(function (x) {
+      return x && !x.isDir && isImgFile(x.name);
+    }) : [];
+    if (!candidates.length) candidates = [item];
+    var idx = candidates.findIndex(function (x) { return x.path === item.path; });
+    pvPhotos = candidates;
+    pvIndex = idx >= 0 ? idx : 0;
+    var modal = document.getElementById("photoViewerModal");
+    if (!modal) return;
+    renderPhotoViewerSlide();
+    modal.classList.remove("hidden");
+    syncDialogs();
+  }
+
+  function closePhotoViewer() {
+    var modal = document.getElementById("photoViewerModal");
+    if (modal) modal.classList.add("hidden");
+    var fullImg = document.getElementById("pvFullImg");
+    if (fullImg) fullImg.src = "";
+    pvZoomed = false;
+    pvExifVisible = false;
+    var exifBox = document.getElementById("pvExifBox");
+    if (exifBox) exifBox.classList.add("hidden");
+    var infoBtn = document.getElementById("pvInfoBtn");
+    if (infoBtn) infoBtn.classList.remove("is-active");
+    syncDialogs();
+  }
+
+  var vvVideos = [];
+  var vvIndex = 0;
+  var vvSpeed = 1;
+  var activeTextFile = null;
+
+  function renderVideoViewerSlide() {
+    var item = vvVideos[vvIndex];
+    if (!item) return;
+    var apiBase = (state && state.apiBase) ? state.apiBase.replace(/\/+$/, "") : "";
+    var rel = resolveMediaRelativePath(item);
+    var thumb = thumbnailUrl(apiBase, item.relPath || rel, item);
+    var mediaUrl = apiBase && rel ? (apiBase + "/api/media?path=" + encodeURIComponent(rel)) : (item.path || "");
+
+    var nameEl = document.getElementById("vvFileName");
+    var subEl = document.getElementById("vvFileSub");
+    var cntEl = document.getElementById("vvCountBadge");
+    if (nameEl) nameEl.textContent = item.name || "--";
+    var dateStr = item.mtime ? new Date(item.mtime * 1000).toLocaleString("vi-VN") : "";
+    if (subEl) subEl.textContent = fmtBytes(item.size || 0) + (dateStr ? (" • " + dateStr) : "");
+    if (cntEl) cntEl.textContent = (vvIndex + 1) + " / " + vvVideos.length;
+
+    var prevBtn = document.getElementById("vvPrevBtn");
+    var nextBtn = document.getElementById("vvNextBtn");
+    if (prevBtn) prevBtn.classList.toggle("hidden", vvVideos.length <= 1);
+    if (nextBtn) nextBtn.classList.toggle("hidden", vvVideos.length <= 1);
+
+    var blurImg = document.getElementById("vvBlurImg");
+    if (blurImg) blurImg.src = thumb || "";
+    var fbBox = document.getElementById("vvFallbackBox");
+    if (fbBox) fbBox.classList.add("hidden");
+
+    var vid = document.getElementById("vvVideo");
+    if (vid) {
+      vid.classList.remove("hidden");
+      vid.poster = thumb || "";
+      vid.onerror = function () {
+        vid.classList.add("hidden");
+        if (fbBox) fbBox.classList.remove("hidden");
+      };
+      vid.src = mediaUrl;
+      vid.playbackRate = vvSpeed;
+      vid.load();
+      vid.play().catch(function () {});
+    }
+  }
+
+  function openVideoViewer(item, sourceList) {
+    if (!item) return;
+    var candidates = Array.isArray(sourceList) ? sourceList.filter(function (x) {
+      return x && !x.isDir && isVidFile(x.name);
+    }) : [];
+    if (!candidates.length) candidates = [item];
+    var idx = candidates.findIndex(function (x) { return x.path === item.path; });
+    vvVideos = candidates;
+    vvIndex = idx >= 0 ? idx : 0;
+    var modal = document.getElementById("videoViewerModal");
+    if (!modal) return;
+    renderVideoViewerSlide();
+    modal.classList.remove("hidden");
+    syncDialogs();
+  }
+
+  function closeVideoViewer() {
+    var vid = document.getElementById("vvVideo");
+    if (vid) {
+      try { vid.pause(); } catch (_) {}
+      vid.removeAttribute("src");
+      vid.load();
+    }
+    var modal = document.getElementById("videoViewerModal");
+    if (modal) modal.classList.add("hidden");
+    syncDialogs();
+  }
+
+  function openTextViewer(item) {
+    if (!item) return;
+    activeTextFile = item;
+    var nameEl = document.getElementById("tvFileName");
+    var metaEl = document.getElementById("tvFileMeta");
+    var box = document.getElementById("tvContentBox");
+    if (nameEl) nameEl.textContent = item.name || "--";
+    if (metaEl) metaEl.textContent = fmtBytes(item.size || 0);
+    if (box) box.textContent = "Đang đọc nội dung tệp từ NAS...";
+    var modal = document.getElementById("textViewerModal");
+    if (modal) {
+      modal.classList.remove("hidden");
+      syncDialogs();
+    }
+    callBridge("fetchTextPreview", item.path);
+  }
+
+  function renderScreenRecBanner() {
+    var banner = document.getElementById("screenRecBanner");
+    if (!banner) return;
+    var rec = state && state.screenRec;
+    if (!rec || !rec.active) {
+      banner.classList.add("hidden");
+      return;
+    }
+    var sec = Math.max(0, Number(rec.elapsedSec || 0));
+    var mm = String(Math.floor(sec / 60)).padStart(2, "0");
+    var ss = String(sec % 60).padStart(2, "0");
+    var tEl = document.getElementById("srecTimeLine");
+    var sEl = document.getElementById("srecSegLine");
+    if (tEl) tEl.textContent = "Đang quay màn hình: " + mm + ":" + ss;
+    if (sEl) {
+      sEl.textContent = (rec.networkMode || "NAS") + " • Đoạn " + (Number(rec.segmentIdx || 0) + 1) + " • Đã gửi " + Number(rec.uploaded || 0) + (rec.pending > 0 ? (" • Chờ " + rec.pending) : "");
+    }
+    banner.classList.remove("hidden");
+  }
+
+  function renderBiometricLockModal() {
+    var modal = document.getElementById("biometricLockModal");
+    if (!modal) return;
+    var bio = state && state.biometricLock;
+    var locked = !!(bio && bio.locked);
+    var errEl = document.getElementById("bioLockErr");
+    if (errEl) {
+      var errMsg = (bio && bio.error) || "";
+      errEl.textContent = errMsg;
+      errEl.classList.toggle("hidden", !errMsg);
+    }
+    if (locked && modal.classList.contains("hidden")) {
+      modal.classList.remove("hidden");
+      syncDialogs();
+    } else if (!locked && !modal.classList.contains("hidden")) {
+      modal.classList.add("hidden");
+      syncDialogs();
+    }
+  }
+
+  function bindVideoAndTextViewerModals() {
+    var vvClose = document.getElementById("vvCloseBtn");
+    var vvPrev = document.getElementById("vvPrevBtn");
+    var vvNext = document.getElementById("vvNextBtn");
+    var vvDl = document.getElementById("vvDownloadBtn");
+    var vvSh = document.getElementById("vvShareBtn");
+    var vvPip = document.getElementById("vvPipBtn");
+    var vvExt = document.getElementById("vvExternalBtn");
+    var vvFbExt = document.getElementById("vvFallbackExtBtn");
+    var vvDel = document.getElementById("vvDeleteBtn");
+
+    if (vvClose) vvClose.addEventListener("click", closeVideoViewer);
+    var stepVid = function (d) {
+      if (vvVideos.length <= 1) return;
+      vvIndex = (vvIndex + d + vvVideos.length) % vvVideos.length;
+      renderVideoViewerSlide();
+    };
+    if (vvPrev) vvPrev.addEventListener("click", function (e) { e.stopPropagation(); stepVid(-1); });
+    if (vvNext) vvNext.addEventListener("click", function (e) { e.stopPropagation(); stepVid(1); });
+
+    document.querySelectorAll("[data-vvspd]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        vvSpeed = Number(btn.getAttribute("data-vvspd") || 1);
+        document.querySelectorAll("[data-vvspd]").forEach(function (b) { b.classList.toggle("active", b === btn); });
+        var vid = document.getElementById("vvVideo");
+        if (vid) vid.playbackRate = vvSpeed;
+      });
+    });
+
+    if (vvDl) vvDl.addEventListener("click", function () {
+      var cur = vvVideos[vvIndex];
+      if (!cur) return;
+      downloadFiles([cur]);
+    });
+    if (vvSh) vvSh.addEventListener("click", function () {
+      var cur = vvVideos[vvIndex];
+      if (!cur) return;
+      if (window.NasShareQr) window.NasShareQr.open(cur);
+      else if (cur.relPath) callBridge("createShareLink", cur.relPath);
+    });
+    if (vvPip) vvPip.addEventListener("click", function () {
+      var vid = document.getElementById("vvVideo");
+      if (!vid) return;
+      if (vid.requestFullscreen) vid.requestFullscreen().catch(function () {});
+      else if (vid.webkitEnterFullscreen) try { vid.webkitEnterFullscreen(); } catch (_) {}
+    });
+    var launchExternalVid = function () {
+      var cur = vvVideos[vvIndex];
+      if (!cur) return;
+      closeVideoViewer();
+      callBridge("openVideoExternal", cur.path);
+    };
+    if (vvExt) vvExt.addEventListener("click", launchExternalVid);
+    if (vvFbExt) vvFbExt.addEventListener("click", launchExternalVid);
+    if (vvDel) vvDel.addEventListener("click", function () {
+      var cur = vvVideos[vvIndex];
+      if (!cur) return;
+      openFileDeleteConfirmation("Xóa video này?", cur.name, false, this, function () {
+        callBridge("fileDelete", cur.path);
+        vvVideos.splice(vvIndex, 1);
+        if (!vvVideos.length) closeVideoViewer();
+        else {
+          if (vvIndex >= vvVideos.length) vvIndex = vvVideos.length - 1;
+          renderVideoViewerSlide();
+        }
+      });
+    });
+
+    var tvClose = document.getElementById("tvCloseBtn");
+    var tvCopy = document.getElementById("tvCopyBtn");
+    var tvDl = document.getElementById("tvDownloadBtn");
+    var tvExt = document.getElementById("tvExternalBtn");
+    if (tvClose) tvClose.addEventListener("click", function () {
+      document.getElementById("textViewerModal").classList.add("hidden");
+      syncDialogs();
+    });
+    if (tvCopy) tvCopy.addEventListener("click", async function () {
+      var txt = (document.getElementById("tvContentBox") && document.getElementById("tvContentBox").textContent) || "";
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(txt);
+        showToast("Đã sao chép nội dung văn bản");
+      } catch (_) {
+        showToast("Không thể sao chép nội dung", "error");
+      }
+    });
+    if (tvDl) tvDl.addEventListener("click", function () {
+      if (!activeTextFile) return;
+      downloadFiles([activeTextFile]);
+    });
+    if (tvExt) tvExt.addEventListener("click", function () {
+      if (!activeTextFile) return;
+      document.getElementById("textViewerModal").classList.add("hidden");
+      syncDialogs();
+      callBridge("openFileExternal", activeTextFile.path);
+    });
+
+    var srecStop = document.getElementById("srecStopBtn");
+    if (srecStop) srecStop.addEventListener("click", function () {
+      callBridge("stopScreenRecording");
+      showToast("Đang dừng quay màn hình...");
+    });
+
+    var bioOrb = document.getElementById("bioLockOrb");
+    var bioAuth = document.getElementById("bioLockAuthBtn");
+    var bioFb = document.getElementById("bioLockFallbackBtn");
+    if (bioOrb) bioOrb.addEventListener("click", function () { callBridge("unlockBiometric"); });
+    if (bioAuth) bioAuth.addEventListener("click", function () { callBridge("unlockBiometric"); });
+    if (bioFb) bioFb.addEventListener("click", function () { callBridge("fallbackBiometricToLogin"); });
+  }
+
+  function bindPhotoViewerModal() {
+    var closeBtn = document.getElementById("pvCloseBtn");
+    var prevBtn = document.getElementById("pvPrevBtn");
+    var nextBtn = document.getElementById("pvNextBtn");
+    var stage = document.getElementById("pvStage");
+    var dlBtn = document.getElementById("pvDownloadBtn");
+    var shBtn = document.getElementById("pvShareBtn");
+    var infoBtn = document.getElementById("pvInfoBtn");
+    var extBtn = document.getElementById("pvExternalBtn");
+    var delBtn = document.getElementById("pvDeleteBtn");
+
+    if (closeBtn) closeBtn.addEventListener("click", closePhotoViewer);
+    var stepSlide = function (delta) {
+      if (pvPhotos.length <= 1) return;
+      pvIndex = (pvIndex + delta + pvPhotos.length) % pvPhotos.length;
+      renderPhotoViewerSlide();
+    };
+    if (prevBtn) prevBtn.addEventListener("click", function (e) { e.stopPropagation(); stepSlide(-1); });
+    if (nextBtn) nextBtn.addEventListener("click", function (e) { e.stopPropagation(); stepSlide(1); });
+
+    if (stage) {
+      var sx = 0;
+      var sy = 0;
+      var lastTap = 0;
+      stage.addEventListener("touchstart", function (e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+      }, { passive: true });
+      stage.addEventListener("touchend", function (e) {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        var dx = e.changedTouches[0].clientX - sx;
+        var dy = e.changedTouches[0].clientY - sy;
+        if (!pvZoomed && Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          stepSlide(dx < 0 ? 1 : -1);
+          return;
+        }
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+          var now = Date.now();
+          if (now - lastTap < 280) {
+            pvZoomed = !pvZoomed;
+            var fullImg = document.getElementById("pvFullImg");
+            if (fullImg) fullImg.style.transform = pvZoomed ? "scale(2.25)" : "scale(1)";
+            lastTap = 0;
+          } else {
+            lastTap = now;
+          }
+        }
+      }, { passive: true });
+    }
+
+    if (dlBtn) dlBtn.addEventListener("click", function () {
+      var cur = pvPhotos[pvIndex];
+      if (!cur) return;
+      downloadFiles([cur]);
+    });
+    if (shBtn) shBtn.addEventListener("click", function () {
+      var cur = pvPhotos[pvIndex];
+      if (!cur) return;
+      if (window.NasShareQr) window.NasShareQr.open(cur);
+      else if (cur.relPath) callBridge("createShareLink", cur.relPath);
+    });
+    if (infoBtn) infoBtn.addEventListener("click", function () {
+      pvExifVisible = !pvExifVisible;
+      infoBtn.classList.toggle("is-active", pvExifVisible);
+      var box = document.getElementById("pvExifBox");
+      if (box) box.classList.toggle("hidden", !pvExifVisible);
+      if (pvExifVisible) {
+        var cur = pvPhotos[pvIndex];
+        if (cur) callBridge("fetchPhotoExif", cur.path || resolveMediaRelativePath(cur));
+      }
+    });
+    if (extBtn) extBtn.addEventListener("click", function () {
+      var cur = pvPhotos[pvIndex];
+      if (!cur) return;
+      callBridge("openFileExternal", cur.path);
+    });
+    if (delBtn) delBtn.addEventListener("click", function () {
+      var cur = pvPhotos[pvIndex];
+      if (!cur) return;
+      openFileDeleteConfirmation("Xóa ảnh này?", cur.name, false, this, function () {
+        callBridge("fileDelete", cur.path);
+        pvPhotos.splice(pvIndex, 1);
+        if (!pvPhotos.length) {
+          closePhotoViewer();
+        } else {
+          if (pvIndex >= pvPhotos.length) pvIndex = pvPhotos.length - 1;
+          renderPhotoViewerSlide();
+        }
+      });
+    });
+  }
 
   function activeFileSnapshot() {
     return state && fileSnapshot && state.baseUrl === fileSnapshot.baseUrl && state.user === fileSnapshot.user
@@ -4073,6 +5392,73 @@
 
   window.NasUI = {
     closeTopModal: closeTopModal,
+    notifyToast: function (msg, kind) {
+      if (msg) showToast(String(msg), kind || "info");
+    },
+    notifyFeedback: function (kind, msg) {
+      if (msg) showFeedback(String(msg), kind || "info");
+    },
+    openAction: function (act) {
+      if (window.__nasDispatchAction && act) window.__nasDispatchAction(act);
+    },
+    handleBack: function () {
+      var bioModal = document.getElementById("biometricLockModal");
+      if (bioModal && !bioModal.classList.contains("hidden")) return "bio_locked";
+      if (closeTopModal()) return "handled";
+      if (currentView === "files") {
+        if (selectMode) {
+          selectMode = false;
+          selectedPaths = {};
+          renderFiles();
+          return "handled";
+        }
+        if (fileFilter === "timeline") {
+          fileFilter = "all";
+          document.querySelectorAll("[data-ffilter]").forEach(function (b) {
+            b.classList.toggle("active", b.getAttribute("data-ffilter") === "all");
+          });
+          renderFiles();
+          return "handled";
+        }
+        return "files_back";
+      }
+      if (currentView !== "dashboard") {
+        window.NasUI.setView("dashboard");
+        callBridge("onTabChanged", "dashboard");
+        window.scrollTo(0, 0);
+        return "handled";
+      }
+      return "root";
+    },
+    onTextPreviewLoaded: function (payload) {
+      var box = document.getElementById("tvContentBox");
+      if (!box) return;
+      var d = payload || {};
+      box.textContent = d.error ? ("Không thể đọc tệp: " + d.error) : String(d.text || "(Tệp rỗng)");
+    },
+    onPhotoExifLoaded: function (data) {
+      var grid = document.getElementById("pvExifGrid");
+      if (!grid) return;
+      var d = data || {};
+      var cur = pvPhotos[pvIndex] || {};
+      var cells = [];
+      if (d.width && d.height) cells.push(["Kích thước", d.width + " × " + d.height + " px"]);
+      if (cur.size) cells.push(["Dung lượng", fmtBytes(cur.size)]);
+      if (d.make || d.model) cells.push(["Thiết bị", ((d.make || "") + " " + (d.model || "")).trim()]);
+      if (d.dateTime) cells.push(["Ngày chụp", d.dateTime]);
+      if (d.fNumber || d.exposureTime || d.iso) {
+        var exp = [d.fNumber ? ("f/" + d.fNumber) : "", d.exposureTime || "", d.iso ? ("ISO " + d.iso) : ""].filter(Boolean).join(" • ");
+        if (exp) cells.push(["Thông số", exp]);
+      }
+      if (d.focalLength) cells.push(["Tiêu cự", d.focalLength]);
+      if (!cells.length) {
+        cells.push(["Tên tệp", cur.name || "--"]);
+        cells.push(["Đường dẫn", "/" + resolveMediaRelativePath(cur)]);
+      }
+      grid.innerHTML = cells.map(function (pair) {
+        return '<div><span>' + String(pair[0]).replace(/</g, "&lt;") + ':</span> <b>' + String(pair[1]).replace(/</g, "&lt;") + '</b></div>';
+      }).join("");
+    },
     setView: function (view) {
       var requested = view || "dashboard";
       if (requested !== currentView) {
@@ -4088,10 +5474,12 @@
       state = newState;
       renderState();
       if (currentView === "files" && connectionChanged) renderFiles();
+      if (window.NasPullRefresh) window.NasPullRefresh.done();
     },
     resetFileSearch: function () {
       document.getElementById("fileSearchInput").value = "";
       pendingFilePage = 0;
+      selectedPaths = {};
       fileFilter = "all";
       document.querySelectorAll("[data-ffilter]").forEach(function (button) {
         button.classList.toggle("active", button.getAttribute("data-ffilter") === fileFilter);
@@ -4099,6 +5487,8 @@
       if (window.NasSearchAutocomplete) window.NasSearchAutocomplete.closeAll();
     },
     updateFiles: function (files) {
+      if (fileSnapshot && (files.baseUrl !== fileSnapshot.baseUrl || files.user !== fileSnapshot.user ||
+          files.folder !== fileSnapshot.folder || files.page !== fileSnapshot.page)) selectedPaths = {};
       fileSnapshot = files;
       if (files.requestId === pendingFilePage) pendingFilePage = 0;
       var sig = JSON.stringify([files.baseUrl, files.user, files.title, files.page, files.items]);
@@ -4107,6 +5497,7 @@
         fileRowsRevision++;
       }
       if (currentView === "files" && fileFilter !== "timeline") renderFiles();
+      if (window.NasPullRefresh) window.NasPullRefresh.done();
     },
     onTimelineLoaded: function (data) {
       timelineData = data || { total: 0, items: [] };
@@ -4114,6 +5505,7 @@
       if (currentView === "files" && fileFilter === "timeline") {
         renderFiles();
       }
+      if (window.NasPullRefresh) window.NasPullRefresh.done();
     }
   };
 

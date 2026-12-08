@@ -576,13 +576,19 @@ fun String.toNasRelativePath(): String {
     } else {
         withoutQuery
     }
-    val decoded = runCatching { java.net.URLDecoder.decode(rawPath, "UTF-8") }.getOrDefault(rawPath)
+    val decoded = runCatching {
+        java.net.URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
+    }.getOrDefault(rawPath)
     var clean = decoded.trim()
     if (clean.startsWith("/webdav/")) clean = clean.substring("/webdav/".length)
     else if (clean.startsWith("webdav/")) clean = clean.substring("webdav/".length)
     else if (clean.startsWith("/webdav")) clean = clean.substring("/webdav".length)
     return clean.trimStart('/')
 }
+
+fun String.toNasDisplayName(): String =
+    toNasRelativePath().trimEnd('/').substringAfterLast("/")
+        .ifBlank { substringBefore('?').substringBefore('#').trim().trimEnd('/').substringAfterLast("/") }
 
 // ════════════════════════════════════════════════════════════════════════════
 // SecurePrefsHelper — Quản lý EncryptedSharedPreferences

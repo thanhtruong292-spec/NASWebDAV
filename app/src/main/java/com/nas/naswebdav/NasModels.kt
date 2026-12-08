@@ -210,12 +210,20 @@ data class ThumbnailAuditData(
     val running: Boolean = false,
     val paused: Boolean = false,
     val errors: Int = 0,
-    /** So file da duet qua trong vong quet nen (con tro quet), KHONG PHAI so thumbnail da tao. */
+    /** So file media da duyet qua trong vong quet nen. */
     val scanProgress: Int = 0,
-    /** Tong so file can quet trong catalogue. */
+    /** Tong so file media can quet (dong nhat don vi voi scanProgress). */
     val scanTotal: Int = 0,
-    /** Trang thia thuc su cua thumbnail (idle/scanning/paused/...). */
-    val actualStatus: String = ""
+    /** Trang thai thuc su cua thumbnail (idle/scanning/scanning_eco/complete/paused/...). */
+    val actualStatus: String = "",
+    /** Trang thai durable job trong nas_work_coordinator (complete/running/paused/queued). */
+    val workState: String = "",
+    /** Cac ly do chan hien tai (vd: livestream, ytdlp, sync, usb_import). */
+    val blockReasons: List<String> = emptyList(),
+    /** Tep cuoi cung hoac thong diep trang thai tu daemon. */
+    val lastFile: String = "",
+    /** Thoi gian uoc tinh con lai (hh:mm hoac --:--). */
+    val etaFmt: String = "--:--"
 )
 
 /** A single OMV systemd service in the OMV overview panel. */

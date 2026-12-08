@@ -1,23 +1,29 @@
 /* Lucian UX/UI Prompt #426 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#426 */
+.u426 {
+  font-variant-numeric: tabular-nums;
+}
 .u426 .u426-wheel {
   display: inline-block;
-  height: 1em;
+  height: 1.2em;
+  line-height: 1.2em;
   overflow: hidden;
-  vertical-align: -.12em;
-  line-height: 1em;
+  overflow: clip;
+  vertical-align: text-top;
   font-variant-numeric: tabular-nums;
 }
 .u426 .u426-track {
   display: block;
-  transform: translateY(calc(var(--u426-digit, 0) * -1em));
+  will-change: transform;
+  transform: translate3d(0, calc(var(--u426-digit, 0) * -1.2em), 0);
 }
 .u426 .u426-roll .u426-track {
-  transition: transform 1.3s cubic-bezier(.25, 1.12, .4, 1);
-  transition-delay: calc(var(--u426-order) * 70ms);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: calc(var(--u426-order) * 35ms);
 }
 .u426 .u426-track b {
   display: block;
-  height: 1em;
+  height: 1.2em;
+  line-height: 1.2em;
   text-align: center;
   font-weight: inherit;
 }

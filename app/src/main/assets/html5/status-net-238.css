@@ -1,0 +1,244 @@
+/* Lucian UX/UI Prompt #238 & #198 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#238 */
+/* ═══ #238 Status Page with Uptime Bars ═══ */
+.u238-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  font-size: 12px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.u238-banner.is-warn {
+  background: rgba(251, 146, 60, 0.14);
+  border-color: rgba(251, 146, 60, 0.35);
+  color: #fdba74;
+}
+
+.u238-banner.is-down {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.38);
+  color: #fca5a5;
+}
+
+.u238-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.u238-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.u238-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.u238-name {
+  font-weight: 700;
+  color: var(--ux-text);
+}
+
+.u238-pct {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ux-green);
+  font-variant-numeric: tabular-nums;
+}
+
+.u238-pct.is-warn { color: var(--ux-yellow); }
+.u238-pct.is-down { color: var(--ux-red); }
+
+.u238-bars {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2.5px;
+  height: 14px;
+  align-items: stretch;
+}
+
+.u238-bar {
+  border-radius: 3px;
+  background: #10b981;
+  opacity: 0.86;
+  cursor: pointer;
+  transition: transform 0.14s var(--ux-ease), opacity 0.14s ease;
+}
+
+.u238-bar:hover,
+.u238-bar:active {
+  opacity: 1;
+}
+
+.u238-bar.is-warn { background: #f59e0b; }
+.u238-bar.is-down { background: #ef4444; }
+.u238-bar.is-idle { background: rgba(148, 163, 184, 0.25); }
+
+.u238-tip {
+  min-height: 15px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ux-text-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ═══ #198 Network Path Diagnosis ═══ */
+.u198-card {
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(9, 14, 28, 0.76);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  margin-top: 10px;
+}
+
+.u198-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.u198-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: var(--ux-cyan);
+  text-transform: uppercase;
+}
+
+.u198-nodes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.u198-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 68px;
+  max-width: 96px;
+  text-align: center;
+}
+
+.u198-orb {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--ux-cyan);
+  font-size: 16px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.u198-orb.is-tailscale {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: var(--ux-purple);
+}
+
+.u198-orb.is-nas {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+
+.u198-orb.is-offline {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: var(--ux-red);
+}
+
+.u198-nlbl {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ux-text);
+  line-height: 1.15;
+}
+
+.u198-nsub {
+  font-size: 9.5px;
+  color: var(--ux-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 94px;
+  font-variant-numeric: tabular-nums;
+}
+
+.u198-link {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  min-width: 18px;
+  margin-bottom: 22px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.28);
+  overflow: hidden;
+}
+
+.u198-link.is-offline {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.u198-link::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -35%;
+  width: 35%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--ux-cyan), transparent);
+  animation: u198-flow 1.6s linear infinite;
+}
+
+.u198-link.is-offline::after {
+  display: none;
+}
+
+@keyframes u198-flow {
+  to { left: 100%; }
+}
+
+.u198-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 11px;
+  color: var(--ux-text-2);
+  justify-content: space-between;
+}
+
+@media (max-width: 350px) {
+  .u238-bars { gap: 1.5px; }
+  .u198-node { min-width: 56px; }
+  .u198-orb { width: 32px; height: 32px; font-size: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u238-bar,
+  .u198-link::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
