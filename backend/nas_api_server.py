@@ -565,7 +565,13 @@ def _init_index_db():
             if "parent" not in [row[1] for row in conn.execute("PRAGMA table_info(file_index)")]:
                 conn.execute("ALTER TABLE file_index ADD COLUMN parent TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_file_parent ON file_index(parent)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_file_time_path ON file_index(mtime DESC,path) WHERE is_dir=0")
+            existing_time_idx = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_file_time_path'"
+            ).fetchone()
+            if existing_time_idx and existing_time_idx[0] and "mime" not in existing_time_idx[0]:
+                conn.execute("DROP INDEX IF EXISTS idx_file_time_path")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_file_time_path ON file_index(mtime DESC,path,name,size,mime) WHERE is_dir=0")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_file_image_path ON file_index(path) WHERE is_dir=0 AND mime >= 'image/' AND mime < 'image0'")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_file_size_path ON file_index(size,is_dir,path)")
             conn.execute("CREATE TABLE IF NOT EXISTS index_directories (path TEXT PRIMARY KEY, stamp TEXT, complete INTEGER NOT NULL DEFAULT 0)")
             conn.execute("CREATE TABLE IF NOT EXISTS index_state (id INTEGER PRIMARY KEY, root TEXT, generation INTEGER NOT NULL, ready INTEGER NOT NULL, incomplete_reason TEXT)")
@@ -598,6 +604,7 @@ def _init_index_db():
             )""")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_tags_category ON ai_image_tags(category)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_tags_revision ON ai_image_tags(catalogue_revision)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_tags_rev_cat_path ON ai_image_tags(catalogue_revision, category, path)")
             conn.commit()
         finally:
             conn.close()
@@ -1152,7 +1159,40 @@ def _file_indexer_watchdog():
         if woken_by_mutation:
             time.sleep(2)  # Coalesce completed writes before invoking the idle-gated index job.
 
+def requires_auth(f):
+    """Robust voi loi disk/DB. Whitelist va cache IP tin cay truoc, DB chi dung de persist IP moi."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        ip = _request_client_ip()
+        auth = request.authorization
+
+        if auth is not None:
+            if check_auth(auth.username, auth.password):
+                if _can_remember_ip(ip) and ip not in _AUTHORIZED_IPS_CACHE.get("ips", set()):
+                    _remember_authorized_ip(ip)
+                    _async_persist_trusted_ip(ip)
+                return f(*args, **kwargs)
+            else:
+                return jsonify({"detail": "Sai mat khau"}), 401
+
+        # LAN whitelist bypass (chi danh cho request chua co header Auth)
+        if _ip_in_whitelist(ip):
+            return f(*args, **kwargs)
+
+        # RAM cache: khong mo SQLite moi request
+        if _can_remember_ip(ip) and ip in _refresh_authorized_ips_cache():
+            return f(*args, **kwargs)
+
+        resp = jsonify({"detail": "Chua xac thuc"})
+        resp.status_code = 401
+        resp.headers["WWW-Authenticate"] = 'Basic realm="NAS"'
+        return resp
+
+    return decorated
+
+
 @app.route('/api/search', methods=['GET'])
+@requires_auth
 def api_fast_search():
     query = request.args.get('q', '').strip()
     root_param = request.args.get('root', '').strip('/')
@@ -1691,6 +1731,7 @@ except Exception as _li_err:
 
 PID_FILE = "/var/run/nas_api_server.pid"
 LAN_WHITELIST_PATH = "/etc/nas/lan_whitelist.conf"
+LAN_BANNED_MACS_PATH = "/etc/nas/lan_banned_macs.conf"
 WEBDAV_LOG = "/var/log/nginx/openmediavault-webgui_access.log"
 AI_TAGS_PATH = os.path.join(WEBDAV_FILE_ROOT, ".nas_meta", "ai_tags.json")
 NAS_TMP_ROOT = "/tmp/nas_meta_tmp"
@@ -2019,7 +2060,11 @@ def init_db():
         cur.execute('CREATE TABLE IF NOT EXISTS system_logs (id INTEGER PRIMARY KEY, type TEXT, module TEXT, message TEXT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP)')
         cur.execute('CREATE INDEX IF NOT EXISTS idx_system_logs_id ON system_logs (id DESC)')
         cur.execute('CREATE INDEX IF NOT EXISTS idx_system_logs_type ON system_logs (type)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_system_logs_ts ON system_logs (timestamp DESC)')
+        cur.execute("CREATE TABLE IF NOT EXISTS fan_events (id INTEGER PRIMARY KEY, epoch REAL NOT NULL, running INTEGER NOT NULL, hdd REAL, changed INTEGER NOT NULL)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_fan_event_epoch ON fan_events(epoch)")
         cur.execute('CREATE TABLE IF NOT EXISTS system_temperature_history (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, cpu_temp REAL, hdd_temp REAL)')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_temp_hist_ts ON system_temperature_history (timestamp)')
         cur.execute('''
             CREATE TABLE IF NOT EXISTS system_metrics_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2032,6 +2077,7 @@ def init_db():
                 net_tx_kbps REAL
             )
         ''')
+        cur.execute('CREATE INDEX IF NOT EXISTS idx_metrics_hist_ts ON system_metrics_history (timestamp)')
         cur.execute('''
             CREATE TABLE IF NOT EXISTS daily_reports (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2128,18 +2174,73 @@ def _validate_cidr(cidr):
 
 _lan_whitelist = set()
 _lan_subnets = []
+_lan_whitelist_devices = {}
+_lan_banned_macs = set()
+_RE_SAFE_MAC = _re_module.compile(r'^[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}$')
+
+def _validate_mac(mac):
+    return bool(mac and _RE_SAFE_MAC.match(str(mac).strip()))
+
+def _normalized_mac(mac):
+    return str(mac).strip().lower() if _validate_mac(mac) else ""
+
+def _lookup_mac_for_ip(ip):
+    """Resolve one LAN IPv4 neighbor to its Ethernet MAC; never fall back to an IP ban."""
+    if not _validate_ip(ip):
+        return ""
+    try:
+        result = subprocess.run(["ip", "neigh", "show", str(ip)], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=3)
+        output = result.stdout.decode("utf-8", errors="ignore")
+        match = _re_module.search(r'\blladdr\s+([0-9a-fA-F:]{17})\b', output)
+        return _normalized_mac(match.group(1)) if match and _validate_mac(match.group(1)) else ""
+    except Exception:
+        return ""
+
+def _apply_mac_ban(mac, banned=True, persist=True):
+    """Apply a persistent device-level INPUT deny, matched only by source MAC."""
+    mac = _normalized_mac(mac)
+    if not mac:
+        raise ValueError("MAC không hợp lệ")
+    rule = ["-i", "eth0", "-m", "mac", "--mac-source", mac, "-m", "comment",
+            "--comment", "nas-mac-ban", "-j", "DROP"]
+    base = ["iptables", "-w", "3"]
+    check = subprocess.run(base + ["-C", "INPUT"] + rule, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=5)
+    if banned and check.returncode != 0:
+        subprocess.run(base + ["-I", "INPUT", "1"] + rule, check=True, timeout=5)
+    elif not banned and check.returncode == 0:
+        subprocess.run(base + ["-D", "INPUT"] + rule, check=True, timeout=5)
+    if banned:
+        _lan_banned_macs.add(mac)
+    else:
+        _lan_banned_macs.discard(mac)
+    if persist:
+        try:
+            os.makedirs(os.path.dirname(LAN_BANNED_MACS_PATH), exist_ok=True)
+            with open(LAN_BANNED_MACS_PATH, "w") as f:
+                for item in sorted(_lan_banned_macs):
+                    f.write(item + "\n")
+        except Exception:
+            log.exception("[Firewall] Cannot persist MAC deny list")
 
 def _load_lan_whitelist():
     """Đọc file lan_whitelist.conf va cap nhat danh sách IP/subnet."""
-    global _lan_whitelist, _lan_subnets
+    global _lan_whitelist, _lan_subnets, _lan_whitelist_devices
     _lan_whitelist = set()
     _lan_subnets = []
+    _lan_whitelist_devices = {}
     try:
         if os.path.exists(LAN_WHITELIST_PATH):
             with open(LAN_WHITELIST_PATH) as f:
                 for line in f:
                     line = line.strip()
                     if not line or line.startswith('#'):
+                        continue
+                    device = line.split()
+                    if len(device) == 2 and _validate_ip(device[0]) and _validate_mac(device[1]):
+                        _lan_whitelist_devices[device[0]] = _normalized_mac(device[1])
+                        _lan_whitelist.add(device[0])
                         continue
                     if '/' in line:
                         # Subnet CIDR: 192.168.1.0/24
@@ -2192,7 +2293,8 @@ def _save_lan_whitelist():
             for subnet in sorted(_lan_subnets):
                 f.write(subnet + '\n')
             for ip in sorted(_lan_whitelist):
-                f.write(ip + '\n')
+                mac = _lan_whitelist_devices.get(ip)
+                f.write(ip + (" " + mac if mac else "") + '\n')
     except Exception as e:
         log.error("Lỗi ghi danh sách LAN whitelist: %s", e)
 
@@ -2202,14 +2304,20 @@ _APP_FIREWALL_COMMENT = "nas-api-whitelist"
 _app_firewall_lock = threading.Lock()
 
 
-def _set_app_firewall_source(source, allowed=True):
+def _set_app_firewall_source(source, allowed=True, mac=None):
     """Reconcile the application's own INPUT rule for one IPv4 address or subnet."""
     import ipaddress
     import shlex
 
     network = ipaddress.IPv4Network(source, strict=False).with_prefixlen
     ports = ",".join(str(port) for port in sorted({5050, 5051, _get_webdav_port()}))
-    rule = ["-s", network, "-p", "tcp", "-m", "multiport", "--dports", ports,
+    rule = ["-s", network]
+    if mac:
+        mac = _normalized_mac(mac)
+        if not mac:
+            raise ValueError("MAC không hợp lệ")
+        rule += ["-i", "eth0", "-d", "192.168.100.254/32", "-m", "mac", "--mac-source", mac]
+    rule += ["-p", "tcp", "-m", "multiport", "--dports", ports,
             "-m", "comment", "--comment", _APP_FIREWALL_COMMENT, "-j", "ACCEPT"]
     command = ["iptables", "-w", "3"]
     with _app_firewall_lock:
@@ -2242,9 +2350,18 @@ def _apply_iptables_for_whitelist():
     """Install the application rules for the configured allowlist at startup."""
     for source in list(_lan_whitelist) + list(_lan_subnets):
         try:
-            _set_app_firewall_source(source)
+            _set_app_firewall_source(source, mac=_lan_whitelist_devices.get(source))
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning("[Firewall] Cannot apply app rule for %s: %s", source, e)
+    try:
+        if os.path.exists(LAN_BANNED_MACS_PATH):
+            with open(LAN_BANNED_MACS_PATH) as f:
+                _lan_banned_macs.update(_normalized_mac(line.strip()) for line in f
+                                        if _validate_mac(line.strip()))
+            for mac in sorted(_lan_banned_macs):
+                _apply_mac_ban(mac, persist=False)
+    except Exception as e:
+        log.warning("[Firewall] Cannot restore MAC deny list: %s", e)
     # Cố định luôn luôn mở cho dải Tailscale VPN (100.64.0.0/10) và Localhost
     for builtin_net in ['100.64.0.0/10', '127.0.0.1']:
         try:
@@ -2358,22 +2475,30 @@ def get_ip_geo(ip):
     except Exception: return "UN", "Unknown"
 
 def ban_ip_permanently(ip):
-    # Co che fail2ban da bi V? HI?U HO? theo yeu cau ng??i dùng.
-    # Không cần g?i iptables DROP de trảnh chan nham IP Tailscale/LAN cua chảnh ch?.
-    # Chi ghi log de admin biet co request ban (visibility) nhung khong thuc thi.
+    # IP chỉ dùng để tìm neighbor; firewall deny luôn khớp MAC, không DROP theo IP.
+    mac = _lookup_mac_for_ip(ip)
+    if not mac:
+        log.warning("[Firewall] Refusing device ban: no neighbor MAC for %s", ip)
+        return False
+    try:
+        _apply_mac_ban(mac)
+    except Exception as e:
+        log.error("[Firewall] Cannot install MAC drop for %s: %s", mac, e)
+        return False
     try:
         now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
         conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         try:
             cur = conn.cursor()
-            safe_msg = sanitize_log_input("[{}] [DISABLED] Đã bỏ qua yêu cầu chặn IP {} vì fail2ban đang tắt.".format(now, ip))
+            safe_msg = sanitize_log_input("[{}] Đã chặn thiết bị MAC {} (IP quan sát được {}).".format(now, mac, ip))
             cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
                        ("WARNING", "Firewall", safe_msg))
             conn.commit()
         finally:
             conn.close()
     except Exception as e:
-        log.error("[Firewall] Lỗi ghi log yêu cầu chặn IP %s: %s", ip, e)
+        log.warning("[Firewall] MAC %s đã bị chặn nhưng không ghi được log: %s", mac, e)
+    return True
 
 def handle_auth_failure(ip):
     ip = _normalized_ip(ip)
@@ -2824,37 +2949,6 @@ def _async_persist_trusted_ip(ip):
         except Exception:
             pass
     threading.Thread(target=_worker, daemon=True).start()
-
-def requires_auth(f):
-    """Robust voi loi disk/DB. Whitelist va cache IP tin cay truoc, DB chi dung de persist IP moi."""
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        ip = _request_client_ip()
-        auth = request.authorization
-
-        if auth is not None:
-            if check_auth(auth.username, auth.password):
-                if _can_remember_ip(ip) and ip not in _AUTHORIZED_IPS_CACHE.get("ips", set()):
-                    _remember_authorized_ip(ip)
-                    _async_persist_trusted_ip(ip)
-                return f(*args, **kwargs)
-            else:
-                return jsonify({"detail": "Sai mat khau"}), 401
-
-        # LAN whitelist bypass (chi danh cho request chua co header Auth)
-        if _ip_in_whitelist(ip):
-            return f(*args, **kwargs)
-
-        # RAM cache: khong mo SQLite moi request
-        if _can_remember_ip(ip) and ip in _refresh_authorized_ips_cache():
-            return f(*args, **kwargs)
-
-        resp = jsonify({"detail": "Chua xac thuc"})
-        resp.status_code = 401
-        resp.headers["WWW-Authenticate"] = 'Basic realm="NAS"'
-        return resp
-
-    return decorated
 
 def requires_admin(f):
     """SPEC_LIVESTREAM_LIMITS §3.2 (Q3 admin-only): PATCH limits bat buoc Basic
@@ -3476,15 +3570,18 @@ def _archive_member_within_dest(dest_dir, member_name):
     target_real = _archive_member_target_path(dest_dir, member_name)
     return target_real == dest_real or target_real.startswith(dest_real + os.sep)
 
-def _extract_zip_safe(archive_path, dest_dir):
+def _extract_zip_safe(archive_path, dest_dir, progress=None):
     # Ưu tiên Rust C-ABI (streaming zero-GIL, chống Zip-Slip)
     bridge = globals().get("rust_bridge")
     if bridge and hasattr(bridge, "extract_zip_safe_rust"):
         try:
-            res = bridge.extract_zip_safe_rust(archive_path, dest_dir)
+            res = (bridge.extract_zip_safe_rust(archive_path, dest_dir) if progress is None else
+                   bridge.extract_zip_safe_rust(archive_path, dest_dir, progress))
             if res is not None:
                 return res
         except Exception as e:
+            if progress is not None:
+                raise
             log.warning("[Archive] Rust extract_zip error, fallback to python: %s", e)
 
     import stat
@@ -3503,6 +3600,7 @@ def _extract_zip_safe(archive_path, dest_dir):
         if unsafe:
             raise ValueError("Unsafe archive entry: %s" % ", ".join([u for u in unsafe if u][:5]))
         extracted = 0
+        written = 0
         for info in members:
             name = info.filename
             target_path = _archive_member_target_path(dest_dir, name)
@@ -3511,7 +3609,14 @@ def _extract_zip_safe(archive_path, dest_dir):
                 continue
             os.makedirs(os.path.dirname(target_path), exist_ok=True)
             with zf.open(info, "r") as src, open(target_path, "wb") as dst:
-                shutil.copyfileobj(src, dst, length=1024 * 1024)
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+                    written += len(chunk)
+                    if progress is not None:
+                        progress(written)
             extracted += 1
     return extracted
 
@@ -4833,9 +4938,37 @@ def _write_ai_tags_json(categories, total, catalogue_revision):
 
 _background_heavy_gate_cache = {"time": 0.0, "allowed": True}
 
+def _target_hdd_io_busy():
+    """Return True when the configured HDD is persistently busy with I/O."""
+    try:
+        disk = os.path.basename(_target_hdd_device_path())
+        stats_path = "/sys/block/%s/stat" % disk
+        with open(stats_path, "r") as stream:
+            fields = stream.read().split()
+        now = time.time()
+        io_ms = int(fields[9])
+        previous = dict(_HDD_IO_SAMPLE)
+        if not previous.get("ts") or now - previous["ts"] >= 2.0:
+            _HDD_IO_SAMPLE.update(ts=now, io_ms=io_ms)
+            if previous.get("ts"):
+                elapsed = now - previous["ts"]
+                return max(0, io_ms - previous["io_ms"]) / (elapsed * 10.0) >= 60.0
+    except Exception:
+        pass
+    return False
+
+_HDD_IO_SAMPLE = {"ts": 0.0, "io_ms": 0}
+
 def _background_heavy_work_allowed(ignore_user_idle=False):
     if not _hdd_maintenance_allowed():
         return False
+    try:
+        if "_fan_temp_value" in globals() and _fan_temp_value(get_hdd_temp()) >= 50.0:
+            return False
+        if "_target_hdd_io_busy" in globals() and _target_hdd_io_busy():
+            return False
+    except Exception:
+        pass
     now = time.time()
     cache_ttl = _get_heavy_gate_cache_s()
     if now - _background_heavy_gate_cache["time"] < cache_ttl:
@@ -5459,6 +5592,7 @@ def api_metrics_history():
     except (ValueError, TypeError):
         hours = 1
     rows = []
+    conn = None
     try:
         conn = sqlite3.connect("file:" + TELEMETRY_DB_PATH + "?mode=ro", uri=True, timeout=30.0)
         cur = conn.cursor()
@@ -5473,12 +5607,12 @@ def api_metrics_history():
             (hours_filter,)
         )
         rows = cur.fetchall()
-        conn.close()
     except Exception as e:
         log.warning("[api_metrics_history] Read-only connect error: %s", e)
+        conn2 = None
         try:
-            conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=5.0)
-            cur = conn.cursor()
+            conn2 = sqlite3.connect(TELEMETRY_DB_PATH, timeout=5.0)
+            cur = conn2.cursor()
             hours_filter = "-%d hours" % hours
             cur.execute(
                 "SELECT strftime('%Y-%m-%dT%H:%M:%S', timestamp, 'localtime'),"
@@ -5490,10 +5624,15 @@ def api_metrics_history():
                 (hours_filter,)
             )
             rows = cur.fetchall()
-            conn.close()
         except Exception as e2:
             log.warning("[api_metrics_history] Fallback connect error: %s", e2)
             rows = []
+        finally:
+            if conn2 is not None:
+                conn2.close()
+    finally:
+        if conn is not None:
+            conn.close()
 
     cutoff_epoch = time.time() - (hours * 3600)
     last_ts_iso = rows[-1][0] if rows else ""
@@ -5511,20 +5650,34 @@ def api_metrics_history():
 
     # Resample: nếu nhiều hơn 120 điểm thì lấy đều nhau
     if len(rows) > 120:
-        step = len(rows) // 120
-        rows = rows[::step]
+        last = len(rows) - 1
+        rows = [rows[i * last // 119] for i in range(120)]
 
     result = {
         "timestamps": [r[0] for r in rows],
         "cpu_percent": [round(r[1] or 0, 1) for r in rows],
         "ram_percent": [round(r[2] or 0, 1) for r in rows],
         "cpu_temp":    [round(r[3] or 0, 1) for r in rows],
-        "hdd_temp":    [round(r[4] or 0, 1) for r in rows],
+        "hdd_temp":    [round(r[4], 1) if r[4] else None for r in rows],
         "net_rx_kbps": [round(r[5] or 0, 1) for r in rows],
         "net_tx_kbps": [round(r[6] or 0, 1) for r in rows],
         "hours": hours,
         "count": len(rows)
     }
+    conn = None
+    try:
+        conn = sqlite3.connect("file:" + TELEMETRY_DB_PATH + "?mode=ro", uri=True, timeout=1.0)
+        events = conn.execute(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%f',epoch,'unixepoch','localtime'),running,hdd,changed FROM fan_events "
+            "WHERE epoch >= ? OR id=(SELECT id FROM fan_events WHERE epoch < ? ORDER BY epoch DESC,id DESC LIMIT 1) ORDER BY epoch,id",
+            (cutoff_epoch, cutoff_epoch))
+        result["fan_events"] = [dict(ts=ts, on=bool(on), hdd=temp, changed=bool(changed))
+                                for ts, on, temp, changed in events]
+    except sqlite3.Error:
+        result["fan_events"] = []
+    finally:
+        if conn is not None:
+            conn.close()
     return jsonify(result)
 
 
@@ -6227,80 +6380,93 @@ def api_processes():
         except Exception:
             limit = 100
         limit = max(1, min(limit, 200))
-        num_cores = psutil.cpu_count() or 1
-        
-        # 1. Lấy dữ liệu live từ _status_cache để đồng bộ 100% với biểu đồ vòng tròn trên Dashboard
-        with _cache_lock:
-            cached_status = dict(_status_cache)
-        
-        total_sys_cpu = _metric_float(cached_status.get("cpu", "0.0"))
-        if total_sys_cpu <= 0.0:
-            total_sys_cpu = round(psutil.cpu_percent(interval=None), 1)
+        now_mono = time.monotonic()
+        cached_snap = None
+        with _processes_lock:
+            if _processes_cache.get("data") is not None and (now_mono - _processes_cache.get("time", 0.0)) < 2.5:
+                cached_snap = _processes_cache["data"]
 
-        total_sys_ram = _metric_float(cached_status.get("ram_percent", "0.0"))
-        if total_sys_ram <= 0.0:
-            mem = psutil.virtual_memory()
-            actual_used = mem.total - getattr(mem, 'available', mem.free)
-            total_sys_ram = round((actual_used / float(mem.total)) * 100.0, 1)
+        if cached_snap is not None:
+            total_sys_cpu, total_sys_ram, base_procs = cached_snap
+            all_procs = list(base_procs)
+        else:
+            num_cores = psutil.cpu_count() or 1
 
-        active_procs = []
-        for p in psutil.process_iter():
-            try:
-                if _is_kernel_or_system_proc(p):
+            # 1. Lấy dữ liệu live từ _status_cache để đồng bộ 100% với biểu đồ vòng tròn trên Dashboard
+            with _cache_lock:
+                cached_status = dict(_status_cache)
+
+            total_sys_cpu = _metric_float(cached_status.get("cpu", "0.0"))
+            if total_sys_cpu <= 0.0:
+                total_sys_cpu = round(psutil.cpu_percent(interval=None), 1)
+
+            total_sys_ram = _metric_float(cached_status.get("ram_percent", "0.0"))
+            if total_sys_ram <= 0.0:
+                mem = psutil.virtual_memory()
+                actual_used = mem.total - getattr(mem, 'available', mem.free)
+                total_sys_ram = round((actual_used / float(mem.total)) * 100.0, 1)
+
+            active_procs = []
+            for p in psutil.process_iter():
+                try:
+                    if _is_kernel_or_system_proc(p):
+                        continue
+                    p.cpu_percent()
+                    active_procs.append(p)
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
-                p.cpu_percent()
-                active_procs.append(p)
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                continue
-                
-        time.sleep(0.1)
-        
-        user_procs = []
-        for p in active_procs:
-            try:
-                info = p.as_dict(attrs=['pid', 'name', 'username', 'status', 'memory_percent'])
-                pid = info.get('pid', 0)
-                name = info.get('name', 'unknown')
-                cpu = round(p.cpu_percent() / num_cores, 1)
-                mem_pct = round(info.get('memory_percent', 0.0) or 0.0, 1)
-                st = str(info.get('status', 'running'))
-                user_procs.append({
-                    "pid": pid,
-                    "name": name,
-                    "user": info.get('username', 'root') or "root",
-                    "status": st,
-                    "cpu": cpu,
-                    "mem": mem_pct
-                })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, KeyError):
-                continue
 
-        # 2. Tính tổng số % đã hiển thị của user procs
-        user_cpu_sum = round(sum(p["cpu"] for p in user_procs), 1)
-        user_mem_sum = round(sum(p["mem"] for p in user_procs), 1)
+            time.sleep(0.1)
 
-        if user_cpu_sum > total_sys_cpu:
-            total_sys_cpu = user_cpu_sum
+            user_procs = []
+            for p in active_procs:
+                try:
+                    info = p.as_dict(attrs=['pid', 'name', 'username', 'status', 'memory_percent'])
+                    pid = info.get('pid', 0)
+                    name = info.get('name', 'unknown')
+                    cpu = round(p.cpu_percent() / num_cores, 1)
+                    mem_pct = round(info.get('memory_percent', 0.0) or 0.0, 1)
+                    st = str(info.get('status', 'running'))
+                    user_procs.append({
+                        "pid": pid,
+                        "name": name,
+                        "user": info.get('username', 'root') or "root",
+                        "status": st,
+                        "cpu": cpu,
+                        "mem": mem_pct
+                    })
+                except (psutil.NoSuchProcess, psutil.AccessDenied, KeyError):
+                    continue
 
-        if user_mem_sum > total_sys_ram:
-            total_sys_ram = user_mem_sum
+            # 2. Tính tổng số % đã hiển thị của user procs
+            user_cpu_sum = round(sum(p["cpu"] for p in user_procs), 1)
+            user_mem_sum = round(sum(p["mem"] for p in user_procs), 1)
 
-        # 3. Tính % Hệ thống (System OS) = Dashboard total - User procs sum
-        sys_cpu = max(0.0, round(total_sys_cpu - user_cpu_sum, 1))
-        sys_mem = max(0.0, round(total_sys_ram - user_mem_sum, 1))
+            if user_cpu_sum > total_sys_cpu:
+                total_sys_cpu = user_cpu_sum
 
-        # 4. Tạo hàng đại diện duy nhất cho Hệ thống (System OS)
-        sys_entry = {
-            "pid": -1,
-            "name": "Hệ thống (System OS)",
-            "user": "root",
-            "status": "running",
-            "cpu": sys_cpu,
-            "mem": sys_mem,
-            "is_system": True
-        }
+            if user_mem_sum > total_sys_ram:
+                total_sys_ram = user_mem_sum
 
-        all_procs = [sys_entry] + user_procs
+            # 3. Tính % Hệ thống (System OS) = Dashboard total - User procs sum
+            sys_cpu = max(0.0, round(total_sys_cpu - user_cpu_sum, 1))
+            sys_mem = max(0.0, round(total_sys_ram - user_mem_sum, 1))
+
+            # 4. Tạo hàng đại diện duy nhất cho Hệ thống (System OS)
+            sys_entry = {
+                "pid": -1,
+                "name": "Hệ thống (System OS)",
+                "user": "root",
+                "status": "running",
+                "cpu": sys_cpu,
+                "mem": sys_mem,
+                "is_system": True
+            }
+
+            all_procs = [sys_entry] + user_procs
+            with _processes_lock:
+                _processes_cache["data"] = (total_sys_cpu, total_sys_ram, list(all_procs))
+                _processes_cache["time"] = time.monotonic()
 
         if sort_by == "mem":
             all_procs.sort(key=lambda x: x["mem"], reverse=True)
@@ -7115,6 +7281,76 @@ def _fan_status_for_percent(percent):
     return "Đang chạy %d%% - Tốc độ: %d rpm" % (level, rpm)
 
 
+_fan_pwm_lock = threading.Lock()
+
+
+_fan_recorded_state = None
+
+
+def _fan_previous_state():
+    if _fan_recorded_state is not None:
+        return _fan_recorded_state
+    try:
+        with open(os.path.join(PWM_PATH, "enable")) as enabled:
+            if enabled.read().strip() == "0":
+                return False
+        with open(os.path.join(PWM_PATH, "duty_cycle")) as duty:
+            return int(duty.read().strip()) > 0
+    except (ValueError, OSError):
+        return None
+
+
+def _record_applied_fan(running, previous):
+    global _fan_recorded_state
+    if running == _fan_recorded_state:
+        return
+    epoch = time.time()
+    conn = None
+    try:
+        changed = previous is not None and running != previous
+        hdd = None
+        if running:
+            try:
+                hdd = _fan_temp_value(get_hdd_temp()) or None
+            except Exception:
+                pass
+        conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=1.0)
+        conn.execute("INSERT INTO fan_events(epoch,running,hdd,changed) VALUES(?,?,?,?)",
+                     (epoch, int(running), hdd, int(changed)))
+        # Keep one baseline before the retention window.
+        conn.execute("DELETE FROM fan_events WHERE id < (SELECT id FROM fan_events WHERE epoch < ? ORDER BY epoch DESC,id DESC LIMIT 1)", (epoch - 30 * 86400,))
+        if running and changed:
+            message = "Bật quạt lúc %s, HDD %s" % (
+                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(epoch)),
+                "%.1f°C" % hdd if hdd is not None else "chưa có số đo")
+            conn.execute("INSERT INTO system_logs(type,module,message) VALUES(?,?,?)",
+                         ("INFO", "Fan", message))
+        conn.commit()
+        _fan_recorded_state = running
+        if running and changed:
+            log.info("[Fan] %s", message)
+    except sqlite3.Error as exc:
+        log.warning("[Fan] Cannot record transition: %s", exc)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _pwm_prepare_normal():
+    """The board's /sbin/fan uses normal polarity. Change it only while disabled."""
+    with open(os.path.join(PWM_PATH, "polarity")) as f:
+        if f.read().strip() == "normal":
+            return
+    with open(os.path.join(PWM_PATH, "enable")) as f:
+        was_enabled = f.read().strip() == "1"
+    if was_enabled and not _pwm_write("enable", 0):
+        raise IOError("Cannot disable PWM to correct polarity")
+    if not _pwm_write("polarity", "normal"):
+        if was_enabled:
+            _pwm_write("enable", 1)
+        raise IOError("Cannot set normal fan PWM polarity")
+
+
 def _pwm_apply_level(percent):
     """Bật/tắt PWM an toàn theo đúng thứ tự Kernel RK3328: export -> period -> duty -> enable -> GPIO power."""
     try:
@@ -7126,8 +7362,16 @@ def _pwm_apply_level(percent):
         _pwm_apply_off()
         return
 
-    _fan_power_set(True)
+    with _fan_pwm_lock:
+        previous = _fan_previous_state()
+        _pwm_apply_running(pct)
+        _record_applied_fan(True, previous)
+
+
+def _pwm_apply_running(pct):
     _pwm_export_if_needed()
+    _pwm_prepare_normal()
+    _fan_power_set(True)
 
     period = 10000
     duty = _fan_pwm_duty(pct)
@@ -7141,16 +7385,20 @@ def _pwm_apply_level(percent):
     if cur_period < duty or cur_period != period:
         _pwm_write("period", period)
 
-    _pwm_write("duty_cycle", duty)
-    _pwm_write("enable", 1)
+    if not _pwm_write("duty_cycle", duty) or not _pwm_write("enable", 1):
+        raise IOError("Cannot apply fan PWM duty or enable")
 
 
 def _pwm_apply_off():
     """Tắt hoàn toàn PWM: duty=0 trước, enable=0 sau để pin về LOW và peripheral ngưng output."""
-    _pwm_export_if_needed()
-    _pwm_write("duty_cycle", 0)
-    _pwm_write("enable", 0)
-    _fan_power_set(False)
+    with _fan_pwm_lock:
+        previous = _fan_previous_state()
+        _fan_power_set(False)
+        _pwm_export_if_needed()
+        _pwm_prepare_normal()
+        if not _pwm_write("duty_cycle", 0) or not _pwm_write("enable", 0):
+            raise IOError("Cannot stop fan PWM")
+        _record_applied_fan(False, previous)
 
 
 def _pwm_apply_on(duty=10000, period=10000):
@@ -13223,23 +13471,13 @@ def api_fan_control():
             _save_fan_settings(settings)
             run_cmd(["systemctl", "stop", "fan.service"])
             
-            cpu_t = _fan_temp_value(get_cpu_temp())
-            hdd_t = _fan_temp_value(get_hdd_temp())
-            ctrl_t = hdd_t if hdd_t > 0 else cpu_t
-            
-            if ctrl_t >= settings['on_temp']:
-                _pwm_apply_on(duty=10000, period=10000)
-                pct, rpm, st = 100, _fan_rpm_for_percent(100), 'Đang chạy 100%'
-            elif ctrl_t <= settings['off_temp']:
-                _pwm_apply_off()
-                pct, rpm, st = 0, 0, 'Dừng'
-            else:
+            # The watchdog is the sole PWM writer for automatic/custom modes.
+            # Keep the current hardware level in the response; it applies the
+            # shared decision (including the cool-down) on its next tick.
+            pct = _fan_current_percent()
+            if pct is None:
                 pct = int(_status_cache.get('fan_percent', 0) or 0)
-                if pct > 0:
-                    rpm, st = _fan_rpm_for_percent(pct), _fan_status_for_percent(pct)
-                else:
-                    _pwm_apply_off()
-                    pct, rpm, st = 0, 0, 'Dừng'
+            rpm, st = _fan_rpm_for_percent(pct), _fan_status_for_percent(pct)
                 
             with _cache_lock:
                 _status_cache['fan_mode'] = 'custom'
@@ -13839,6 +14077,45 @@ def api_torrent_add_file():
 
 # ============ GIAI NEN FILE ============
 
+_ZIP_PROGRESS = {}
+_ZIP_PROGRESS_LOCK = threading.Lock()
+
+
+@app.route("/api/file/unzip/progress/<job_id>", methods=["GET"])
+@requires_auth
+def api_zip_progress(job_id):
+    with _ZIP_PROGRESS_LOCK:
+        progress = _ZIP_PROGRESS.get(job_id)
+        if progress is None:
+            return jsonify({"error": "Không tìm thấy tác vụ"}), 404
+        total, written = progress
+    return jsonify({"total_bytes": total, "written_bytes": written})
+
+
+def _extract_zip_tracked(file_path, dest_dir, job_id):
+    import zipfile
+
+    if not isinstance(job_id, str) or not re.match(r"^[0-9a-f]{32}\Z", job_id):
+        raise ValueError("Mã tác vụ ZIP không hợp lệ")
+    with _ZIP_PROGRESS_LOCK:
+        if job_id in _ZIP_PROGRESS:
+            raise ValueError("Tác vụ ZIP đang chạy")
+        _ZIP_PROGRESS[job_id] = (0, 0)
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            total = sum(info.file_size for info in archive.infolist() if not info.filename.endswith("/"))
+
+        def update(written):
+            with _ZIP_PROGRESS_LOCK:
+                _ZIP_PROGRESS[job_id] = (total, written)
+
+        update(0)
+        return _extract_zip_safe(file_path, dest_dir, update)
+    finally:
+        with _ZIP_PROGRESS_LOCK:
+            _ZIP_PROGRESS.pop(job_id, None)
+
+
 @app.route("/api/file/unzip", methods=["POST"])
 @app.route("/api/unzip", methods=["POST"])
 @requires_auth
@@ -13867,7 +14144,11 @@ def api_unzip():
         if ext.endswith(".zip"):
             import zipfile
             try:
-                extracted = _extract_zip_safe(file_path, dest_dir)
+                job_id = data.get("progress_id")
+                if job_id is None:
+                    extracted = _extract_zip_safe(file_path, dest_dir)
+                else:
+                    extracted = _extract_zip_tracked(file_path, dest_dir, job_id)
             except zipfile.BadZipFile:
                 return jsonify({"error": "Tệp ZIP bị hỏng hoặc tải lên chưa hoàn tất"}), 400
         elif ext.endswith((".tar.gz", ".tgz", ".tar", ".tar.bz2", ".tbz2", ".txz")):
@@ -13980,7 +14261,10 @@ def api_approve_ip():
             return jsonify({"error": "IP không hợp lệ"}), 400
         if approved:
             try:
-                _set_app_firewall_source(ip)
+                mac = _lookup_mac_for_ip(ip) or _lan_whitelist_devices.get(ip, "")
+                if mac in _lan_banned_macs:
+                    _apply_mac_ban(mac, banned=False)
+                _set_app_firewall_source(ip, mac=mac or None)
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 log.warning("[Firewall] Cannot approve %s: %s", ip, e)
                 return jsonify({"error": "Firewall unavailable"}), 503
@@ -13992,18 +14276,22 @@ def api_approve_ip():
                 cur.execute('INSERT OR REPLACE INTO authorized_ips VALUES (?, ?)', (ip, datetime.datetime.now()))
                 cur.execute('DELETE FROM auth_attempts WHERE ip=?', (ip,))
                 cur.execute('DELETE FROM banned_ips WHERE ip=?', (ip,))
-                if ip not in _lan_whitelist:
-                    _lan_whitelist.add(ip)
-                    _save_lan_whitelist()
+                _lan_whitelist.add(ip)
+                if mac:
+                    _lan_whitelist_devices[ip] = mac
+                _save_lan_whitelist()
                 now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
                 cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
                            ("SUCCESS", "Security", "[{}] Admin da CAP QUYEN cho IP: {} va them vao whitelist.".format(now, ip)))
             else:
-                ban_ip_permanently(ip)
+                if not ban_ip_permanently(ip):
+                    conn.rollback()
+                    conn.close()
+                    return jsonify({"error": "Không chặn: NAS không phân giải được MAC của thiết bị"}), 409
                 now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
                 cur.execute('INSERT OR REPLACE INTO banned_ips VALUES (?, ?, ?)', (ip, "Admin denied", now))
                 cur.execute('INSERT INTO system_logs (type, module, message) VALUES (?, ?, ?)',
-                           ("ERROR", "Security", "[{}] Admin da CHAN VINH VIEN IP: {} bang iptables.".format(now, ip)))
+                           ("ERROR", "Security", "[{}] Admin da CHAN THIET BI theo MAC (IP quan sat: {}).".format(now, ip)))
             conn.commit()
             conn.close()
         return jsonify({"result": "ok", "status": "Approved" if approved else "Banned"})
@@ -14108,6 +14396,7 @@ def api_cron_status():
 @requires_auth
 def api_temperature_history():
     """L?y lich su nhi?t để (120 diem gần nh?t tuong duong khoang 2 tieng)."""
+    conn = None
     try:
         conn = sqlite3.connect(TELEMETRY_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_20", 20.0))
         cur = conn.cursor()
@@ -14125,6 +14414,7 @@ def api_temperature_history():
         """)
         rows = cur.fetchall()
         conn.close()
+        conn = None
         
         # Rows dang DESC, reverse thảnh ASC de ve bieu do dien tien xuoi
         rows.reverse()
@@ -14132,6 +14422,9 @@ def api_temperature_history():
         return jsonify({"history": history})
     except Exception as e:
         return jsonify({"history": [], "error": "Không tải được lịch sử nhiệt độ: %s" % normalize_vietnamese_message(str(e))})
+    finally:
+        if conn is not None:
+            conn.close()
 
 @app.route("/api/cron/trash/clean", methods=["POST"])
 @requires_admin
@@ -16182,6 +16475,7 @@ def _duplicate_report_missing_paths(groups):
     if not webdav_root or not os.path.isdir(webdav_root):
         return []
     norm_root = os.path.realpath(webdav_root)
+    parent_real_cache = {"": norm_root}
 
     missing = []
     for grp in groups:
@@ -16191,11 +16485,24 @@ def _duplicate_report_missing_paths(groups):
             norm_f = _norm_rel_dup_path(f)
             if not norm_f:
                 continue
-            phys = os.path.realpath(os.path.join(norm_root, norm_f))
-            if not phys.startswith(norm_root + os.sep):
+            par_rel, _, leaf_name = norm_f.rpartition("/")
+            par_real = parent_real_cache.get(par_rel)
+            if par_real is None:
+                cand_par = os.path.realpath(os.path.join(norm_root, par_rel))
+                par_real = cand_par if (cand_par == norm_root or cand_par.startswith(norm_root + os.sep)) else ""
+                parent_real_cache[par_rel] = par_real
+            if not par_real:
                 continue
+            cand_phys = os.path.join(par_real, leaf_name)
             try:
-                os.stat(phys)
+                lst = os.lstat(cand_phys)
+                if os.path.islink(cand_phys):
+                    phys = os.path.realpath(cand_phys)
+                    if not phys.startswith(norm_root + os.sep):
+                        continue
+                    os.stat(phys)
+                elif lst is None:
+                    continue
             except (FileNotFoundError, NotADirectoryError):
                 missing.append(norm_f)
             except OSError:
@@ -16984,7 +17291,8 @@ def _drain_pending_file_mutations(max_items=200):
     return {"replayed": replayed, "remaining": len(leftover)}
 
 
-def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
+def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True,
+                        _shared_conn=None, _shared_tables=None, _shared_fi_cols=None, _defer_post=False):
     """Dong bo tuc thi create/upload/copy/rename/move/trash/restore/delete tren toan bo 5 bang DB
     bang so khop phan biet hoa/thuong (substr(path,1,N)=prefix), ho tro thu muc co dau '/' cuoi,
     tien to '/webdav/', doi ten/xoa .thumbs cho cay con thu muc, ghi de cung kich thuoc,
@@ -17025,8 +17333,10 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
     old_phys = os.path.join(base_real, old_clean) if base_real else None
     new_phys = os.path.join(base_real, new_clean) if (base_real and new_clean) else None
     old_pref = old_clean + "/"
+    old_pref_hi = old_clean + "0"
     old_pref_len = len(old_pref)
     old_wd_pref = "/webdav/" + old_pref
+    old_wd_pref_hi = "/webdav/" + old_clean + "0"
     old_wd_pref_len = len(old_wd_pref)
 
     # Kiem tra trang thai dia cho notification den muon khi thu muc goc ton tai
@@ -17048,10 +17358,16 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
 
     updated_tables = 0
     thumb_synced = False
-    conn = None
+    owns_conn = (_shared_conn is None)
+    conn = _shared_conn
     try:
-        conn = _hash_db()
-        tables = set(r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall())
+        if owns_conn:
+            conn = _hash_db()
+        else:
+            conn.execute("SAVEPOINT sp_sync_mut")
+        tables = _shared_tables if _shared_tables is not None else set(
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        )
 
         def _mark_dirty_and_bump():
             if "index_directories" in tables:
@@ -17061,6 +17377,8 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
                     new_par = (new_clean.rsplit("/", 1)[0] + "/") if "/" in new_clean else ""
                     if new_par != old_par:
                         conn.execute("UPDATE index_directories SET stamp=NULL,complete=0 WHERE path=?", (new_par,))
+            if _defer_post:
+                return
             if "index_state" in tables:
                 is_cols = set(r[1] for r in conn.execute("PRAGMA table_info(index_state)"))
                 if "catalogue_revision" in is_cols:
@@ -17072,8 +17390,12 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
 
         if stale_notification and action in ("rename", "move", "trash", "restore"):
             _mark_dirty_and_bump()
-            conn.commit()
-            _index_mutation_wake.set()
+            if owns_conn:
+                conn.commit()
+            else:
+                conn.execute("RELEASE SAVEPOINT sp_sync_mut")
+            if not _defer_post:
+                _index_mutation_wake.set()
             return {
                 "ok": True,
                 "action": action,
@@ -17108,7 +17430,9 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
                 t_size = 0 if is_d else int(st.st_size)
                 t_mtime = int(st.st_mtime * 1000)
                 t_mime = "folder" if is_d else (mimetypes.guess_type(t_name)[0] or "application/octet-stream")
-                fi_cols = set(r[1] for r in conn.execute("PRAGMA table_info(file_index)"))
+                fi_cols = _shared_fi_cols if _shared_fi_cols is not None else set(
+                    r[1] for r in conn.execute("PRAGMA table_info(file_index)")
+                )
                 col_vals = [("path", idx_path), ("name", t_name)]
                 if "norm_name" in fi_cols:
                     col_vals.append(("norm_name", t_norm))
@@ -17141,13 +17465,15 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
             child_files = []
             if "file_index" in tables:
                 child_rows = conn.execute(
-                    "SELECT path FROM file_index WHERE substr(path, 1, ?)=? AND path != ?",
-                    (old_pref_len, old_pref, old_pref),
+                    "SELECT path FROM file_index WHERE path >= ? AND path < ? AND substr(path, 1, ?)=? AND path != ?",
+                    (old_pref, old_pref_hi, old_pref_len, old_pref, old_pref),
                 ).fetchall()
                 child_files = [r[0] for r in child_rows if r[0] and not r[0].endswith("/")]
 
             if "file_index" in tables:
-                fi_cols = set(r[1] for r in conn.execute("PRAGMA table_info(file_index)"))
+                fi_cols = _shared_fi_cols if _shared_fi_cols is not None else set(
+                    r[1] for r in conn.execute("PRAGMA table_info(file_index)")
+                )
                 # 1) Cap nhat ban than tep (khong co '/') va ban than thu muc (co '/' cuoi, giu nguyen parent cha)
                 if "norm_name" in fi_cols:
                     conn.execute(
@@ -17167,12 +17493,13 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
                         "UPDATE file_index SET path=?, name=?, parent=? WHERE path=?",
                         (new_pref, new_name, new_parent, old_pref),
                     )
-                # 2) Cap nhat cay con (phan biet hoa/thuong tuyet doi bang substr, bo qua chinh dong thu muc new_pref)
+                # 2) Cap nhat cay con (dung B-tree range path >= old_pref AND path < old_pref_hi + substr)
                 conn.execute(
                     "UPDATE file_index SET path=? || substr(path, ?), "
                     "parent=CASE WHEN substr(parent, 1, ?)=? THEN ? || substr(parent, ?) ELSE parent END "
-                    "WHERE substr(path, 1, ?)=? AND path != ?",
-                    (new_pref, old_pref_len + 1, old_pref_len, old_pref, new_pref, old_pref_len + 1, old_pref_len, old_pref, old_pref),
+                    "WHERE path >= ? AND path < ? AND substr(path, 1, ?)=? AND path != ?",
+                    (new_pref, old_pref_len + 1, old_pref_len, old_pref, new_pref, old_pref_len + 1,
+                     old_pref, old_pref_hi, old_pref_len, old_pref, old_pref),
                 )
                 updated_tables += 1
             for tbl in ("file_hashes", "verified_file_hashes", "image_fingerprints", "ai_image_tags"):
@@ -17181,14 +17508,13 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
                         "UPDATE %s SET path=? WHERE path IN (?, ?)" % tbl,
                         (new_clean, old_clean, "/webdav/" + old_clean),
                     )
-                    # Cap nhat cay con dang tuong doi (Photos/...) va dang cu (/webdav/Photos/...) phan biet hoa/thuong
                     conn.execute(
-                        "UPDATE %s SET path=? || substr(path, ?) WHERE substr(path, 1, ?)=?" % tbl,
-                        (new_pref, old_pref_len + 1, old_pref_len, old_pref),
+                        "UPDATE %s SET path=? || substr(path, ?) WHERE path >= ? AND path < ? AND substr(path, 1, ?)=?" % tbl,
+                        (new_pref, old_pref_len + 1, old_pref, old_pref_hi, old_pref_len, old_pref),
                     )
                     conn.execute(
-                        "UPDATE %s SET path=? || substr(path, ?) WHERE substr(path, 1, ?)=?" % tbl,
-                        (new_wd_pref, old_wd_pref_len + 1, old_wd_pref_len, old_wd_pref),
+                        "UPDATE %s SET path=? || substr(path, ?) WHERE path >= ? AND path < ? AND substr(path, 1, ?)=?" % tbl,
+                        (new_wd_pref, old_wd_pref_len + 1, old_wd_pref, old_wd_pref_hi, old_wd_pref_len, old_wd_pref),
                     )
                     updated_tables += 1
             if base_real and old_phys and new_phys:
@@ -17212,20 +17538,24 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
             child_files = []
             if "file_index" in tables:
                 child_rows = conn.execute(
-                    "SELECT path FROM file_index WHERE substr(path, 1, ?)=? AND path != ?",
-                    (old_pref_len, old_pref, old_pref),
+                    "SELECT path FROM file_index WHERE path >= ? AND path < ? AND substr(path, 1, ?)=? AND path != ?",
+                    (old_pref, old_pref_hi, old_pref_len, old_pref, old_pref),
                 ).fetchall()
                 child_files = [r[0] for r in child_rows if r[0] and not r[0].endswith("/")]
                 conn.execute(
-                    "DELETE FROM file_index WHERE path IN (?, ?) OR substr(path, 1, ?)=?",
-                    (old_clean, old_pref, old_pref_len, old_pref),
+                    "DELETE FROM file_index WHERE path IN (?, ?) OR (path >= ? AND path < ? AND substr(path, 1, ?)=?)",
+                    (old_clean, old_pref, old_pref, old_pref_hi, old_pref_len, old_pref),
                 )
                 updated_tables += 1
             for tbl in ("file_hashes", "verified_file_hashes", "image_fingerprints", "ai_image_tags"):
                 if tbl in tables:
                     conn.execute(
-                        "DELETE FROM %s WHERE path IN (?, ?, ?) OR substr(path, 1, ?)=? OR substr(path, 1, ?)=?" % tbl,
-                        (old_clean, old_pref, "/webdav/" + old_clean, old_pref_len, old_pref, old_wd_pref_len, old_wd_pref),
+                        "DELETE FROM %s WHERE path IN (?, ?, ?) "
+                        "OR (path >= ? AND path < ? AND substr(path, 1, ?)=?) "
+                        "OR (path >= ? AND path < ? AND substr(path, 1, ?)=?)" % tbl,
+                        (old_clean, old_pref, "/webdav/" + old_clean,
+                         old_pref, old_pref_hi, old_pref_len, old_pref,
+                         old_wd_pref, old_wd_pref_hi, old_wd_pref_len, old_wd_pref),
                     )
                     updated_tables += 1
             phys_targets = []
@@ -17251,11 +17581,18 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
 
         # Danh dau thu muc can dong bo + tang catalogue_revision (khong nuot loi neu index_state co san)
         _mark_dirty_and_bump()
-        conn.commit()
+        if owns_conn:
+            conn.commit()
+        else:
+            conn.execute("RELEASE SAVEPOINT sp_sync_mut")
     except Exception as e:
         if conn is not None:
             try:
-                conn.rollback()
+                if owns_conn:
+                    conn.rollback()
+                else:
+                    conn.execute("ROLLBACK TO SAVEPOINT sp_sync_mut")
+                    conn.execute("RELEASE SAVEPOINT sp_sync_mut")
             except Exception:
                 pass
         log.warning("[FileSync] Mutation sync failed (%s %s): %s", action, old_clean, e)
@@ -17264,16 +17601,17 @@ def _sync_file_mutation(action, old_rel, new_rel=None, _allow_enqueue=True):
             queued = _enqueue_mutation_reconcile(action, old_clean, new_clean, str(e))
         return {"ok": False, "error": str(e), "reconcile_queued": queued}
     finally:
-        if conn is not None:
+        if owns_conn and conn is not None:
             conn.close()
 
-    try:
-        bridge = globals().get("rust_bridge")
-        if bridge and hasattr(bridge, "schedule_fts_rebuild"):
-            bridge.schedule_fts_rebuild(INDEX_DB_PATH)
-    except Exception:
-        pass
-    _index_mutation_wake.set()
+    if not _defer_post:
+        try:
+            bridge = globals().get("rust_bridge")
+            if bridge and hasattr(bridge, "schedule_fts_rebuild"):
+                bridge.schedule_fts_rebuild(INDEX_DB_PATH)
+        except Exception:
+            pass
+        _index_mutation_wake.set()
     return {
         "ok": True,
         "action": action,
@@ -17386,17 +17724,65 @@ def api_files_sync_mutation():
         results = []
         synced = 0
         failed = 0
-        for item in mutations:
-            if not isinstance(item, dict):
-                results.append({"ok": False, "error": "Invalid mutation item"})
-                failed += 1
-                continue
-            r = _sync_file_mutation(item.get("action"), item.get("old_path"), item.get("new_path"))
-            results.append(r)
-            if r.get("ok"):
-                synced += 1
-            else:
-                failed += 1
+        batch_conn = None
+        batch_tables = None
+        batch_fi_cols = None
+        try:
+            batch_conn = _hash_db()
+            batch_tables = set(
+                r[0] for r in batch_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            )
+            if "file_index" in batch_tables:
+                batch_fi_cols = set(r[1] for r in batch_conn.execute("PRAGMA table_info(file_index)"))
+        except Exception:
+            if batch_conn is not None:
+                try:
+                    batch_conn.close()
+                except Exception:
+                    pass
+                batch_conn = None
+        try:
+            for item in mutations:
+                if not isinstance(item, dict):
+                    results.append({"ok": False, "error": "Invalid mutation item"})
+                    failed += 1
+                    continue
+                r = _sync_file_mutation(
+                    item.get("action"), item.get("old_path"), item.get("new_path"),
+                    _shared_conn=batch_conn, _shared_tables=batch_tables,
+                    _shared_fi_cols=batch_fi_cols, _defer_post=(batch_conn is not None),
+                )
+                results.append(r)
+                if r.get("ok"):
+                    synced += 1
+                else:
+                    failed += 1
+            if batch_conn is not None and synced > 0:
+                if batch_tables and "index_state" in batch_tables:
+                    is_cols = set(r[1] for r in batch_conn.execute("PRAGMA table_info(index_state)"))
+                    if "catalogue_revision" in is_cols:
+                        nas_work_coordinator.bump_catalogue_revision(batch_conn)
+                    if "ready" in is_cols and "incomplete_reason" in is_cols and "scanned_at" in is_cols:
+                        batch_conn.execute(
+                            "UPDATE index_state SET ready=0,incomplete_reason='file_mutation_pending',scanned_at=0 WHERE id=1"
+                        )
+                    elif "ready" in is_cols:
+                        batch_conn.execute("UPDATE index_state SET ready=0 WHERE id=1")
+                batch_conn.commit()
+        finally:
+            if batch_conn is not None:
+                try:
+                    batch_conn.close()
+                except Exception:
+                    pass
+        if synced > 0:
+            try:
+                bridge = globals().get("rust_bridge")
+                if bridge and hasattr(bridge, "schedule_fts_rebuild"):
+                    bridge.schedule_fts_rebuild(INDEX_DB_PATH)
+            except Exception:
+                pass
+            _index_mutation_wake.set()
         all_ok = (failed == 0)
         return jsonify({"ok": all_ok, "synced": synced, "failed": failed, "results": results}), (200 if all_ok else 207)
     action = str(body.get("action") or "").strip().lower()
@@ -17450,6 +17836,11 @@ def _hash_table_columns(conn):
 def _hash_db():
     """Open the shared index database and migrate the legacy hash table once."""
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
+    try:
+        if conn.execute("SELECT 1 FROM file_hash_migrations WHERE name='legacy_file_hashes'").fetchone():
+            return conn
+    except sqlite3.OperationalError:
+        pass
     try:
         conn.execute("""CREATE TABLE IF NOT EXISTS file_hashes (
             path TEXT PRIMARY KEY, size INTEGER NOT NULL DEFAULT 0,
@@ -18547,34 +18938,39 @@ def _thumb_neg_cached(real_path):
     try:
         with _THUMB_NEG_CACHE_LOCK:
             ts = _THUMB_NEG_CACHE.get(real_path)
-            if ts is None:
-                return False
-            src = os.stat(real_path)
-            if time.time() - ts > _THUMB_NEG_CACHE_TTL or max(src.st_mtime, src.st_ctime) > ts:
+        if ts is None:
+            return False
+        src = os.stat(real_path)
+        if time.time() - ts > _THUMB_NEG_CACHE_TTL or max(src.st_mtime, src.st_ctime) > ts:
+            with _THUMB_NEG_CACHE_LOCK:
                 _THUMB_NEG_CACHE.pop(real_path, None)
-                return False
-            return True
+            return False
+        return True
     except Exception:
         return False
 
 def _thumb_neg_mark(real_path):
     """Đánh dấu file fail unsupported, kèm evict khi đầy."""
     try:
+        now_ts = time.time()
         with _THUMB_NEG_CACHE_LOCK:
             if len(_THUMB_NEG_CACHE) >= _THUMB_NEG_CACHE_MAX:
                 oldest = sorted(_THUMB_NEG_CACHE.items(), key=lambda kv: kv[1])[:500]
                 for k, _ in oldest:
                     _THUMB_NEG_CACHE.pop(k, None)
-            _THUMB_NEG_CACHE[real_path] = time.time()
-            try:
-                conn = _thumb_neg_db()
-                if conn:
-                    conn.execute("INSERT OR REPLACE INTO thumb_neg_cache (path, ts) VALUES (?, ?)",
-                                 (real_path, time.time()))
-                    conn.commit()
-                    conn.close()
-            except Exception:
-                pass
+            _THUMB_NEG_CACHE[real_path] = now_ts
+        conn = None
+        try:
+            conn = _thumb_neg_db()
+            if conn:
+                conn.execute("INSERT OR REPLACE INTO thumb_neg_cache (path, ts) VALUES (?, ?)",
+                             (real_path, now_ts))
+                conn.commit()
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                conn.close()
     except Exception:
         pass
 
@@ -19353,6 +19749,9 @@ def api_thumb_exists():
     return jsonify({"missing": missing, "source_versions": versions})
 
 
+_THUMB_STATUS_COUNTS_CACHE = {}
+
+
 @app.route("/api/thumb/status")
 @requires_auth
 def api_thumb_status():
@@ -19395,18 +19794,31 @@ def api_thumb_status():
         state_row = conn.execute(
             "SELECT root,ready,incomplete_reason,catalogue_revision,scanned_at,built FROM index_state WHERE id=1"
         ).fetchone()
-        cnt = conn.execute("SELECT count(*) FROM file_index WHERE is_dir=0").fetchone()
-        if cnt is not None:
-            catalogue_all_files = int(cnt[0] or 0)
-        if media_total_db <= 0 and catalogue_all_files > 0:
-            _s_exts = tuple(sorted(MEDIA_ALL_EXTS))
-            _ext_sql = " OR ".join(["lower(name) LIKE ?"] * len(_s_exts))
-            mc = conn.execute(
-                "SELECT count(*) FROM file_index WHERE is_dir=0 AND (" + _ext_sql + ")",
-                tuple("%%%s" % ext for ext in _s_exts)
-            ).fetchone()
-            if mc is not None:
-                media_total_db = int(mc[0] or 0)
+        rev_key = (INDEX_DB_PATH, int(state_row[3] or 0)) if (state_row and state_row[1]) else None
+        cached_counts = _THUMB_STATUS_COUNTS_CACHE.get(rev_key) if rev_key is not None else None
+        if cached_counts is not None:
+            catalogue_all_files = cached_counts[0]
+            if media_total_db <= 0:
+                media_total_db = cached_counts[1]
+        else:
+            cnt = conn.execute("SELECT count(*) FROM file_index WHERE is_dir=0").fetchone()
+            if cnt is not None:
+                catalogue_all_files = int(cnt[0] or 0)
+            computed_media_total = media_total_db
+            if media_total_db <= 0 and catalogue_all_files > 0:
+                _s_exts = tuple(sorted(MEDIA_ALL_EXTS))
+                _ext_sql = " OR ".join(["lower(name) LIKE ?"] * len(_s_exts))
+                mc = conn.execute(
+                    "SELECT count(*) FROM file_index WHERE is_dir=0 AND (" + _ext_sql + ")",
+                    tuple("%%%s" % ext for ext in _s_exts)
+                ).fetchone()
+                if mc is not None:
+                    media_total_db = int(mc[0] or 0)
+                    computed_media_total = media_total_db
+            if rev_key is not None and computed_media_total > 0:
+                if len(_THUMB_STATUS_COUNTS_CACHE) > 16:
+                    _THUMB_STATUS_COUNTS_CACHE.clear()
+                _THUMB_STATUS_COUNTS_CACHE[rev_key] = (catalogue_all_files, computed_media_total)
     except sqlite3.Error:
         pass
     finally:
@@ -19692,6 +20104,11 @@ def _fingerprint_db():
     """Mo shared index DB va co ban table image_fingerprints (da duoc tao trong _init_db)."""
     conn = sqlite3.connect(INDEX_DB_PATH, timeout=_cfg_sqlite_timeout("sqlite_timeout_10", 10.0))
     try:
+        conn.execute("SELECT 1 FROM image_fingerprints LIMIT 1").fetchone()
+        return conn
+    except sqlite3.OperationalError:
+        pass
+    try:
         conn.execute("""CREATE TABLE IF NOT EXISTS image_fingerprints (
             path TEXT PRIMARY KEY,
             source_version TEXT NOT NULL DEFAULT '',
@@ -19754,7 +20171,7 @@ def api_fingerprint_pending():
             LEFT JOIN image_fingerprints fp ON fp.path = f.path
             WHERE f.is_dir=0
               AND (fp.path IS NULL OR fp.size<>f.size OR fp.mtime<>f.mtime OR fp.ahash='' OR fp.ahash IS NULL)
-              AND lower(f.mime) LIKE 'image/%'
+              AND f.mime >= 'image/' AND f.mime < 'image0'
             ORDER BY f.path
             LIMIT ?
         """, (limit,)).fetchall()
@@ -19833,18 +20250,27 @@ def api_fingerprint_lookup():
     conn = _fingerprint_db()
     try:
         results = {}
+        clean_paths = []
         for p in paths:
-            try:
-                if not isinstance(p, str) or ".." in p or "\\" in p:
-                    continue
-                if p.startswith("/webdav/"):
-                    p = p[len("/webdav/"):]
-                row = conn.execute("SELECT ahash,source_version,size,mtime FROM image_fingerprints WHERE path=?", (p,)).fetchone()
-                if row and row[0]:
-                    results["/webdav/" + p] = {"ahash": row[0], "source_version": row[1] or "",
-                                               "size": row[2], "mtime": row[3]}
-            except Exception:
+            if not isinstance(p, str) or not p or ".." in p or "\\" in p:
                 continue
+            if p.startswith("/webdav/"):
+                p = p[len("/webdav/"):]
+            if p:
+                clean_paths.append(p)
+        if clean_paths:
+            unique_paths = sorted(set(clean_paths))
+            placeholders = ",".join(["?"] * len(unique_paths))
+            rows = conn.execute(
+                "SELECT path,ahash,source_version,size,mtime FROM image_fingerprints WHERE path IN (%s)" % placeholders,
+                tuple(unique_paths),
+            ).fetchall()
+            for r_path, r_ahash, r_sv, r_sz, r_mt in rows:
+                if r_ahash:
+                    results["/webdav/" + r_path] = {
+                        "ahash": r_ahash, "source_version": r_sv or "",
+                        "size": r_sz, "mtime": r_mt,
+                    }
     finally:
         if conn is not None:
             conn.close()
@@ -20176,7 +20602,8 @@ def api_lan_whitelist_get():
     """L?y danh sách IP/subnet trong LAN whitelist."""
     return jsonify({
         "ips": sorted(list(_lan_whitelist)),
-        "subnets": sorted(_lan_subnets)
+        "subnets": sorted(_lan_subnets),
+        "devices": [{"ip": ip, "mac": mac} for ip, mac in sorted(_lan_whitelist_devices.items())]
     })
 
 @app.route("/api/lan/whitelist", methods=["POST"])
@@ -20184,9 +20611,12 @@ def api_lan_whitelist_get():
 def api_lan_whitelist_add():
     """Th?m IP hoac subnet vao LAN whitelist + tu dong mo iptables.
     Body: {"ip": "192.168.1.100"} hoac {"subnet": "192.168.1.0/24"}"""
-    data = request.json or {}
-    ip = data.get("ip", "").strip()
-    subnet = data.get("subnet", "").strip()
+    data = request.get_json(silent=True) or {}
+    kind = data.get("kind", "")
+    value = str(data.get("value", "")).strip()
+    ip = str(data.get("ip", value if kind == "ip" else "")).strip()
+    subnet = str(data.get("subnet", value if kind == "subnet" else "")).strip()
+    mac = _normalized_mac(data.get("mac", value if kind == "mac" else ""))
 
     # FIX-AUDIT-BUG2: validate IP/CIDR truoc khi persist + ap iptables.
     # Ban cu nhan gia tri thoa mai tu JSON -> ghi rác vao _lan_whitelist /
@@ -20208,25 +20638,33 @@ def api_lan_whitelist_add():
     elif ip:
         if not _validate_ip(ip):
             return jsonify({"error": "IP không hợp lệ (mong đợi IPv4, vd 192.168.1.100)"}), 400
+        if data.get("mac") and not _validate_mac(data.get("mac")):
+            return jsonify({"error": "MAC không hợp lệ (mong đợi aa:bb:cc:dd:ee:ff)"}), 400
+        mac = _normalized_mac(data.get("mac")) or _lan_whitelist_devices.get(ip, "")
         try:
-            _set_app_firewall_source(ip, allowed=True)
+            _set_app_firewall_source(ip, allowed=True, mac=mac or None)
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning("[Firewall] Cannot update app rule for %s: %s", ip, e)
             return jsonify({"error": "Firewall unavailable"}), 503
         _lan_whitelist.add(ip)
+        if mac:
+            _lan_whitelist_devices[ip] = mac
         _save_lan_whitelist()
-        return jsonify({"result": "ok", "added_ip": ip})
+        return jsonify({"result": "ok", "added_ip": ip, "added_mac": mac or None})
     else:
-        return jsonify({"error": "Thiếu IP hoặc subnet"}), 400
+        return jsonify({"error": "Thiếu IP/subnet; MAC whitelist phải đi kèm IP"}), 400
 
 @app.route("/api/lan/whitelist", methods=["DELETE"])
 @requires_admin
 def api_lan_whitelist_remove():
     """Xo? IP hoac subnet khoi LAN whitelist + go iptables rule tuong ung.
     Body: {"ip": "..."} hoac {"subnet": "..."}"""
-    data = request.json or {}
-    ip = data.get("ip", "").strip()
-    subnet = data.get("subnet", "").strip()
+    data = request.get_json(silent=True) or {}
+    kind = data.get("kind", "")
+    value = str(data.get("value", "")).strip()
+    ip = str(data.get("ip", value if kind == "ip" else "")).strip()
+    subnet = str(data.get("subnet", value if kind == "subnet" else "")).strip()
+    mac = _normalized_mac(data.get("mac", value if kind == "mac" else ""))
     
     if subnet and subnet in _lan_subnets:
         try:
@@ -20237,17 +20675,30 @@ def api_lan_whitelist_remove():
         _lan_subnets.remove(subnet)
         _save_lan_whitelist()
         return jsonify({"result": "ok", "removed_subnet": subnet})
+    elif mac and mac in _lan_whitelist_devices.values():
+        matched_ips = [key for key, item in _lan_whitelist_devices.items() if item == mac]
+        for device_ip in matched_ips:
+            try:
+                _set_app_firewall_source(device_ip, allowed=False, mac=mac)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                log.warning("[Firewall] Cannot remove MAC rule for %s: %s", mac, e)
+                return jsonify({"error": "Firewall unavailable"}), 503
+            _lan_whitelist_devices.pop(device_ip, None)
+            _lan_whitelist.discard(device_ip)
+        _save_lan_whitelist()
+        return jsonify({"result": "ok", "removed_mac": mac})
     elif ip and ip in _lan_whitelist:
         try:
-            _set_app_firewall_source(ip, allowed=False)
+            _set_app_firewall_source(ip, allowed=False, mac=_lan_whitelist_devices.get(ip))
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning("[Firewall] Cannot update app rule for %s: %s", ip, e)
             return jsonify({"error": "Firewall unavailable"}), 503
         _lan_whitelist.discard(ip)
+        _lan_whitelist_devices.pop(ip, None)
         _save_lan_whitelist()
         return jsonify({"result": "ok", "removed_ip": ip})
     else:
-        return jsonify({"error": "IP/subnet không tồn tại trong whitelist"}), 404
+        return jsonify({"error": "IP/subnet/MAC không tồn tại trong whitelist"}), 404
 
 # ============ TAILSCALE WATCHDOG ============
 _tailscale_restart_count = 0
@@ -21993,12 +22444,52 @@ def _fan_change_delay(target, applied):
     return 1
 
 
+def _fan_current_percent():
+    try:
+        with open(os.path.join(PWM_PATH, "enable")) as f:
+            if f.read().strip() != "1":
+                return 0
+        with open(os.path.join(PWM_PATH, "duty_cycle")) as f:
+            duty = int(f.read().strip())
+        with open(os.path.join(PWM_PATH, "period")) as f:
+            period = max(1, int(f.read().strip()))
+        return max(0, min(100, int(round(100.0 * duty / period))))
+    except Exception:
+        return None
+
+
+def _fan_decide_target(settings, cpu_temp, hdd_temp, current_percent):
+    mode = str(settings.get("mode", "auto") or "auto").strip().lower()
+    if mode == "off":
+        return 0
+    if mode == "on":
+        return 100
+    on_temp = float(settings.get("on_temp", FAN_DEFAULT_ON_TEMP))
+    off_temp = float(settings.get("off_temp", FAN_DEFAULT_OFF_TEMP))
+    if off_temp >= on_temp:
+        off_temp = max(28.0, on_temp - 3.0)
+    control_temp = hdd_temp if hdd_temp > 0 else max(0.0, cpu_temp - 15.0)
+    if cpu_temp >= FAN_CPU_FORCE_ON_TEMP or (hdd_temp > 0 and hdd_temp >= FAN_HDD_FORCE_ON_TEMP):
+        return 100
+    if control_temp >= on_temp + 10.0:
+        return 100
+    if control_temp >= on_temp + 5.0:
+        return 60
+    if control_temp >= on_temp:
+        return 30
+    if control_temp <= off_temp:
+        return 0
+    if current_percent in (None, 0):
+        return 0
+    return current_percent if mode == "custom" else min(current_percent, 30)
+
+
 def _fan_controller_watchdog():
     """Delay stopping the fan until the drive stays cool for ten minutes."""
     last_mode = None
     last_target_percent = None
     target_since_ts = 0.0
-    last_applied_percent = None
+    last_applied_percent = _fan_current_percent()
 
     try:
         run_cmd(["systemctl", "stop", "fan.service"])
@@ -22042,11 +22533,6 @@ def _fan_controller_watchdog():
                 time.sleep(1)
                 continue
 
-            on_temp = float(settings.get("on_temp", FAN_DEFAULT_ON_TEMP))
-            off_temp = float(settings.get("off_temp", FAN_DEFAULT_OFF_TEMP))
-            if off_temp >= on_temp:
-                off_temp = max(28.0, on_temp - 3.0)
-
             cpu_temp = _fan_temp_value(get_cpu_temp())
             hdd_temp = _fan_temp_value(get_hdd_temp())
             
@@ -22060,43 +22546,12 @@ def _fan_controller_watchdog():
                 # trực tiếp với on_temp của HDD (thường 42°C) để tránh nháy quạt giật cục.
                 control_temp = max(0.0, cpu_temp - 15.0)
 
+            on_temp = float(settings.get("on_temp", FAN_DEFAULT_ON_TEMP))
+            off_temp = float(settings.get("off_temp", FAN_DEFAULT_OFF_TEMP))
+            if off_temp >= on_temp:
+                off_temp = max(28.0, on_temp - 3.0)
             force_hot = cpu_temp >= FAN_CPU_FORCE_ON_TEMP or (hdd_temp > 0 and hdd_temp >= FAN_HDD_FORCE_ON_TEMP)
-            if force_hot:
-                target_percent = 100
-            elif mode == "custom":
-                # Logic Chế độ Tùy Chỉnh (Custom Mode):
-                # - Đến mốc trên (>= on_temp) mới BẬT quạt.
-                # - Đến mốc dưới (<= off_temp) mới DỪNG quạt.
-                # - Ở giữa khoảng (off_temp < temp < on_temp): nếu quạt đang tắt -> KHÔNG CHẠY (0%).
-                if control_temp >= on_temp + 10.0:
-                    target_percent = 100
-                elif control_temp >= on_temp + 5.0:
-                    target_percent = 60
-                elif control_temp >= on_temp:
-                    target_percent = 30
-                elif control_temp <= off_temp:
-                    target_percent = 0
-                else:
-                    if last_applied_percent in (0, None):
-                        target_percent = 0  # Chưa chạm mốc trên -> KHÔNG CHẠY
-                    else:
-                        target_percent = last_applied_percent  # Đang chạy -> giữ nguyên cho tới khi <= off_temp
-            else:
-                # Logic Chế độ Tự động (Auto Mode)
-                if control_temp >= on_temp + 10.0:
-                    target_percent = 100
-                elif control_temp >= on_temp + 5.0:
-                    target_percent = 60
-                elif control_temp >= on_temp:
-                    target_percent = 30
-                elif control_temp <= off_temp:
-                    target_percent = 0
-                else:
-                    if last_applied_percent in (0, None):
-                        target_percent = 0
-                    else:
-                        target_percent = min(last_applied_percent, 30)
-
+            target_percent = _fan_decide_target(settings, cpu_temp, hdd_temp, last_applied_percent)
             if mode != last_mode:
                 last_target_percent = None
                 target_since_ts = 0.0
@@ -22149,12 +22604,10 @@ def _restore_fan_state_on_boot():
             log.info("[Fan] Kh?i ph?c tr?ng th?i B?T 100%% t? /opt/fan_custom.json")
         elif mode == "custom":
             run_cmd(["systemctl", "stop", "fan.service"])
-            _pwm_apply_off()
-            log.info("[Fan] Khởi phục trạng thái TÙY CHỈNH -> tắt quạt ban đầu, watchdog sẽ đo nhiệt độ để bật khi cần")
+            log.info("[Fan] Giữ PWM hiện tại; watchdog tiếp tục với trạng thái thực tế")
         else:
             run_cmd(["systemctl", "stop", "fan.service"])
-            _pwm_apply_off()
-            log.info("[Fan] Khởi phục trạng thái TỰ ĐỘNG -> tắt quạt ban đầu, watchdog sẽ đo nhiệt độ để bật khi cần")
+            log.info("[Fan] Giữ PWM hiện tại; watchdog tiếp tục với trạng thái thực tế")
     except Exception as e:
         log.warning("[Fan] Kh?ng kh?i ph?c ???c tr?ng th?i: %s", e)
 if __name__ == "__main__":

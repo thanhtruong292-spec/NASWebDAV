@@ -552,6 +552,15 @@ pub unsafe extern "C" fn nas_hasher_extract_zip_json(
     archive_ptr: *const c_char,
     dest_ptr: *const c_char,
 ) -> *mut c_char {
+    nas_hasher_extract_zip_progress_json(archive_ptr, dest_ptr, None)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nas_hasher_extract_zip_progress_json(
+    archive_ptr: *const c_char,
+    dest_ptr: *const c_char,
+    progress: Option<extern "C" fn(u64)>,
+) -> *mut c_char {
     ffi_guard(std::ptr::null_mut(), || {
         if archive_ptr.is_null() || dest_ptr.is_null() {
             return std::ptr::null_mut();
@@ -564,7 +573,11 @@ pub unsafe extern "C" fn nas_hasher_extract_zip_json(
             Ok(s) => s,
             Err(_) => return std::ptr::null_mut(),
         };
-        let res = match extract_zip_safe(Path::new(archive_str), Path::new(dest_str)) {
+        let res = match archive_worker::extract_zip_with_progress(Path::new(archive_str), Path::new(dest_str), |bytes| {
+            if let Some(callback) = progress {
+                callback(bytes);
+            }
+        }) {
             Ok(r) => r,
             Err(_) => return std::ptr::null_mut(),
         };

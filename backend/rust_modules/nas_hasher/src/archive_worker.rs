@@ -65,6 +65,14 @@ pub struct TarBatchResult {
 
 /// Giải nén ZIP an toàn tuyệt đối chống Zip-Slip và Symlink attack (chuẩn C-ABI).
 pub fn extract_zip_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtractResult, String> {
+    extract_zip_with_progress(archive_path, dest_dir, |_| {})
+}
+
+pub fn extract_zip_with_progress(
+    archive_path: &Path,
+    dest_dir: &Path,
+    mut progress: impl FnMut(u64),
+) -> Result<ZipExtractResult, String> {
     if !archive_path.is_file() {
         return Err("Archive file not found".into());
     }
@@ -79,6 +87,7 @@ pub fn extract_zip_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
 
     let mut files_count = 0u64;
     let mut bytes_count = 0u64;
+    let mut last_update = 0u64;
     let mut buf = [0u8; 65536]; // 64KB buffer
 
     for i in 0..zip.len() {
@@ -120,6 +129,10 @@ pub fn extract_zip_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
                 }
                 out_file.write_all(&buf[..n]).map_err(|e| format!("Write file error: {}", e))?;
                 bytes_count += n as u64;
+                if bytes_count - last_update >= 1024 * 1024 {
+                    progress(bytes_count);
+                    last_update = bytes_count;
+                }
             }
             files_count += 1;
         }
@@ -131,10 +144,18 @@ pub fn extract_zip_safe(archive_path: &Path, dest_dir: &Path) -> Result<ZipExtra
         crate::duplicates::advise_consumed(reader.get_ref(), metadata.len(), &mut advised);
     }
 
+    progress(bytes_count);
     Ok(ZipExtractResult {
         files_extracted: files_count,
         bytes_extracted: bytes_count,
     })
+}
+
+fn zip_options_for_size(file_size: u64) -> SimpleFileOptions {
+    // 1 MiB headroom covers worst-case Deflate stored-block expansion (~320 KiB at 4 GiB)
+    SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .large_file(file_size >= 0xFFF0_0000)
 }
 
 /// Nén một thư mục thành file ZIP bằng thuật toán Deflate tối ưu tốc độ và dung lượng.
@@ -150,8 +171,7 @@ pub fn create_zip_from_dir(src_dir: &Path, dst_zip: &Path) -> Result<ZipCreateRe
 
     let out_file = File::create(dst_zip).map_err(|e| format!("Cannot create zip file: {}", e))?;
     let mut zip_writer = ZipWriter::new(BufWriter::new(out_file));
-    let options = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated);
+    let dir_options = zip_options_for_size(0);
 
     let src_canonical = fs::canonicalize(src_dir).map_err(|e| format!("Canonicalize failed: {}", e))?;
     let parent_dir = src_canonical.parent().unwrap_or(&src_canonical);
@@ -175,10 +195,11 @@ pub fn create_zip_from_dir(src_dir: &Path, dst_zip: &Path) -> Result<ZipCreateRe
 
         if path.is_dir() {
             let dir_name = if rel_str.ends_with('/') { rel_str } else { format!("{}/", rel_str) };
-            zip_writer.add_directory(&dir_name, options).map_err(|e| format!("Zip add dir error: {}", e))?;
+            zip_writer.add_directory(&dir_name, dir_options).map_err(|e| format!("Zip add dir error: {}", e))?;
         } else if path.is_file() {
-            zip_writer.start_file(&rel_str, options).map_err(|e| format!("Zip start file error: {}", e))?;
             let mut f = File::open(path).map_err(|e| format!("Cannot open file {:?}: {}", path, e))?;
+            let file_len = f.metadata().map(|m| m.len()).unwrap_or(0);
+            zip_writer.start_file(&rel_str, zip_options_for_size(file_len)).map_err(|e| format!("Zip start file error: {}", e))?;
             let mut consumed = 0;
             let mut advised = 0;
             loop {
@@ -860,5 +881,32 @@ mod tests {
         );
         assert!(restore_dir.join("manifest.json").is_file());
         let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn test_zip_options_enables_zip64_for_4gb_boundary_files() {
+        let mut small_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = ZipWriter::new(&mut small_buf);
+            zw.start_file("small.bin", zip_options_for_size(1024)).unwrap();
+            zw.write_all(b"abcd").unwrap();
+            zw.finish().unwrap();
+        }
+        let small_bytes = small_buf.into_inner();
+        let small_ver = u16::from_le_bytes([small_bytes[4], small_bytes[5]]);
+        assert_eq!(small_ver, 20);
+
+        let mut large_buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = ZipWriter::new(&mut large_buf);
+            zw.start_file("4k_video.mp4", zip_options_for_size(0xFFF0_0000)).unwrap();
+            zw.write_all(b"abcd").unwrap();
+            zw.finish().unwrap();
+        }
+        let large_bytes = large_buf.into_inner();
+        let large_ver = u16::from_le_bytes([large_bytes[4], large_bytes[5]]);
+        let extra_len = u16::from_le_bytes([large_bytes[28], large_bytes[29]]);
+        assert_eq!(large_ver, 45);
+        assert!(extra_len >= 20);
     }
 }

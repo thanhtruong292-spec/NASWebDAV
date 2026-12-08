@@ -31,6 +31,32 @@ def _source_nodes(*names):
     return nodes
 
 
+def test_fan_corrects_inverted_pwm_before_enabling_and_keeps_normal_polarity(tmp_path):
+    writes = []
+
+    def write(node, value):
+        if node == "polarity":
+            assert (tmp_path / "enable").read_text() == "0"
+        writes.append((node, value))
+        (tmp_path / node).write_text(str(value))
+        return True
+
+    for node, value in (("polarity", "inversed"), ("enable", "1"), ("period", "10000")):
+        (tmp_path / node).write_text(value)
+    ns = dict(os=os, threading=threading, PWM_PATH=str(tmp_path), _pwm_write=write,
+              _fan_power_set=lambda enabled: None, _pwm_export_if_needed=lambda: None,
+              _fan_pwm_duty=lambda pct: pct * 100, _fan_previous_state=lambda: None, _record_applied_fan=lambda *args: None)
+    nodes = _source_nodes("_fan_pwm_lock", "_pwm_prepare_normal", "_pwm_apply_level",
+                          "_pwm_apply_running", "_pwm_apply_off")
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), "exec"), ns)
+    ns["_pwm_apply_level"](30)
+    assert writes == [("enable", 0), ("polarity", "normal"), ("duty_cycle", 3000), ("enable", 1)]
+    writes.clear()
+    ns["_pwm_apply_level"](100)
+    ns["_pwm_apply_off"]()
+    assert writes == [("duty_cycle", 10000), ("enable", 1), ("duty_cycle", 0), ("enable", 0)]
+
+
 def test_real_request_stamp_does_not_make_work_claim_look_like_user_activity(tmp_path):
     db_path = str(tmp_path / "catalogue.sqlite")
     root = str(tmp_path / "webdav")
@@ -155,11 +181,11 @@ def test_fan_only_stops_after_ten_continuous_cool_minutes():
               run_cmd=lambda args: "", _load_fan_settings=lambda: {"mode":"custom"},
               _fan_temp_value=float, get_cpu_temp=lambda: 40, get_hdd_temp=lambda: current[0][1],
               FAN_DEFAULT_ON_TEMP=39, FAN_DEFAULT_OFF_TEMP=35, FAN_CPU_FORCE_ON_TEMP=75,
-              FAN_HDD_FORCE_ON_TEMP=60, _cache_lock=threading.Lock(), _status_cache={},
+              FAN_HDD_FORCE_ON_TEMP=60, _fan_current_percent=lambda: 0, _cache_lock=threading.Lock(), _status_cache={},
               _fan_rpm_for_percent=lambda pct: 0, _fan_status_for_percent=str,
               _pwm_apply_level=lambda pct: applied.append((current[0][0], pct)),
               log=__import__("logging").getLogger("fan-test"))
-    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_controller_watchdog"),
+    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_current_percent", "_fan_decide_target", "_fan_controller_watchdog"),
                             type_ignores=[]), str(SOURCE), "exec"), ns)
     try:
         ns["_fan_controller_watchdog"]()
@@ -184,11 +210,11 @@ def test_fan_does_not_blip_when_hdd_temp_unavailable_or_in_hysteresis():
               run_cmd=lambda args: "", _load_fan_settings=lambda: {"mode": "custom", "on_temp": 42.0, "off_temp": 40.0},
               _fan_temp_value=float, get_cpu_temp=lambda: 45.0, get_hdd_temp=lambda: current[0][1],
               FAN_DEFAULT_ON_TEMP=42.0, FAN_DEFAULT_OFF_TEMP=40.0, FAN_CPU_FORCE_ON_TEMP=75.0,
-              FAN_HDD_FORCE_ON_TEMP=60.0, _cache_lock=threading.Lock(), _status_cache={},
+              FAN_HDD_FORCE_ON_TEMP=60.0, _fan_current_percent=lambda: 0, _cache_lock=threading.Lock(), _status_cache={},
               _fan_rpm_for_percent=lambda pct: 0, _fan_status_for_percent=str,
               _pwm_apply_level=lambda pct: applied.append((current[0][0], pct)),
               log=__import__("logging").getLogger("fan-test"))
-    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_controller_watchdog"),
+    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_current_percent", "_fan_decide_target", "_fan_controller_watchdog"),
                             type_ignores=[]), str(SOURCE), "exec"), ns)
     try:
         ns["_fan_controller_watchdog"]()
@@ -235,12 +261,12 @@ def test_switch_from_manual_on_keeps_fan_running_for_cooldown():
               _load_fan_settings=lambda: {"mode":tick[0][1]}, get_hdd_temp=lambda: 39,
               get_cpu_temp=lambda: 38, _fan_temp_value=float, _cache_lock=threading.Lock(),
               _status_cache={}, FAN_DEFAULT_ON_TEMP=42, FAN_DEFAULT_OFF_TEMP=40,
-              FAN_CPU_FORCE_ON_TEMP=75, FAN_HDD_FORCE_ON_TEMP=60, run_cmd=lambda args: None,
+              FAN_CPU_FORCE_ON_TEMP=75, FAN_HDD_FORCE_ON_TEMP=60, _fan_current_percent=lambda: 0 if tick[0][1] != "on" else 100, run_cmd=lambda args: None,
               _fan_rpm_for_percent=int, _fan_status_for_percent=str,
               _pwm_apply_on=lambda **kwargs: outputs.append((tick[0][0], 100)),
               _pwm_apply_level=lambda value: outputs.append((tick[0][0], value)),
               log=__import__("logging").getLogger("fan-test"))
-    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_controller_watchdog"),
+    exec(compile(ast.Module(body=_source_nodes("_fan_change_delay", "_fan_current_percent", "_fan_decide_target", "_fan_controller_watchdog"),
                             type_ignores=[]), str(SOURCE), "exec"), ns)
     try:
         ns["_fan_controller_watchdog"]()

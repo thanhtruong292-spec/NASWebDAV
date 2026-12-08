@@ -294,3 +294,59 @@ def test_api_fast_search_uses_rust_verified_pipeline_and_keeps_fts_synced(tmp_pa
 
     # Catalogue revision advanced on stat-only update AND FTS5 sidecar stayed in sync
     assert rust_bridge.fts_sidecar_is_current(str(db_path)) is True
+
+
+def test_search_requires_auth_and_batch_mutation_coalesces_db_commits(tmp_path, monkeypatch):
+    import backend.nas_api_server as nas_api_server
+
+    pub_root = tmp_path / "public"
+    pub_root.mkdir()
+    (pub_root / "a.txt").write_bytes(b"alpha")
+    (pub_root / "b.txt").write_bytes(b"beta")
+
+    db_path = tmp_path / "coalesce.db"
+    monkeypatch.setattr(nas_api_server, "INDEX_DB_PATH", str(db_path))
+    monkeypatch.setattr(nas_api_server, "_get_webdav_public_dir", lambda: str(pub_root))
+    monkeypatch.setattr(nas_api_server, "_ip_in_whitelist", lambda ip: False)
+    monkeypatch.setattr(nas_api_server, "_refresh_authorized_ips_cache", lambda: set())
+    monkeypatch.setattr(nas_api_server, "check_auth", lambda u, p: (u, p) == ("admin", "secret"))
+
+    nas_api_server._init_index_db()
+
+    with nas_api_server.app.test_client() as client:
+        unauth = client.get("/api/search?q=alpha", environ_base={"REMOTE_ADDR": "203.0.113.55"})
+        assert unauth.status_code == 401
+
+        auth_hdr = {"Authorization": "Basic YWRtaW46c2VjcmV0"}
+        ok_search = client.get("/api/search?q=alpha", headers=auth_hdr, environ_base={"REMOTE_ADDR": "203.0.113.55"})
+        assert ok_search.status_code in (200, 503)
+
+        orig_hash_db = nas_api_server._hash_db
+        open_calls = []
+
+        def counted_hash_db():
+            open_calls.append(1)
+            return orig_hash_db()
+
+        fts_calls = []
+        monkeypatch.setattr(nas_api_server, "_hash_db", counted_hash_db)
+        if getattr(nas_api_server, "rust_bridge", None) is not None:
+            monkeypatch.setattr(nas_api_server.rust_bridge, "schedule_fts_rebuild", lambda p: fts_calls.append(p))
+
+        batch_resp = client.post(
+            "/api/files/sync_mutation",
+            headers=auth_hdr,
+            json={
+                "mutations": [
+                    {"action": "create", "new_path": "a.txt"},
+                    {"action": "invalid_op", "new_path": "bad.txt"},
+                    {"action": "create", "new_path": "b.txt"},
+                ]
+            },
+        )
+        assert batch_resp.status_code == 207
+        payload = batch_resp.get_json()
+        assert payload["synced"] == 2
+        assert payload["failed"] == 1
+        assert len(open_calls) == 1
+        assert len(fts_calls) <= 1

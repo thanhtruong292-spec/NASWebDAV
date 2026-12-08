@@ -532,7 +532,10 @@ def _init_indexer_lib():
         return False
 
 
-_INDEXER_FAST_OPS = frozenset(("search", "search_verified", "photos_timeline", "media_page", "recent_media"))
+_INDEXER_FAST_OPS = frozenset((
+    "search", "search_verified", "photos_timeline", "media_page", "recent_media",
+    "scan_directory", "top_dirs_usage", "storage_summary",
+))
 _INDEXER_RPC_LANES = {
     "read": {"lock": threading.Lock(), "proc": None},
     "batch": {"lock": threading.Lock(), "proc": None},
@@ -1321,36 +1324,35 @@ def reconcile_index_directory(db_path, root, parent, generation, saved_stamp, st
 def scan_directory_entries(dir_path, rel_prefix=""):
     """
     Quét 1 thư mục bằng Rust C-ABI (`read_dir` + `lstat` + `remove_diacritics` + MIME O(1)).
-    Trả về dict {"entries": [...], "special": [...]} hoặc None để caller fallback về Python.
+    Ưu tiên gọi trực tiếp C-ABI zero-GIL trong tiến trình (không chạm SQLite, không kẹt khóa RPC batch);
+    chỉ fallback sang `nas_indexer rpc` khi chưa nạp được thư viện chia sẻ.
     """
+    if not dir_path or not os.path.isdir(dir_path):
+        return None
+    if _init_indexer_lib() and hasattr(_INDEXER_LIB, "nas_indexer_scan_dir_json"):
+        ptr = None
+        try:
+            ptr = _INDEXER_LIB.nas_indexer_scan_dir_json(
+                str(dir_path).encode("utf-8"),
+                str(rel_prefix or "").encode("utf-8")
+            )
+            if ptr:
+                raw_json = ctypes.string_at(ptr).decode("utf-8", errors="ignore")
+                return json.loads(raw_json)
+        except Exception as e:
+            log.warning("Rust scan_directory_entries C-ABI failed, fallback to RPC: %s", e)
+        finally:
+            if ptr and hasattr(_INDEXER_LIB, "nas_indexer_free_string"):
+                try:
+                    _INDEXER_LIB.nas_indexer_free_string(ptr)
+                except Exception:
+                    pass
     handled, result = _call_indexer_rpc({
         "op": "scan_directory", "root": dir_path, "after_path": rel_prefix,
     })
     if handled:
         return result if isinstance(result, dict) else None
-    if not _init_indexer_lib() or not hasattr(_INDEXER_LIB, "nas_indexer_scan_dir_json"):
-        return None
-    if not dir_path or not os.path.isdir(dir_path):
-        return None
-    ptr = None
-    try:
-        ptr = _INDEXER_LIB.nas_indexer_scan_dir_json(
-            str(dir_path).encode("utf-8"),
-            str(rel_prefix or "").encode("utf-8")
-        )
-        if not ptr:
-            return None
-        raw_json = ctypes.string_at(ptr).decode("utf-8", errors="ignore")
-        return json.loads(raw_json)
-    except Exception as e:
-        log.warning("Rust scan_directory_entries failed, fallback to python: %s", e)
-        return None
-    finally:
-        if ptr and hasattr(_INDEXER_LIB, "nas_indexer_free_string"):
-            try:
-                _INDEXER_LIB.nas_indexer_free_string(ptr)
-            except Exception:
-                pass
+    return None
 
 
 def query_recent_media(db_path, kind, scope="", limit=100):
@@ -1557,7 +1559,7 @@ def read_batch_exif(filepaths, workers=4):
     return results
 
 
-def extract_zip_safe_rust(archive_path, dest_dir):
+def extract_zip_safe_rust(archive_path, dest_dir, progress=None):
     """
     Giải nén file ZIP bằng Rust C-ABI với bảo vệ an toàn chống Zip-Slip và Symlink traversal.
     Trả về số file đã giải nén (int) hoặc None nếu cần fallback về Python.
@@ -1565,17 +1567,29 @@ def extract_zip_safe_rust(archive_path, dest_dir):
     if not archive_path or not os.path.isfile(archive_path) or not dest_dir:
         return None
     if _init_rust_bridge() and hasattr(_RUST_LIB, "nas_hasher_extract_zip_json"):
+        extractor = _RUST_LIB.nas_hasher_extract_zip_json
+        callback_args = ()
+        if progress is not None:
+            extractor = getattr(_RUST_LIB, "nas_hasher_extract_zip_progress_json", None)
+            if extractor is None:
+                return None
+            callback_type = ctypes.CFUNCTYPE(None, ctypes.c_uint64)
+            extractor.argtypes = [ctypes.c_char_p, ctypes.c_char_p, callback_type]
+            extractor.restype = ctypes.c_void_p
+            callback_args = (callback_type(progress),)
         ptr = None
         try:
-            ptr = _RUST_LIB.nas_hasher_extract_zip_json(
+            ptr = extractor(
                 str(archive_path).encode("utf-8"),
-                str(dest_dir).encode("utf-8")
+                str(dest_dir).encode("utf-8"), *callback_args
             )
             if ptr:
                 raw_json = ctypes.string_at(ptr).decode("utf-8", errors="ignore")
                 data = json.loads(raw_json)
                 return int(data.get("files_extracted", 0))
         except Exception as e:
+            if progress is not None:
+                raise
             log.warning("Rust extract_zip failed, fallback to python: %s", e)
         finally:
             if ptr and hasattr(_RUST_LIB, "nas_hasher_free_string"):
@@ -1583,6 +1597,8 @@ def extract_zip_safe_rust(archive_path, dest_dir):
                     _RUST_LIB.nas_hasher_free_string(ptr)
                 except Exception:
                     pass
+        if progress is not None:
+            raise ValueError("Không thể giải nén ZIP. Kiểm tra tệp, dung lượng trống và quyền ghi trên NAS.")
     return None
 
 

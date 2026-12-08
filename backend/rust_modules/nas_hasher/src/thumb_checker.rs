@@ -2,7 +2,7 @@ use md5::{Digest, Md5};
 use rayon::prelude::*;
 use serde::Serialize;
 use sha2::Sha256;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,9 +12,51 @@ pub struct ThumbExistsBatchResult {
     pub source_versions: BTreeMap<String, String>,
 }
 
-fn compute_thumb_path(base_real: &str, thumb_dir_name: &str, source: &Path) -> PathBuf {
+fn build_parent_canon_map<'a>(
+    base: &Path,
+    rel_iter: impl Iterator<Item = &'a str>,
+) -> HashMap<PathBuf, PathBuf> {
+    let mut map = HashMap::new();
+    if let Ok(canon_base) = fs::canonicalize(base) {
+        map.insert(base.to_path_buf(), canon_base);
+    }
+    for rel in rel_iter {
+        if rel.is_empty() {
+            continue;
+        }
+        if let Some(parent) = base.join(rel).parent() {
+            if !map.contains_key(parent) {
+                let canon = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+                map.insert(parent.to_path_buf(), canon);
+            }
+        }
+    }
+    map
+}
+
+fn compute_thumb_path_cached(
+    base_real: &str,
+    thumb_dir_name: &str,
+    source: &Path,
+    parent_canon_map: Option<&HashMap<PathBuf, PathBuf>>,
+) -> PathBuf {
     let base = Path::new(base_real);
-    let canonical = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
+    let is_symlink = fs::symlink_metadata(source)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    let canonical = if is_symlink {
+        fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf())
+    } else if let (Some(map), Some(parent), Some(fname)) =
+        (parent_canon_map, source.parent(), source.file_name())
+    {
+        if let Some(canon_parent) = map.get(parent) {
+            canon_parent.join(fname)
+        } else {
+            fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf())
+        }
+    } else {
+        fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf())
+    };
     let hash_input = match canonical.strip_prefix(base) {
         Ok(rel) if !rel.as_os_str().is_empty() && base_real.contains("New folder") => {
             format!("New folder/{}", rel.to_string_lossy())
@@ -24,6 +66,10 @@ fn compute_thumb_path(base_real: &str, thumb_dir_name: &str, source: &Path) -> P
     };
     let digest = Md5::digest(hash_input.as_bytes());
     base.join(thumb_dir_name).join(format!("{}.jpg", hex::encode(digest)))
+}
+
+fn compute_thumb_path(base_real: &str, thumb_dir_name: &str, source: &Path) -> PathBuf {
+    compute_thumb_path_cached(base_real, thumb_dir_name, source, None)
 }
 
 #[cfg(unix)]
@@ -135,12 +181,14 @@ pub fn check_thumbs_exists_batch(
     if items.is_empty() {
         return ThumbExistsBatchResult::default();
     }
+    let base_path = Path::new(base_real);
+    let parent_map = build_parent_canon_map(base_path, items.iter().map(|(_, r)| r.as_str()));
     let run = || {
         items
             .par_iter()
             .filter_map(|(webdav_p, rel_p)| {
-                let full_src = Path::new(base_real).join(rel_p);
-                let thumb_p = compute_thumb_path(base_real, thumb_dir_name, &full_src);
+                let full_src = base_path.join(rel_p);
+                let thumb_p = compute_thumb_path_cached(base_real, thumb_dir_name, &full_src, Some(&parent_map));
                 let (is_cur, ver_opt) = check_one_thumb(&full_src, &thumb_p, min_size, true);
                 if is_cur {
                     None
@@ -181,6 +229,8 @@ pub fn filter_needs_thumb_flags(
     if rel_paths.is_empty() {
         return Vec::new();
     }
+    let base_path = Path::new(base_real);
+    let parent_map = build_parent_canon_map(base_path, rel_paths.iter().map(|r| r.as_str()));
     let run = || {
         rel_paths
             .par_iter()
@@ -188,8 +238,8 @@ pub fn filter_needs_thumb_flags(
                 if rel_p.is_empty() {
                     return 0u8;
                 }
-                let full_src = Path::new(base_real).join(rel_p);
-                let thumb_p = compute_thumb_path(base_real, thumb_dir_name, &full_src);
+                let full_src = base_path.join(rel_p);
+                let thumb_p = compute_thumb_path_cached(base_real, thumb_dir_name, &full_src, Some(&parent_map));
                 let (is_cur, _) = check_one_thumb(&full_src, &thumb_p, min_size, false);
                 if is_cur { 0u8 } else { 1u8 }
             })

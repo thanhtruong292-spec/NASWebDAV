@@ -67,13 +67,15 @@ def main():
         sys.exit(1)
 
     companion = validate_server_source(LOCAL_PATH)
+    backend_only = "--backend-only" in sys.argv
     drop_in = os.path.join(os.path.dirname(LOCAL_PATH), "systemd", "nas_api.service.d",
                            "50-livestream.conf")
     log_guard = os.path.join(os.path.dirname(__file__), "nas_log_guard.sh")
     watchdog = os.path.join(os.path.dirname(__file__), "nas_api_watchdog.sh")
-    for path in (drop_in, log_guard, watchdog):
-        if not os.path.isfile(path):
-            raise ValueError("Missing deployment file: %s" % path)
+    if not backend_only:
+        for path in (drop_in, log_guard, watchdog):
+            if not os.path.isfile(path):
+                raise ValueError("Missing deployment file: %s" % path)
 
     target = "%s@%s:%s" % (NAS_USER, NAS_HOST, NAS_PATH)
     ssh_target = "%s@%s" % (NAS_USER, NAS_HOST)
@@ -82,9 +84,10 @@ def main():
     run(["scp", LOCAL_PATH, target + ".next"])
     if companion:
         run(["scp", companion, "%s@%s:/opt/nas_work_coordinator.py.next" % (NAS_USER, NAS_HOST)])
-    run(["scp", drop_in, ssh_target + ":/opt/nas_api_livestream.conf.next"])
-    run(["scp", log_guard, ssh_target + ":/opt/nas_log_guard.sh.next"])
-    run(["scp", watchdog, ssh_target + ":/opt/nas_api_watchdog.sh.next"])
+    if not backend_only:
+        run(["scp", drop_in, ssh_target + ":/opt/nas_api_livestream.conf.next"])
+        run(["scp", log_guard, ssh_target + ":/opt/nas_log_guard.sh.next"])
+        run(["scp", watchdog, ssh_target + ":/opt/nas_api_watchdog.sh.next"])
 
     force = "--force" in sys.argv or "--ignore-ffmpeg" in sys.argv
     # Publish the dependency before its importer; running processes keep their loaded module.
@@ -99,12 +102,14 @@ def main():
             'exit 1; fi; fi; '
         )
     publish += "python3 -m py_compile /opt/nas_api_server.py.next; "
-    publish += "bash -n /opt/nas_log_guard.sh.next; "
-    publish += "sh -n /opt/nas_api_watchdog.sh.next; "
+    if not backend_only:
+        publish += "bash -n /opt/nas_log_guard.sh.next; "
+        publish += "sh -n /opt/nas_api_watchdog.sh.next; "
     if companion:
         publish += "python3 -m py_compile /opt/nas_work_coordinator.py.next; chmod 644 /opt/nas_work_coordinator.py.next; mv /opt/nas_work_coordinator.py.next /opt/nas_work_coordinator.py; "
     publish += "chmod 644 /opt/nas_api_server.py.next; mv /opt/nas_api_server.py.next /opt/nas_api_server.py; "
-    publish += "install -D -m 644 /opt/nas_api_livestream.conf.next %s; systemctl daemon-reload" % SERVICE_DROP_IN
+    if not backend_only:
+        publish += "install -D -m 644 /opt/nas_api_livestream.conf.next %s; systemctl daemon-reload" % SERVICE_DROP_IN
     run(["ssh", ssh_target, publish])
 
     print("2. Restarting nas_api_server daemon...")
@@ -113,15 +118,16 @@ def main():
     print("3. Verifying daemon is up...")
     time.sleep(2)
     run(["ssh", ssh_target, "systemctl is-active nas_api"])
-    run(["ssh", ssh_target,
-         "set -eu; install -m 755 /opt/nas_log_guard.sh.next %s; "
-         "install -D -m 750 /opt/nas_api_watchdog.sh.next %s; "
-         "printf '%%s\\n' '*/15 * * * * root %s' > /etc/cron.d/.nas_log_guard.next; "
-         "chmod 644 /etc/cron.d/.nas_log_guard.next; "
-         "mv /etc/cron.d/.nas_log_guard.next /etc/cron.d/nas_log_guard; "
-         "if [ -f /etc/cron.hourly/nas_log_guard ]; then "
-         "mv /etc/cron.hourly/nas_log_guard /etc/cron.hourly/.nas_log_guard.disabled; fi"
-         % (LOG_GUARD_PATH, WATCHDOG_PATH, LOG_GUARD_PATH)])
+    if not backend_only:
+        run(["ssh", ssh_target,
+             "set -eu; install -m 755 /opt/nas_log_guard.sh.next %s; "
+             "install -D -m 750 /opt/nas_api_watchdog.sh.next %s; "
+             "printf '%%s\\n' '*/15 * * * * root %s' > /etc/cron.d/.nas_log_guard.next; "
+             "chmod 644 /etc/cron.d/.nas_log_guard.next; "
+             "mv /etc/cron.d/.nas_log_guard.next /etc/cron.d/nas_log_guard; "
+             "if [ -f /etc/cron.hourly/nas_log_guard ]; then "
+             "mv /etc/cron.hourly/nas_log_guard /etc/cron.hourly/.nas_log_guard.disabled; fi"
+             % (LOG_GUARD_PATH, WATCHDOG_PATH, LOG_GUARD_PATH)])
 
     print("4. Check thumbnail debug logs with:")
     print("   ssh %s 'grep -E \"ThumbImg|ThumbVideo|thumb_err\" /var/log/nas_api.log | tail -20'" % (ssh_target,))

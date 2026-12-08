@@ -345,7 +345,11 @@ pub fn find_duplicates_from_catalogue(
     scan_duplicates(root_dir, min_size, workers, limit, cache_in, cache_out, progress_cb, Some(manifest))
 }
 
-fn catalogue_entry(root: &Path, line: &str) -> Result<(PathBuf, String), String> {
+fn catalogue_entry_cached(
+    root: &Path,
+    line: &str,
+    parent_cache: &mut HashMap<PathBuf, PathBuf>,
+) -> Result<(PathBuf, String), String> {
     let (relative, parent): (String, PathBuf) =
         serde_json::from_str(line).map_err(|err| err.to_string())?;
     if relative.contains('\\') || relative.split('/').any(|part| {
@@ -357,7 +361,17 @@ fn catalogue_entry(root: &Path, line: &str) -> Result<(PathBuf, String), String>
     let parent = parent.canonicalize().map_err(|err| err.to_string())?;
     let logical = root.join(&relative);
     let logical_parent = logical.parent().ok_or("Missing catalogue parent")?;
-    if logical_parent.canonicalize().map_err(|err| err.to_string())? != parent {
+    let resolved_parent = if let Some(cached) = parent_cache.get(logical_parent) {
+        cached.clone()
+    } else {
+        let canon = logical_parent.canonicalize().map_err(|err| err.to_string())?;
+        if parent_cache.len() >= 16384 {
+            parent_cache.clear();
+        }
+        parent_cache.insert(logical_parent.to_path_buf(), canon.clone());
+        canon
+    };
+    if resolved_parent != parent {
         return Err("Catalogue parent changed".to_string());
     }
     let name = logical.file_name().ok_or("Missing catalogue file name")?;
@@ -414,8 +428,9 @@ fn scan_duplicates(
     let entries: Box<dyn Iterator<Item = Result<(PathBuf, String), String>> + '_> = match manifest {
         Some(path) => {
             let reader = BufReader::new(File::open(path).map_err(|err| err.to_string())?);
-            Box::new(reader.lines().map(|line| {
-                catalogue_entry(root, &line.map_err(|err| err.to_string())?)
+            let mut parent_cache: HashMap<PathBuf, PathBuf> = HashMap::new();
+            Box::new(reader.lines().map(move |line| {
+                catalogue_entry_cached(root, &line.map_err(|err| err.to_string())?, &mut parent_cache)
             }))
         }
         None => Box::new(WalkDir::new(root)
@@ -475,6 +490,7 @@ fn scan_duplicates(
             read_errors.fetch_add(1, Ordering::Relaxed);
         }
     }
+    drop(seen_inodes);
 
     if cancelled.load(Ordering::Relaxed) {
         return Err("Cancelled".to_string());

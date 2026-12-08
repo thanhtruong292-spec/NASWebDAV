@@ -41,10 +41,6 @@ class ApiError(Exception):
         self.detail = detail
 
 
-SKIP_DIRS = {".thumbs", ".thumbnails", ".trash", ".nas_meta", ".git",
-             ".recycle", "@eadir", "#recycle", ".cache"}
-
-
 def _log(*a):
     print(*a, flush=True)
 

@@ -5,6 +5,7 @@ Tests for Rust-accelerated safe zip compression and decompression.
 import os
 import sys
 import tempfile
+import threading
 import zipfile
 import pytest
 
@@ -122,3 +123,51 @@ def test_zip_creation_failure_keeps_existing_archive(monkeypatch, tmp_path):
     assert response.status_code == 500
     assert zip_path.read_bytes() == original
     assert not list(tmp_path.glob(".nas-zip-*"))
+
+
+def test_zip_progress_reports_bytes_before_single_file_finishes(monkeypatch, tmp_path):
+    import nas_api_server
+
+    public_dir = str(tmp_path)
+    monkeypatch.setattr(nas_api_server, "_get_webdav_public_dir", lambda: public_dir)
+    monkeypatch.setattr(nas_api_server, "get_webdav_root", lambda: public_dir)
+    monkeypatch.setattr(nas_api_server, "WEBDAV_FILE_ROOT", public_dir)
+    monkeypatch.setattr(nas_api_server, "_ip_in_whitelist", lambda ip: True)
+    monkeypatch.setattr(nas_api_server, "rust_bridge", None)
+    contents = b"x" * (3 * 1024 * 1024)
+    with zipfile.ZipFile(str(tmp_path / "sample.zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("single.bin", contents)
+
+    halfway = threading.Event()
+    resume = threading.Event()
+    read = zipfile.ZipExtFile.read
+
+    def pause_after_first_chunk(stream, size=-1):
+        if stream.tell() == 1024 * 1024:
+            halfway.set()
+            assert resume.wait(10)
+        return read(stream, size)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", pause_after_first_chunk)
+    job_id = "a" * 32
+    status_url = "/api/file/unzip/progress/" + job_id
+    results = []
+
+    def extract():
+        results.append(nas_api_server.app.test_client().post("/api/file/unzip", json={
+            "path": "/webdav/sample.zip", "progress_id": job_id,
+        }))
+
+    worker = threading.Thread(target=extract)
+    worker.start()
+    try:
+        assert halfway.wait(5)
+        snapshot = nas_api_server.app.test_client().get(status_url)
+        assert snapshot.get_json() == {"total_bytes": len(contents), "written_bytes": 1024 * 1024}
+    finally:
+        resume.set()
+        worker.join(10)
+    assert not worker.is_alive()
+    assert results[0].get_json() == {"result": "ok", "extracted": 1}
+    assert (tmp_path / "single.bin").read_bytes() == contents
+    assert nas_api_server.app.test_client().get(status_url).status_code == 404

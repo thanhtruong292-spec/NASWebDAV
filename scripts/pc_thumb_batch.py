@@ -337,20 +337,6 @@ def render_video(tmp_path):
     return None
 
 
-def _is_heic_by_magic(path):
-    """Phat hien HEIF/HEIC bang magic bytes, khong phai extension."""
-    try:
-        with open(path, "rb") as f:
-            magic = f.read(12)
-        if len(magic) >= 12 and magic[4:8] == b"ftyp" and magic[8:12] in (
-                b"mif1", b"msf1", b"heic", b"heix", b"hevc", b"hevx",
-                b"heim", b"heis", b"hevm", b"hevs", b"mif2"):
-            return True
-    except Exception:
-        pass
-    return False
-
-
 def _upload_thumb(client, path, blob, source_version=None):
     boundary = "----NasWorker" + uuid.uuid4().hex
     body = ("--%s\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n%s\r\n" %

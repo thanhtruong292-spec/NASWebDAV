@@ -1,6 +1,29 @@
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+type TimelineTotalKey = (String, i64, i64, i64, i64);
+static TIMELINE_TOTAL_CACHE: OnceLock<Mutex<BTreeMap<TimelineTotalKey, u64>>> = OnceLock::new();
+
+fn timeline_cache_key(conn: &Connection, start_ms: i64, end_ms: i64) -> Option<TimelineTotalKey> {
+    let db_path: String = conn
+        .query_row("PRAGMA database_list", [], |row| row.get::<_, String>(2))
+        .ok()
+        .filter(|p| !p.is_empty())?;
+    let (gen, ready, rev): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT generation, ready, COALESCE(catalogue_revision, 0) FROM index_state WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .ok()?;
+    if ready == 0 {
+        return None;
+    }
+    Some((db_path, gen, rev, start_ms, end_ms))
+}
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RecentMediaItem {
@@ -209,6 +232,14 @@ pub fn query_photos_timeline_connected(
     let effective_limit = limit.clamp(1, 2000);
     let mut items = Vec::with_capacity(effective_limit.min(512));
     let mut total: u64 = 0;
+    let cache_key = timeline_cache_key(conn, start_ms, end_ms);
+    let cached_total = cache_key.as_ref().and_then(|key| {
+        TIMELINE_TOTAL_CACHE
+            .get_or_init(|| Mutex::new(BTreeMap::new()))
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(key).copied())
+    });
 
     // (-1, -1) is the bridge's unfiltered sentinel. A real month can start before 1970.
     let has_range = end_ms > start_ms;
@@ -239,11 +270,35 @@ pub fn query_photos_timeline_connected(
                 mtime: mtime.div_euclid(1000),
                 size: row.get::<_, i64>(3).unwrap_or(0),
             });
+            if cached_total.is_some() && items.len() == effective_limit {
+                break;
+            }
         }
         total += 1;
     }
 
-    Ok(TimelineResult { total, items })
+    let final_total = match cached_total {
+        Some(t) => t.max(total),
+        None => {
+            if let Some(key) = cache_key {
+                if let Ok(mut guard) = TIMELINE_TOTAL_CACHE
+                    .get_or_init(|| Mutex::new(BTreeMap::new()))
+                    .lock()
+                {
+                    if guard.len() >= 64 {
+                        guard.clear();
+                    }
+                    guard.insert(key, total);
+                }
+            }
+            total
+        }
+    };
+
+    Ok(TimelineResult {
+        total: final_total,
+        items,
+    })
 }
 
 #[cfg(test)]

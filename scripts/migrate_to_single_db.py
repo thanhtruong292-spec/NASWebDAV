@@ -49,12 +49,6 @@ def _log(*args):
     print(*args, flush=True)
 
 
-def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
-    return row is not None
-
-
 def migrate(db_path, legacy_path):
     if not os.path.isfile(legacy_path):
         _log("Khong tim thay legacy DB: %s (bo qua migrate)" % legacy_path)
