@@ -21,10 +21,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,14 +69,14 @@ fun GuestPassScreen(onBack: () -> Unit) {
     var copiedField by remember { mutableStateOf("") }
     Scaffold(topBar = {
         TopAppBar(title = { Column { Text("Local Guest Pass", fontWeight = FontWeight.Bold, color = GpTextPrimary); Text("Cấp vé FTP tạm thời cho khách", fontSize = 12.sp, color = GpTextSecondary) } },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Quay lại", tint = GpTextPrimary) } },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(PhosphorIcons.ArrowBack, contentDescription = "Quay lại", tint = GpTextPrimary) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = GpDarkSurface))
     }, containerColor = GpDarkSurface) { pad ->
         Column(modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(12.dp))
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = GpAccentPurple.copy(alpha = 0.08f)), shape = AppShapes.Card, border = BorderStroke(1.dp, GpAccentPurple.copy(alpha = 0.22f))) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Default.Info, null, tint = GpAccentPurple, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+                    Icon(PhosphorIcons.Info, null, tint = GpAccentPurple, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
                     Text("NAS sẽ tự động tạo một tài khoản FTP tạm thời với quyền Chỉ đọc (Read-Only). Khách dùng FTP client (FileZilla, ES File Explorer...) để kết nối vào kho phim. Tài khoản tự xóa sau thời hạn.", fontSize = 12.sp, color = GpTextSecondary, lineHeight = 18.sp)
                 }
             }
@@ -104,21 +100,21 @@ fun GuestPassScreen(onBack: () -> Unit) {
                 pass?.let { gp ->
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = GpDarkCard), shape = AppShapes.Card, border = BorderStroke(1.dp, GpAccentGreen.copy(alpha = 0.4f))) {
                         Column(Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.CheckCircle, "Active guest pass", tint = GpAccentGreen, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Guest Pass đang hoạt động", fontWeight = FontWeight.Bold, color = GpAccentGreen) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.CheckCircle, "Active guest pass", tint = GpAccentGreen, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Guest Pass đang hoạt động", fontWeight = FontWeight.Bold, color = GpAccentGreen) }
                             Spacer(Modifier.height(14.dp))
                             GuestInfoRow("Host", gp.host, clipboardManager, copiedField, "host") { copiedField = "host" }; Spacer(Modifier.height(8.dp))
                             GuestInfoRow("Port FTP", gp.ftpPort.toString(), clipboardManager, copiedField, "port") { copiedField = "port" }; Spacer(Modifier.height(8.dp))
                             GuestInfoRow("Username", gp.username, clipboardManager, copiedField, "user") { copiedField = "user" }; Spacer(Modifier.height(8.dp))
                             GuestInfoRow("Password", gp.password, clipboardManager, copiedField, "pass", isPassword = true, isPasswordVisible = isPasswordVisible, onTogglePasswordVisible = { isPasswordVisible = !isPasswordVisible }) { copiedField = "pass" }; Spacer(Modifier.height(8.dp))
                             val expiresMs = gp.expiresAt - System.currentTimeMillis(); val expiresMin = (expiresMs / 60000).coerceAtLeast(0)
-                            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Timer, "Time remaining", tint = if (expiresMin < 10) GpAccentOrange else GpTextSecondary, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text(if (expiresMin > 0) "Hết hạn sau $expiresMin phút" else "Sắp hết hạn / Đã hết hạn", fontSize = 12.sp, color = if (expiresMin < 10) GpAccentOrange else GpTextSecondary) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.Timer, "Time remaining", tint = if (expiresMin < 10) GpAccentOrange else GpTextSecondary, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text(if (expiresMin > 0) "Hết hạn sau $expiresMin phút" else "Sắp hết hạn / Đã hết hạn", fontSize = 12.sp, color = if (expiresMin < 10) GpAccentOrange else GpTextSecondary) }
                             Spacer(Modifier.height(14.dp))
-                            Button(onClick = { authVM.revokeGuestPass() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), enabled = !authVM.isGuestPassLoading, colors = ButtonDefaults.buttonColors(containerColor = GpAccentRed.copy(alpha = 0.8f))) { Icon(Icons.Default.PersonRemove, "Revoke guest pass icon", modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Thu hồi ngay", fontWeight = FontWeight.Bold) }
+                            Button(onClick = { authVM.revokeGuestPass() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), enabled = !authVM.isGuestPassLoading, colors = ButtonDefaults.buttonColors(containerColor = GpAccentRed.copy(alpha = 0.8f))) { Icon(PhosphorIcons.PersonRemove, "Revoke guest pass icon", modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Thu hồi ngay", fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
             }
-            authVM.guestPassError?.let { err -> Spacer(Modifier.height(10.dp)); Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = GpAccentRed.copy(alpha = 0.1f)), shape = RoundedCornerShape(12.dp)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Error, "Error icon", tint = GpAccentRed, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(err, color = GpAccentRed, fontSize = 12.sp) } } }
+            authVM.guestPassError?.let { err -> Spacer(Modifier.height(10.dp)); Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = GpAccentRed.copy(alpha = 0.1f)), shape = RoundedCornerShape(12.dp)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.Error, "Error icon", tint = GpAccentRed, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(err, color = GpAccentRed, fontSize = 12.sp) } } }
             Spacer(Modifier.height(14.dp))
             if (pass == null) {
                 Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (!authVM.isGuestPassLoading) Brush.horizontalGradient(listOf(GpAccentPurple, AccentPurple)) else Brush.horizontalGradient(listOf(GpTextSecondary.copy(alpha=0.2f), GpTextSecondary.copy(alpha=0.2f)))).clickable(
@@ -127,7 +123,7 @@ fun GuestPassScreen(onBack: () -> Unit) {
                     indication = androidx.compose.foundation.LocalIndication.current
                 ) { authVM.createGuestPass(durationMinutes) }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                     if (authVM.isGuestPassLoading) { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(color = GpTextPrimary, modifier = Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Text("Đang tạo tài khoản...", color = GpTextPrimary, fontWeight = FontWeight.Bold) } }
-                    else { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PersonAdd, "Add guest pass icon", tint = TextPrimary, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text("Cấp Guest Pass ($durationMinutes phút)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp) } }
+                    else { Row(verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.PersonAdd, "Add guest pass icon", tint = TextPrimary, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(10.dp)); Text("Cấp Guest Pass ($durationMinutes phút)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp) } }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -154,7 +150,7 @@ private fun GuestInfoRow(
         Column(Modifier.weight(1f)) { Text(label, fontSize = 12.sp, color = TextTertiary, fontWeight = FontWeight.Bold); Text(displayValue, fontSize = 14.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold) }
         if (isPassword && onTogglePasswordVisible != null) {
             IconButton(onClick = onTogglePasswordVisible, modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()) {
-                Icon(if (isPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (isPasswordVisible) "Ẩn mật khẩu" else "Hiện mật khẩu", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                Icon(if (isPasswordVisible) PhosphorIcons.VisibilityOff else PhosphorIcons.Visibility, if (isPasswordVisible) "Ẩn mật khẩu" else "Hiện mật khẩu", tint = TextTertiary, modifier = Modifier.size(18.dp))
             }
         }
         IconButton(onClick = {
@@ -172,7 +168,7 @@ private fun GuestInfoRow(
             }
             onCopied()
         }, modifier = Modifier.size(40.dp).minimumInteractiveComponentSize()) {
-            Icon(if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy, "Sao chép $label", tint = if (isCopied) AccentGreen else TextTertiary, modifier = Modifier.size(18.dp))
+            Icon(if (isCopied) PhosphorIcons.Check else PhosphorIcons.ContentCopy, "Sao chép $label", tint = if (isCopied) AccentGreen else TextTertiary, modifier = Modifier.size(18.dp))
         }
     }
 }

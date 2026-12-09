@@ -93,7 +93,7 @@ object NasAlertEvaluator {
             if (now - last >= COOLDOWN_MS) {
                 prefs.setLastAlertTimestamp(key, now)
                 val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.stat_sys_warning)
+                    .setSmallIcon(R.drawable.phosphor_thin_stat_sys_warning)
                     .setContentTitle("Cảnh báo sức khỏe NAS")
                     .setContentText(msg)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(msg))

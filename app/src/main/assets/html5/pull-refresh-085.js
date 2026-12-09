@@ -44,7 +44,7 @@
     el.setAttribute("aria-live", "polite");
     el.innerHTML =
       '<span class="u085-orb" aria-hidden="true">' +
-        '<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>' +
+        window.phosphorSvg("arrows-counter-clockwise") +
       '</span>' +
       '<span class="u085-lbl">Kéo để làm mới</span>';
     document.body.appendChild(el);

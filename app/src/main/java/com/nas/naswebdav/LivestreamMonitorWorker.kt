@@ -169,13 +169,6 @@ class LivestreamMonitorWorker(
             "shopee"   -> "Shopee"
             else       -> "Livestream"
         }
-        val platformIcon = when (platform) {
-            "tiktok"   -> "\uD83C\uDFB5"  // 🎵
-            "facebook" -> "\uD83D\uDCD8"  // 📘
-            "youtube"  -> "▶"
-            else       -> "\uD83D\uDCF9"  // 📹
-        }
-
         val notifId = inputData.getInt(KEY_NOTIF_ID, NOTIFICATION_BASE_ID)
 
         createChannel(applicationContext)
@@ -186,7 +179,7 @@ class LivestreamMonitorWorker(
         try {
             setForegroundAsync(buildForegroundInfo(
                 notifId = notifId,
-                title   = "$platformIcon Đang ghi livestream $platformLabel",
+                title   = "Đang ghi livestream $platformLabel",
                 content = "Đang kết nối..."
             ))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -295,13 +288,13 @@ class LivestreamMonitorWorker(
 
                     // Cập nhật notification
                     val contentLine = buildString {
-                        append("⏱ $duration  •  💾 $fileSize")
-                        if (speed.isNotEmpty()) append("  •  📡 $speed")
+                        append("Thời lượng: $duration  •  Dung lượng: $fileSize")
+                        if (speed.isNotEmpty()) append("  •  Tốc độ: $speed")
                     }
                     // Cập nhật notification qua NotificationManager để bypass giới hạn setForeground throttling của Android 12+
                     val foregroundInfo = buildForegroundInfo(
                         notifId = notifId,
-                        title   = "$platformIcon Đang ghi livestream $platformLabel",
+                        title   = "Đang ghi livestream $platformLabel",
                         content = contentLine,
                         subText = if (outFile.isNotEmpty()) outFile else null
                     )
@@ -367,11 +360,11 @@ class LivestreamMonitorWorker(
 
         if (finalStatus == "error") {
             val msg = if (finalErrorReason.isNotEmpty()) "Lỗi: $finalErrorReason" else "Lỗi: Không tải được video. Nguồn livestream rỗng hoặc yt-dlp báo lỗi."
-            showCompletionNotification(notifId, platformLabel, "⚠️", msg)
+            showCompletionNotification(notifId, platformLabel, false, msg)
             SystemLogger.log("WARNING", "LivestreamMonitor", "Hoàn tất theo dõi livestream $jobId (trạng thái: lỗi)")
             return@withContext Result.failure(workDataOf(OUT_JOB_ID to jobId, OUT_STATUS to "error", "error_reason" to safeDataText(finalErrorReason, 512)))
         } else {
-            showCompletionNotification(notifId, platformLabel, platformIcon, "Video đã được lưu vào thư mục ${AppConfig.LIVESTREAM_FOLDER} trên NAS")
+            showCompletionNotification(notifId, platformLabel, true, "Video đã được lưu vào thư mục ${AppConfig.LIVESTREAM_FOLDER} trên NAS")
             SystemLogger.log("INFO", "LivestreamMonitor", "Hoàn tất theo dõi livestream $jobId (trạng thái: $finalStatus)")
             return@withContext Result.success(workDataOf(OUT_JOB_ID to jobId, OUT_STATUS to "finished"))
         }
@@ -393,7 +386,7 @@ class LivestreamMonitorWorker(
         )
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.phosphor_thin_ic_media_play)
             .setContentTitle(title)
             .setContentText(content)
             .apply { if (subText != null) setSubText(subText) }
@@ -417,7 +410,7 @@ class LivestreamMonitorWorker(
         }
     }
 
-    private fun showCompletionNotification(baseNotifId: Int, platformLabel: String, icon: String, contentText: String) {
+    private fun showCompletionNotification(baseNotifId: Int, platformLabel: String, success: Boolean, contentText: String) {
         val openIntent = applicationContext.packageManager
             .getLaunchIntentForPackage(applicationContext.packageName)
             ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
@@ -426,11 +419,10 @@ class LivestreamMonitorWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Tính tiêu đề phù hợp (Nếu có icon cảnh báo => lỗi)
-        val titleText = if (icon == "⚠️") "$icon Ghi hình $platformLabel thất bại!" else "$icon Ghi hình $platformLabel hoàn tất!"
+        val titleText = if (success) "Ghi hình $platformLabel hoàn tất!" else "Ghi hình $platformLabel thất bại!"
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(if (icon == "⚠️") android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(if (success) R.drawable.phosphor_thin_stat_sys_download_done else R.drawable.phosphor_thin_stat_notify_error)
             .setContentTitle(titleText)
             .setContentText(safeDataText(contentText, 180))
             .setAutoCancel(true)

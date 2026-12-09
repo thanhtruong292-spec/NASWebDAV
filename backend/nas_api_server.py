@@ -1200,6 +1200,7 @@ def api_fast_search():
         return jsonify({"success": True, "results": [], "index_ready": False})
     
     norm_query = _remove_diacritics_py(query.lower())
+    search_terms = norm_query.split() or [norm_query]
 
     # CC-004 P0-3: chan Host-header injection + LIKE-wildcard + '..'.
     # host_header do client gui, khong duoc dap tho vao URL tra ve.
@@ -1244,26 +1245,26 @@ def api_fast_search():
                 return jsonify({"success": False, "results": [], "index_ready": False,
                                 "index_incomplete_reason": "root_changed_or_unavailable"}), 503
             bridge = globals().get("rust_bridge")
-            if (bridge
+            if (len(search_terms) == 1 and bridge
                     and hasattr(bridge, "search_file_index_verified")
                     and getattr(_index_resolve_directory, "__name__", "") == "_index_resolve_directory"
                     and getattr(os.lstat, "__name__", "") == "lstat"):
                 verified_payload = bridge.search_file_index_verified(
                     INDEX_DB_PATH, query, root_param, 300, public_root, webdav_base
                 )
-            if verified_payload is None and bridge and hasattr(bridge, "search_file_index"):
+            if len(search_terms) == 1 and verified_payload is None and bridge and hasattr(bridge, "search_file_index"):
                 rows = bridge.search_file_index(INDEX_DB_PATH, query, root_param, 300)
             if verified_payload is None and rows is None:
                 cur = conn.cursor()
-                like_pattern = "%%%s%%" % _escape_like(norm_query)
+                patterns = tuple("%%%s%%" % _escape_like(term) for term in search_terms)
+                params = patterns
                 if root_param:
-                    cur.execute("""
-                        SELECT path, name, is_dir, size, mtime, mime FROM file_index
-                        WHERE path >= ? AND path < ? AND norm_name LIKE ? ESCAPE '\\'
-                        ORDER BY is_dir DESC, name ASC LIMIT 300
-                    """, (root_param + "/", root_param + "0", like_pattern))
+                    sql = "SELECT path, name, is_dir, size, mtime, mime FROM file_index WHERE path >= ? AND path < ? AND norm_name LIKE ? ESCAPE '\\'"
+                    params = (root_param + "/", root_param + "0") + params
                 else:
-                    cur.execute("SELECT path, name, is_dir, size, mtime, mime FROM file_index WHERE norm_name LIKE ? ESCAPE '\\' ORDER BY is_dir DESC, name ASC LIMIT 300", (like_pattern,))
+                    sql = "SELECT path, name, is_dir, size, mtime, mime FROM file_index WHERE norm_name LIKE ? ESCAPE '\\'"
+                checks = " AND norm_name LIKE ? ESCAPE '\\'" * (len(patterns) - 1)
+                cur.execute(sql + checks + " ORDER BY is_dir DESC, name ASC LIMIT 300", params)
 
                 rows = cur.fetchall()
         finally:

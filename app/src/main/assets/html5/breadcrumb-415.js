@@ -5,8 +5,8 @@
   var nav = list.parentElement;
   var signature = "";
   var focusAfterNavigation = false;
-  var separator = '<span class="u415-sep" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M3.8 2 6.8 5l-3 3"/></svg></span>';
-  var home = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7 8 2.5 13.5 7v6.5H9.8V10H6.2v3.5H2.5z"/></svg>';
+  var separator = '<span class="u415-sep" aria-hidden="true">' + window.phosphorSvg("caret-right") + '</span>';
+  var home = window.phosphorSvg("house");
 
   function item(withSeparator) {
     var li = document.createElement("li");

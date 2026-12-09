@@ -141,7 +141,7 @@ class NasDocumentProvider : DocumentsProvider() {
 
         val row = result.newRow()
         row.add(DocumentsContract.Root.COLUMN_ROOT_ID, DEFAULT_ROOT_ID)
-        row.add(DocumentsContract.Root.COLUMN_ICON, R.mipmap.ic_launcher)
+        row.add(DocumentsContract.Root.COLUMN_ICON, R.drawable.phosphor_launcher)
         row.add(DocumentsContract.Root.COLUMN_TITLE, "NAS WebDAV")
         row.add(
             DocumentsContract.Root.COLUMN_FLAGS,
@@ -437,7 +437,7 @@ class NasDocumentProvider : DocumentsProvider() {
         ).apply { description = "Báo lỗi khi upload file qua DocumentsProvider thất bại" }
         nm.createNotificationChannel(channel)
         val notif = androidx.core.app.NotificationCompat.Builder(ctx, channelId)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.phosphor_thin_stat_notify_error)
             .setContentTitle("Upload lên NAS thất bại")
             .setContentText("$fileName không upload được. Xem System Logs để retry.")
             .setAutoCancel(true)

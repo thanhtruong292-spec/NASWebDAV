@@ -12,6 +12,8 @@ import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasHorizontalDivider
 import com.nas.naswebdav.ui.components.NasLoadingSpinner
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.shared.ConnectionStatus
 
 import android.content.Context
@@ -28,10 +30,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,7 +85,7 @@ fun MainMenuSettingsMenuCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(60.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.foundation.LocalIndication.current
@@ -112,8 +110,8 @@ fun MainMenuSettingsMenuCard(
             }
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (checked != null) {
                 Switch(
@@ -128,7 +126,7 @@ fun MainMenuSettingsMenuCard(
                     modifier = Modifier.graphicsLayer { scaleX = 0.7f; scaleY = 0.7f }
                 )
             } else {
-                Icon(Icons.Default.ChevronRight, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Icon(PhosphorIcons.ChevronRight, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -154,34 +152,17 @@ fun MainMenuBottomSheetSmbBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        "Ổ Đĩa Mạng (SMB)",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        "Map Network Drive cho PC",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                }
-
-                if (deviceVM.isLoadingSmb) {
-                    NasLoadingSpinner(size = 24.dp, color = AccentCyan, strokeWidth = 2.dp)
-                } else {
-                    androidx.compose.material3.Switch(
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Ổ đĩa mạng SMB",
+                subtitle = "Kết nối từ máy tính trong mạng LAN",
+                icon = PhosphorIcons.Wifi,
+                iconTint = AccentCyan,
+                actions = {
+                    if (deviceVM.isLoadingSmb) {
+                        NasLoadingSpinner(size = 24.dp, color = AccentCyan, strokeWidth = 2.dp)
+                    } else {
+                        androidx.compose.material3.Switch(
                         checked = deviceVM.isSmbEnabled,
                         onCheckedChange = { isChecked ->
                             deviceVM.toggleSmb(context, isChecked)
@@ -192,9 +173,10 @@ fun MainMenuBottomSheetSmbBottomSheet(
                             uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             uncheckedTrackColor = MaterialTheme.colorScheme.outline
                         )
-                    )
-                }
-            }
+                        )
+                    }
+                },
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -218,7 +200,7 @@ fun MainMenuBottomSheetSmbBottomSheet(
                             IconButton(onClick = { 
                                 clipboardManager.setText(androidx.compose.ui.text.AnnotatedString("\\\\192.168.100.254\\NAS_Data"))
                             }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                Icon(PhosphorIcons.ContentCopy, contentDescription = "Copy", tint = AccentCyan, modifier = Modifier.size(16.dp))
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -228,7 +210,7 @@ fun MainMenuBottomSheetSmbBottomSheet(
                             IconButton(onClick = { 
                                 clipboardManager.setText(androidx.compose.ui.text.AnnotatedString("smb://192.168.100.254/NAS_Data"))
                             }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                Icon(PhosphorIcons.ContentCopy, contentDescription = "Copy", tint = AccentCyan, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -242,14 +224,14 @@ fun MainMenuBottomSheetSmbBottomSheet(
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Person, contentDescription = "User", tint = TextSecondary, modifier = Modifier.size(14.dp))
+                            Icon(PhosphorIcons.Person, contentDescription = "User", tint = TextSecondary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Tài khoản:", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(70.dp))
                             Text("daica", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = "Password", tint = TextSecondary, modifier = Modifier.size(14.dp))
+                            Icon(PhosphorIcons.Lock, contentDescription = "Password", tint = TextSecondary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Mật khẩu:", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(70.dp))
                             Text("(Mật khẩu của App NAS)", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -281,18 +263,13 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
             onDismissRequest = { smartToolsVM.isScanningDuplicates = false },
             sheetState = scanSheetState,
         ) {
-            Column(modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                .heightIn(max = 720.dp)
-                .verticalScroll(rememberScrollState())
-            ) {
-                // Header
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                    Icon(Icons.Default.FindReplace, contentDescription = "Tìm kiếm tệp trùng", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Phát hiện tệp trùng lặp", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                }
+            NasBottomSheetColumn {
+                NasBottomSheetHeader(
+                    title = "Phát hiện tệp trùng lặp",
+                    subtitle = "Quét tiến trình trên NAS",
+                    icon = PhosphorIcons.FindReplace,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                )
                 Column(Modifier.fillMaxWidth()) {
                     // ═══ GIAI ĐOẠN HIỆN TẠI ═══
                     val stage = smartToolsVM.scanDuplicatesStage
@@ -311,9 +288,9 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = when {
-                                    stage.contains("Hoàn tất") -> Icons.Default.CheckCircle
-                                    stage.contains("Hash") || stage.contains("Xác minh") -> Icons.Default.Fingerprint
-                                    else -> Icons.Default.Radar
+                                    stage.contains("Hoàn tất") -> PhosphorIcons.CheckCircle
+                                    stage.contains("Hash") || stage.contains("Xác minh") -> PhosphorIcons.Fingerprint
+                                    else -> PhosphorIcons.Radar
                                 },
                                 contentDescription = "Trạng thái quét", tint = stageColor, modifier = Modifier.size(18.dp)
                             )
@@ -326,7 +303,7 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
 
                     // ═══ THƯ MỤC ĐANG QUÉT ═══
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Folder, contentDescription = "Thư mục quét", tint = FileTypeColors.Folder, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.Folder, contentDescription = "Thư mục quét", tint = FileTypeColors.Folder, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Thư mục:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                     }
@@ -341,7 +318,7 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
 
                     // ═══ FILE ĐANG XỬ LÝ ═══
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.InsertDriveFile, contentDescription = "Tệp", tint = AccentOrange, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.InsertDriveFile, contentDescription = "Tệp", tint = AccentOrange, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Đang xử lý:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                     }
@@ -502,34 +479,29 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.92f)
+                    .fillMaxHeight(0.9f)
                     .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("Tệp trùng lặp", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                        if (smartToolsVM.duplicateFilesList.isNotEmpty()) {
-                            Text(
-                                text = "Phát hiện ${smartToolsVM.duplicateFilesList.size} tệp trùng lặp",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    if (smartToolsVM.duplicateFilesList.isEmpty()) {
-                        TextButton(onClick = { smartToolsVM.isShowingDuplicates = false; smartToolsVM.selectedDuplicates.clear() }) { 
-                            Text("Hoàn tất", color = AccentGreen, fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        if (smartToolsVM.selectedDuplicates.isNotEmpty()) {
+                NasBottomSheetHeader(
+                    title = "Tệp trùng lặp",
+                    subtitle = if (smartToolsVM.duplicateFilesList.isNotEmpty()) {
+                        "Phát hiện ${smartToolsVM.duplicateFilesList.size} tệp trùng lặp"
+                    } else null,
+                    icon = PhosphorIcons.SelectAll,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    actions = {
+                        if (smartToolsVM.duplicateFilesList.isEmpty()) {
+                            TextButton(onClick = { smartToolsVM.isShowingDuplicates = false; smartToolsVM.selectedDuplicates.clear() }) {
+                                Text("Hoàn tất", color = AccentGreen, fontWeight = FontWeight.Bold)
+                            }
+                        } else if (smartToolsVM.selectedDuplicates.isNotEmpty()) {
                             TextButton(onClick = { smartToolsVM.deleteSelectedDuplicates(smartToolsVM.duplicateFilesList) }) {
                                 Text("Xóa (${smartToolsVM.selectedDuplicates.size}) mục", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                             }
                         }
-                    }
-                }
+                    },
+                )
                 if (smartToolsVM.duplicateFilesList.isEmpty()) {
                     Text("Xin chúc mừng! Không có dữ liệu trùng lặp nào.", color = AccentGreen)
                 } else {
@@ -564,17 +536,17 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
                         ) {
                             data class FilterOption(val key: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
                             val filters = listOf(
-                                FilterOption("all", "Tất cả (${groupedDuplicates.size})", Icons.Default.SelectAll),
-                                FilterOption("image", "🖼 Ảnh", Icons.Default.Image),
-                                FilterOption("video", "🎬 Video", Icons.Default.PlayCircle),
-                                FilterOption("doc", "📄 Khác", Icons.Default.InsertDriveFile)
+                                FilterOption("all", "Tất cả (${groupedDuplicates.size})", PhosphorIcons.SelectAll),
+                                FilterOption("image", "Ảnh", PhosphorIcons.Image),
+                                FilterOption("video", "Video", PhosphorIcons.PlayCircle),
+                                FilterOption("doc", "Khác", PhosphorIcons.InsertDriveFile)
                             )
                             filters.forEach { opt ->
                                 androidx.compose.material3.FilterChip(
                                     selected = selectedFilter == opt.key,
                                     onClick = { selectedFilter = opt.key },
                                     label = { Text(opt.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                                    leadingIcon = if (selectedFilter == opt.key) {{ Icon(Icons.Default.Done, null, Modifier.size(14.dp)) }} else null,
+                                    leadingIcon = if (selectedFilter == opt.key) {{ Icon(PhosphorIcons.Done, null, Modifier.size(14.dp)) }} else null,
                                     modifier = Modifier.height(30.dp)
                                 )
                             }
@@ -593,7 +565,7 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
                             },
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Icon(Icons.Default.AutoFixHigh, contentDescription = "Chọn thông minh", modifier = Modifier.size(18.dp), tint = AccentBlue)
+                            Icon(PhosphorIcons.AutoFixHigh, contentDescription = "Chọn thông minh", modifier = Modifier.size(18.dp), tint = AccentBlue)
                             Spacer(Modifier.width(4.dp))
                             Text("Chọn thông minh", fontWeight = FontWeight.Bold, color = AccentBlue)
                         }
@@ -639,7 +611,7 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
                                                             WebDavCachedThumbnail(url = dupFile.path, auth = auth, isVideo = isVideo, modifier = Modifier.fillMaxSize())
                                                         }
                                                     } else {
-                                                        Icon(Icons.Default.InsertDriveFile, contentDescription = "Không có tệp", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.align(Alignment.Center).size(40.dp))
+                                                        Icon(PhosphorIcons.InsertDriveFile, contentDescription = "Không có tệp", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.align(Alignment.Center).size(40.dp))
                                                     }
 
                                                     // 2. Lớp phủ đỏ mờ nếu đang được tick chọn xóa
@@ -678,7 +650,7 @@ fun MainMenuBottomSheetDuplicateScanGlobalUI(context: android.content.Context) {
                                                         val decodedPath = java.net.URLDecoder.decode(dupFile.path, "UTF-8")
                                                         val parentFolder = decodedPath.substringAfter("/webdav/").substringBeforeLast("/")
                                                         Text(
-                                                            text = "📁 $parentFolder",
+                                                            text = parentFolder,
                                                             fontSize = 12.sp,
                                                             color = MaterialTheme.colorScheme.outline,
                                                             maxLines = 1,

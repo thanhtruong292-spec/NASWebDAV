@@ -16,9 +16,9 @@
   var rafId = 0;
   var lastTick = 0;
 
-  var checkSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
-  var replaySvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
-  var closeSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  var checkSvg = window.phosphorSvg("check");
+  var replaySvg = window.phosphorSvg("arrow-counter-clockwise");
+  var closeSvg = window.phosphorSvg("x");
 
   function reducedMotion() {
     return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

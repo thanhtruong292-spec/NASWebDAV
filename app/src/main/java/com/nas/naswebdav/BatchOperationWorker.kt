@@ -145,7 +145,7 @@ class BatchOperationWorker(
             }
 
             val notificationBuilder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_upload)
+                .setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload)
                 .setContentTitle(applicationContext.getString(R.string.batch_operation_count, operationLabel, filePaths.size))
                 .setProgress(100, 0, true)
                 .setOngoing(true)
@@ -404,7 +404,7 @@ class BatchOperationWorker(
                 )
             }
             val doneNotification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload_done)
                 .setContentTitle(resultText)
                 .setContentText(
                     if (failCount > 0)

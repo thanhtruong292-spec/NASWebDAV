@@ -1,5 +1,7 @@
 package com.nas.naswebdav.ui.components
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,10 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -209,7 +207,7 @@ private fun ToastCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (item.undone) Icons.Default.Replay else Icons.Default.Check,
+                        imageVector = if (item.undone) PhosphorIcons.Replay else PhosphorIcons.Check,
                         contentDescription = null,
                         tint = if (item.undone) onSurface else Color(0xFF06251A),
                         modifier = Modifier.size(14.dp),
@@ -232,7 +230,7 @@ private fun ToastCard(
                     onClick = onDismiss,
                     modifier = Modifier.size(40.dp),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Đóng thông báo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.Close, contentDescription = "Đóng thông báo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
             }
             Box(

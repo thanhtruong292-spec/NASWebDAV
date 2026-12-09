@@ -252,7 +252,7 @@ class LivestreamViewModel(
                             val pos = json?.optInt("position", -1) ?: -1
                             isLivestreamError = false
                             livestreamErrorCode = ""
-                            livestreamMessage = if (pos > 0) "✅ Đã cho vào hàng đợi (vị trí $pos)" else "✅ Đã cho vào hàng đợi"
+                            livestreamMessage = if (pos > 0) "Đã cho vào hàng đợi (vị trí $pos)" else "Đã cho vào hàng đợi"
                         } else {
                             val code = json?.optString("code", "") ?: ""
                             val msg = json?.optString("error", "")?.ifBlank { "Lỗi hàng đợi: HTTP ${resp.code}" } ?: "Lỗi hàng đợi"
@@ -472,7 +472,7 @@ class LivestreamViewModel(
                 }
                 withContext(Dispatchers.Main) {
                     // Da chuyen sang HTML5 Dashboard (khong con ExclusivePanelState Compose)
-                    livestreamMessage = "✅ Đã gửi lệnh ghi"
+                    livestreamMessage = "Đã gửi lệnh ghi"
                 }
                 fetchLivestreamStatusOnly(NasApplication.instance.applicationContext)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -580,7 +580,7 @@ class LivestreamViewModel(
                     val respBody = resp.body?.string() ?: ""
                     val socialErr = runCatching { org.json.JSONObject(respBody).optString("error", "") }.getOrDefault("")
                     withContext(Dispatchers.Main) {
-                        socialExtractStatus = if (resp.isSuccessful) "✅ Đã lưu vào $saveFolder" else if (socialErr.isNotBlank()) socialErr else "Lỗi"
+                        socialExtractStatus = if (resp.isSuccessful) "Đã lưu vào $saveFolder" else if (socialErr.isNotBlank()) socialErr else "Lỗi"
                         if (resp.isSuccessful) {
                             socialDownloadHistory = socialDownloadHistory + SocialDownloadItem(
                                 url = url, platform = "direct", isSuccess = true, timestamp = System.currentTimeMillis()

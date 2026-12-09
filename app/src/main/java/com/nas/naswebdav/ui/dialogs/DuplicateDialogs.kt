@@ -1,6 +1,11 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
+import com.nas.naswebdav.ui.components.NasModalBottomSheet
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.screens.*
 import com.nas.naswebdav.ui.screens.WebDavCachedThumbnail
@@ -27,9 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 
 // ============ Duplicate scan config + results dialogs (tách cơ học từ Dialogs.kt — không đổi logic) ============
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DuplicateConfigDialog(
     context: android.content.Context,
@@ -60,11 +63,14 @@ fun DuplicateConfigDialog(
     val isLightningMode = false
     var isForceRestartDuplicate by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Bolt, null, tint = AccentOrange, modifier = Modifier.size(36.dp)) },
-        title = { Text("Cấu hình quét trùng lặp", fontWeight = FontWeight.Bold) },
-        text = {
+    NasModalBottomSheet(onDismissRequest = onDismiss) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Cấu hình quét trùng lặp",
+                subtitle = "Quét và dọn các bản sao trên NAS",
+                icon = PhosphorIcons.Bolt,
+                iconTint = AccentOrange,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Thiết lập hệ thống kiểm tra hàng nghìn tệp trên Server NAS.", fontSize = 13.sp, color = TextTertiary)
                 
@@ -109,52 +115,48 @@ fun DuplicateConfigDialog(
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 ) {
-                    Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.History, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Mở lại kết quả quét gần nhất", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onStartScan(isForceRestartDuplicate, isLightningMode)
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Search, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Bắt đầu quét", fontWeight = FontWeight.Bold)
+                TextButton(onClick = onDismiss) { Text("Hủy", color = TextTertiary) }
+                Button(
+                    onClick = {
+                        onStartScan(isForceRestartDuplicate, isLightningMode)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                ) {
+                    Icon(PhosphorIcons.Search, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Bắt đầu quét", fontWeight = FontWeight.Bold)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = TextTertiary) }
         }
-    )
+    }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DuplicateFilesDialog(onDismiss: () -> Unit) {
     val viewModel = LocalSmartToolsVM.current
     // All duplicate state (selectedDuplicates, duplicateFilesList, autoCleanEnabled) owned by SmartToolsVM.
-    AlertDialog(
-        onDismissRequest = { onDismiss() },
-        title = {
-            Column {
-                Text("Tệp trùng lặp", style = MaterialTheme.typography.titleMedium, color = AccentRed)
-                // BỔ SUNG: Hiển thị tổng số file rác phát hiện được nếu danh sách không trống
-                if (viewModel.duplicateFilesList.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Phát hiện ${viewModel.duplicateFilesList.size} tệp trùng lặp",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        },
-        text = {
+    NasModalBottomSheet(onDismissRequest = onDismiss) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Tệp trùng lặp",
+                subtitle = if (viewModel.duplicateFilesList.isNotEmpty()) {
+                    "Phát hiện ${viewModel.duplicateFilesList.size} tệp trùng lặp"
+                } else null,
+                icon = PhosphorIcons.SelectAll,
+                iconTint = AccentRed,
+            )
             if (viewModel.duplicateFilesList.isEmpty()) {
                 Text("Xin chúc mừng! Không có dữ liệu trùng lặp nào.", color = AccentGreen)
             } else {
@@ -192,17 +194,17 @@ fun DuplicateFilesDialog(onDismiss: () -> Unit) {
                     ) {
                         data class FilterOption(val key: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
                         val filters = listOf(
-                            FilterOption("all", "Tất cả (${groupedDuplicates.size})", Icons.Default.SelectAll),
-                            FilterOption("image", "Ảnh", Icons.Default.Image),
-                            FilterOption("video", "Video", Icons.Default.PlayCircle),
-                            FilterOption("doc", "Khác", Icons.Default.InsertDriveFile)
+                            FilterOption("all", "Tất cả (${groupedDuplicates.size})", PhosphorIcons.SelectAll),
+                            FilterOption("image", "Ảnh", PhosphorIcons.Image),
+                            FilterOption("video", "Video", PhosphorIcons.PlayCircle),
+                            FilterOption("doc", "Khác", PhosphorIcons.InsertDriveFile)
                         )
                         filters.forEach { opt ->
                             androidx.compose.material3.FilterChip(
                                 selected = selectedFilter == opt.key,
                                 onClick = { selectedFilter = opt.key },
                                 label = { Text(opt.label, fontSize = 12.sp, maxLines = 1) },
-                                leadingIcon = { Icon(if (selectedFilter == opt.key) Icons.Default.Done else opt.icon, null, Modifier.size(14.dp)) },
+                                leadingIcon = { Icon(if (selectedFilter == opt.key) PhosphorIcons.Done else opt.icon, null, Modifier.size(14.dp)) },
                                 modifier = Modifier.height(32.dp)
                             )
                         }
@@ -221,7 +223,7 @@ fun DuplicateFilesDialog(onDismiss: () -> Unit) {
                         },
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Icon(Icons.Default.AutoFixHigh, contentDescription = "Chọn thông minh", modifier = Modifier.size(18.dp), tint = AccentBlue)
+                        Icon(PhosphorIcons.AutoFixHigh, contentDescription = "Chọn thông minh", modifier = Modifier.size(18.dp), tint = AccentBlue)
                         Spacer(Modifier.width(4.dp))
                         Text("Chọn thông minh", fontWeight = FontWeight.Bold, color = AccentBlue)
                     }
@@ -270,7 +272,7 @@ fun DuplicateFilesDialog(onDismiss: () -> Unit) {
                                                         WebDavCachedThumbnail(url = dupFile.path, auth = auth, isVideo = isVideo, modifier = Modifier.fillMaxSize())
                                                     }
                                                 } else {
-                                                    Icon(Icons.Default.InsertDriveFile, contentDescription = "Không có tệp", tint = TextTertiary, modifier = Modifier.align(Alignment.Center).size(40.dp))
+                                                    Icon(PhosphorIcons.InsertDriveFile, contentDescription = "Không có tệp", tint = TextTertiary, modifier = Modifier.align(Alignment.Center).size(40.dp))
                                                 }
 
                                                 // 2. Lớp phủ đỏ mờ nếu đang được tick chọn xóa
@@ -324,12 +326,14 @@ fun DuplicateFilesDialog(onDismiss: () -> Unit) {
                     }
                 }
             }
-        },
-        confirmButton = {
-            // CC-005 P1: confirm + undo — nút Xóa mở confirm nội bộ, sau khi xóa
-            // caller (SmartToolsVM) post snackbar "Đã xóa N • Hoàn tác" qua GlobalUiVM.
+            Spacer(Modifier.height(8.dp))
+            // CC-005 P1: confirm + undo — keep the existing delete confirmation flow.
             var showDeleteConfirm by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 // Hiển thị nút Xóa hàng loạt màu đỏ nổi bật nếu có file đang được tick
                 if (viewModel.selectedDuplicates.isNotEmpty()) {
                     if (showDeleteConfirm) {
@@ -354,7 +358,7 @@ fun DuplicateFilesDialog(onDismiss: () -> Unit) {
                 }) { Text("Đóng") }
             }
         }
-    )
+    }
 }
 
 

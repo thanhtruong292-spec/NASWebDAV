@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.screens
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.WebDavManager
 import com.nas.naswebdav.browser.FileBrowserViewModel
@@ -23,10 +25,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
@@ -285,13 +283,11 @@ fun FileItemGridCell(
                 onZip = { showActionSheet = false; smartToolsVM.zipFolder(file.path) },
                 onOpenExternal = {
                     showActionSheet = false
-                    val authSnapshot = com.nas.naswebdav.WebDavManager.currentAuthState()
-                    openExternalVideoPlayer(
+                    openManagedVideoPlayer(
                         context = context, url = file.path,
-                        user = authSnapshot.user, pass = authSnapshot.pass,
                         onError = {
                             commonDialogType = DialogType.ERROR
-                            commonDialogMessage = "Không tìm thấy trình phát video ngoài nào!"
+                            commonDialogMessage = "Không mở được trình phát video!"
                             showCommonDialog = true
                         }
                     )
@@ -329,7 +325,7 @@ fun FileItemGridCell(
                 // Badge video play icon — CHỈ hiện khi thumb load thành công
                 if (isVideo && thumbState == ThumbState.SUCCESS) {
                     Icon(
-                        Icons.Default.PlayCircle,
+                        PhosphorIcons.PlayCircle,
                         contentDescription = "Phát video",
                         tint = TextPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(28.dp).align(Alignment.Center)
@@ -428,14 +424,14 @@ fun FileItemGridCell(
                 ) {
                     if (isSelected) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
+                            imageVector = PhosphorIcons.CheckCircle,
                             contentDescription = stringResource(R.string.cd_selected),
                             tint = AccentBlue,
                             modifier = Modifier.size(20.dp)
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.RadioButtonUnchecked,
+                            imageVector = PhosphorIcons.RadioButtonUnchecked,
                             contentDescription = stringResource(R.string.cd_not_selected),
                             tint = TextSecondary,
                             modifier = Modifier.size(20.dp)
@@ -569,7 +565,7 @@ fun WebDavCachedThumbnail(
         ThumbStrategy.ERROR -> {
             Box(modifier = modifier.background(DarkCard), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.BrokenImage, "Lỗi hình ảnh", tint = AccentRed, modifier = Modifier.size(28.dp))
+                    Icon(PhosphorIcons.BrokenImage, "Lỗi hình ảnh", tint = AccentRed, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(2.dp))
                     Box(
                         modifier = Modifier
@@ -584,37 +580,10 @@ fun WebDavCachedThumbnail(
     }
 }
 
-fun openExternalVideoPlayer(
-    context: android.content.Context,
-    url: String,
-    user: String,
-    pass: String,
-    onError: () -> Unit
-) {
+internal fun openManagedVideoPlayer(context: android.content.Context, url: String, onError: () -> Unit) {
     try {
-        val videoUrl = com.nas.naswebdav.LocalVideoProxy(user, pass).start(url)
-        val mime = com.nas.naswebdav.utils.MediaUtils.mimeForFile(url.substringBefore('?'))
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            setDataAndType(videoUrl.toUri(), mime)
-            setPackage("org.videolan.vlc")
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        try {
-            context.startActivity(intent)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            val chooser = android.content.Intent.createChooser(
-                android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                    setDataAndType(videoUrl.toUri(), mime)
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-                "Chọn trình phát video"
-            )
-            chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooser)
-        }
-    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-        android.util.Log.w("BrowserScreen", "Không mở được trình phát video ngoài: ${e.message}", e)
+        com.nas.naswebdav.VideoPlayerActivity.open(context, url)
+    } catch (e: android.content.ActivityNotFoundException) {
         onError()
     }
 }
@@ -652,7 +621,7 @@ fun FileActionBottomSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (file.isDirectory) {
-                Icon(Icons.Default.Folder, "Thư mục", tint = AccentOrange,
+                Icon(PhosphorIcons.Folder, "Thư mục", tint = AccentOrange,
                     modifier = Modifier.size(48.dp))
             } else {
                 Box(
@@ -706,13 +675,13 @@ fun FileActionBottomSheet(
                 }
             }
             if (isTrash) {
-                QuickBtn(Icons.Default.Restore, "Khôi phục", AccentGreen) { onRestore() }
+                QuickBtn(PhosphorIcons.Restore, "Khôi phục", AccentGreen) { onRestore() }
             } else {
-                QuickBtn(Icons.Default.Download, "Tải về", AccentGreen) { onDownload() }
+                QuickBtn(PhosphorIcons.Download, "Tải về", AccentGreen) { onDownload() }
             }
-            QuickBtn(Icons.Default.Share, "Chia sẻ", AccentCyan) { onCopyLink() }
-            QuickBtn(Icons.Default.DriveFileRenameOutline, "Đổi tên", AccentOrange) { onRename() }
-            QuickBtn(Icons.Default.Delete, if (isTrash) "Xóa hẳn" else "Thùng rác",
+            QuickBtn(PhosphorIcons.Share, "Chia sẻ", AccentCyan) { onCopyLink() }
+            QuickBtn(PhosphorIcons.DriveFileRenameOutline, "Đổi tên", AccentOrange) { onRename() }
+            QuickBtn(PhosphorIcons.Delete, if (isTrash) "Xóa hẳn" else "Thùng rác",
                 AccentRed) { onDelete() }
         }
         HorizontalDivider(color = TextTertiary.copy(alpha = 0.2f))
@@ -734,19 +703,19 @@ fun FileActionBottomSheet(
                 }
             }
             if (!isTrash) {
-                DetailRow(Icons.Default.ContentCopy, "Sao chép tới...") { onCopy() }
-                DetailRow(Icons.Default.DriveFileMove, "Di chuyển tới...") { onMove() }
+                DetailRow(PhosphorIcons.ContentCopy, "Sao chép tới...") { onCopy() }
+                DetailRow(PhosphorIcons.DriveFileMove, "Di chuyển tới...") { onMove() }
             }
             if (isZip) {
-                DetailRow(Icons.Default.Unarchive, "Giải nén tại NAS", AccentPurple) { onUnzip() }
+                DetailRow(PhosphorIcons.Unarchive, "Giải nén tại NAS", AccentPurple) { onUnzip() }
             }
             if (file.isDirectory) {
-                DetailRow(Icons.Default.Archive, "Nén ZIP tại NAS", AccentPurple) { onZip() }
+                DetailRow(PhosphorIcons.Archive, "Nén ZIP tại NAS", AccentPurple) { onZip() }
             }
             if (isVideo) {
-                DetailRow(Icons.Default.OpenInNew, "Mở bằng app ngoài", AccentOrange) { onOpenExternal() }
+                DetailRow(PhosphorIcons.OpenInNew, "Phát video", AccentOrange) { onOpenExternal() }
             }
-            DetailRow(Icons.Default.Info, "Thuộc tính") { onProperties() }
+            DetailRow(PhosphorIcons.Info, "Thuộc tính") { onProperties() }
             Spacer(Modifier.height(8.dp))
         }
     }

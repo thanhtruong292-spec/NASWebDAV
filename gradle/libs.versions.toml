@@ -13,11 +13,11 @@ paging = "3.5.0"
 smbj = "0.13.0"
 biometric = "1.1.0"
 media3 = "1.4.1"
+libvlc = "3.7.8"
 documentfile = "1.1.0"
 sardineAndroid = "0.8"
 coil = "2.6.0"
 navigationCompose = "2.9.8"
-composeIcons = "1.6.2"
 composeMaterial3 = "1.2.0"
 composeUi = "1.6.2"
 room = "2.7.1"
@@ -53,12 +53,12 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 androidx-media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
+videolan-libvlc = { module = "org.videolan.android:libvlc-all", version.ref = "libvlc" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 sardine-android = { group = "com.github.thegrizzlylabs", name = "sardine-android", version.ref = "sardineAndroid" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
-androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended", version.ref = "composeIcons" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "composeMaterial3" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui", version.ref = "composeUi" }
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }

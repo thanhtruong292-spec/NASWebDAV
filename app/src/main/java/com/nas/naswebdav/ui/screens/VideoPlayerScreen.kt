@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.screens
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.*
@@ -24,9 +26,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -129,7 +128,7 @@ private fun rewriteMediaUrlToActiveBase(originalUrl: String, currentBaseUrl: Str
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit) {
+fun ExoPlayerScreen(url: String, user: String, pass: String, initialPositionMs: Long = 0L, onBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val fileBrowserVM = LocalFileBrowserVM.current
@@ -184,18 +183,15 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
         showOverlayButtons = isControllerVisible
     }
 
-    // Always try the original WebDAV/nginx media URL first.
-    // That keeps NAS work to simple sendfile/range reads; decoding stays on the phone.
-    // NAS CHI LUU TRU — khong transcode tren NAS nua (moi dinh dang direct-play).
-    // CC-004 P0-4: fallback WebDAV-direct — neu /api/media (:5050) chet/timeout
-    // ma WebDAV con song thi tu doi sang URL goc thay vi bao loi dung.
-    var useWebDavDirect by remember { mutableStateOf(false) }
-    val effectiveUrl = remember(playbackUrl, useWebDavDirect) {
-        if (useWebDavDirect) playbackUrl
-        else playbackUrl.toFastMediaUrl() // MP4, MKV, MOV, TS, WEBM, AVI, WMV... → /api/media endpoint
+    val fallbackUrl = remember(playbackUrl) {
+        if (playbackUrl.toUri().path?.startsWith("/webdav/") == true) {
+            playbackUrl.toFastMediaUrl().takeIf { it != playbackUrl }
+        } else null
     }
-
-    val isTranscoding = false
+    var useMediaFallback by remember(playbackUrl) { mutableStateOf(false) }
+    var resumePosition by remember(url) { mutableStateOf(initialPositionMs.coerceAtLeast(0L)) }
+    var resumePlaying by remember(url) { mutableStateOf(true) }
+    val effectiveUrl = if (useMediaFallback) fallbackUrl ?: playbackUrl else playbackUrl
 
     DisposableEffect(activity) {
         val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
@@ -223,37 +219,16 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
 
         val app = NasApplication.instance
 
-        // 1. LOAD CONTROL — Chống OOM (Tràn RAM) khi Stream Video dung lượng khủng
-        // Gốc (250s) gây crash Out Of Memory lập tức với video 4K/bluray. Giữ mức tối đa 50s.
-        // TÍNH TOÁN RAM ĐỘNG CHO EXO PLAYER
-        val activityManager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val memoryInfo = android.app.ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        
-        // Dành 15% RAM trống hiện tại làm bộ đệm video. Tối thiểu 50MB, tối đa 500MB để tránh OOM.
-        val dynamicBufferBytes = (memoryInfo.availMem * 0.15).toLong()
-            .coerceIn(50L * 1024 * 1024, 500L * 1024 * 1024).toInt()
-
-        android.util.Log.i("VideoPlayer", "Dynamic Buffer allocated: ${dynamicBufferBytes / 1024 / 1024} MB")
-
-        val allocator = androidx.media3.exoplayer.upstream.DefaultAllocator(true, androidx.media3.common.C.DEFAULT_BUFFER_SEGMENT_SIZE)
-
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setAllocator(allocator)
-            .setBufferDurationsMs(
-                10_000,   // Min buffer: nạp 10s là đủ để duy trì mượt
-                120_000,  // Max buffer: nạp trước tối đa 2 phút (đủ xem xuyên qua mạng chập chờn)
-                250,      // Ngưỡng mới play cực thấp (0.25s) để play ngay lập tức
-                500       // Ngưỡng re-buffer cực thấp
-            )
-            .setTargetBufferBytes(dynamicBufferBytes) // Dùng cấp phát RAM động
-            .setBackBuffer(30_000, true)  // Giữ 30s lui để tua lại mượt hơn
+            .setBufferDurationsMs(15_000, 45_000, 1_500, 3_000)
+            .setTargetBufferBytes(48 * 1024 * 1024)
+            .setBackBuffer(8_000, true)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         // 2. RENDERERS
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
-            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
         // 3. DATA SOURCE — BỎ HOÀN TOÀN DISK CACHE (Zero Disk IO)
@@ -276,17 +251,7 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
         // 5. MEDIA SOURCE FACTORY
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
-        // 6. MIME TYPE cho format gốc (nếu không dùng transcode)
-        val mimeType = if (isTranscoding) {
-            androidx.media3.common.MimeTypes.APPLICATION_M3U8  // Transcode only for legacy formats
-        } else {
-            null  // Let ExoPlayer auto-detect for all modern formats (mp4, mkv, mov, webm, ts)
-        }
-
-        val mediaItem = MediaItem.Builder()
-            .setUri(effectiveUrl)
-            .apply { if (mimeType != null) setMimeType(mimeType) }
-            .build()
+        val mediaItem = MediaItem.fromUri(effectiveUrl)
 
         // 7. BUILD EXOPLAYER BẢN GỐC
         val basePlayer = ExoPlayer.Builder(context)
@@ -312,27 +277,14 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                                 (c is java.io.IOException && (c.message?.contains("timeout", true) == true ||
                                     c.message?.contains("Unable to resolve host", true) == true))
                         }
-                        // CC-004 P0-4: fallback WebDAV-direct — /api/media (:5050) chet/
-                        // timeout ma WebDAV con song thi tu doi sang URL goc 1 lan
-                        // thay vi bao loi dung. Chi ap dung cho loi ket noi (khong
-                        // ap dung 401/404/416 — doi URL cung van loi).
-                        if (!useWebDavDirect && isTimeout && invalidResponseCode == null &&
-                            effectiveUrl.contains("/api/media")
+                        if (!useMediaFallback && fallbackUrl != null &&
+                            (error as? androidx.media3.exoplayer.ExoPlaybackException)?.type ==
+                                androidx.media3.exoplayer.ExoPlaybackException.TYPE_SOURCE &&
+                            invalidResponseCode != 401 && invalidResponseCode != 403
                         ) {
-                            android.util.Log.w("VideoPlayer", "P0-4 fallback: /api/media unreachable, retry WebDAV-direct")
-                            try {
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    useWebDavDirect = true
-                                    try {
-                                        globalUiVM.show(
-                                            DialogType.WARNING,
-                                            "Máy chủ phát nhanh (:5050) không phản hồi.\n\nĐang thử đường WebDAV trực tiếp..."
-                                        )
-                                    } catch (_: Exception) { }
-                                }
-                            } catch (_: Exception) {
-                                useWebDavDirect = true
-                            }
+                            resumePosition = currentPosition.coerceAtLeast(0L)
+                            resumePlaying = playWhenReady
+                            useMediaFallback = true
                             return
                         }
                         val msg = when {
@@ -343,7 +295,7 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                                 "Không tìm thấy tệp trên NAS (HTTP 404, ${error.errorCodeName}).\n\nTệp có thể đã bị di chuyển/xóa, hoặc đường dẫn có ký tự đặc biệt chưa đồng bộ. Hãy kéo xuống làm mới rồi thử lại."
                             }
                             invalidResponseCode == 416 -> {
-                                "Tệp MP4 này bị hỏng hoặc chưa được hoàn tất metadata (HTTP 416, ${error.errorCodeName}).\n\nNAS sẽ tự ẩn các bản ghi livestream thiếu moov atom sau khi dọn nền. Vui lòng chọn một bản ghi khác hoặc ghi lại livestream."
+                                "NAS không trả được đoạn dữ liệu được yêu cầu (HTTP 416, ${error.errorCodeName}).\n\nTệp có thể chưa ghi xong hoặc máy chủ không phục vụ đoạn dữ liệu này."
                             }
                             invalidResponseCode != null -> {
                                 "Không thể tải luồng video từ NAS (HTTP $invalidResponseCode, ${error.errorCodeName}).\n\nVui lòng thử lại sau vài giây hoặc nhấn nút [Mở bằng ứng dụng ngoài] (biểu tượng mũi tên) để xem bằng VLC/MX Player qua proxy cục bộ."
@@ -351,9 +303,12 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                             isTimeout -> {
                                 "Mất kết nối tới NAS khi đang tải video (${error.errorCodeName}).\n\nKiểm tra WiFi/Tailscale rồi thử lại, hoặc mở bằng VLC/MX Player qua proxy cục bộ."
                             }
-                            else -> {
-                                "Thiết bị của bạn không hỗ trợ giải mã định dạng phim này (Lỗi: ${error.errorCodeName}).\n\nVui lòng nhấn nút [Mở bằng ứng dụng ngoài] (biểu tượng mũi tên) để xem bằng VLC hoặc MX Player."
-                            }
+                            error.errorCode in 3000..3999 ->
+                                "Không đọc được định dạng hoặc cấu trúc tệp video (${error.errorCodeName}). Hãy thử VLC hoặc MX Player."
+                            error.errorCode in 4000..4999 ->
+                                "Bộ giải mã trên điện thoại không phát được video này (${error.errorCodeName}). Hãy thử VLC hoặc MX Player."
+                            else ->
+                                "Không thể phát video (${error.errorCodeName}). Hãy thử lại hoặc mở bằng ứng dụng ngoài."
                         }
                         try {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -392,16 +347,19 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                         // Tránh lỗi khi người dùng ấn "Mở bằng VLC", ứng dụng này bị văng ra sau (onUserLeaveHint) 
                         // và vô tình bật PiP đè lên cả VLC.
                         (activity as? VideoPlayerActivity)?.isPlayingVideo = isPlaying
+                        if (isPlaying && activity is VideoPlayerActivity && activity.consumePictureInPictureRequest()) {
+                            enterPipMode(activity, this@apply)
+                        }
                     }
                 })
-                setMediaItem(mediaItem)
+                setMediaItem(mediaItem, resumePosition)
                 
                 // Đồng bộ Volume và Repeat Mode khởi tạo
                 volume = if (isMuted) 0f else 1f
                 repeatMode = if (isRepeat) androidx.media3.common.Player.REPEAT_MODE_ALL else androidx.media3.common.Player.REPEAT_MODE_OFF
                 
                 prepare()
-                playWhenReady = true
+                playWhenReady = resumePlaying
             }
 
         // 8. BỌC EXOPLAYER TRONG FORWARDING PLAYER ĐỂ TÙY DỤNG GIA TỐC TUA THEO ĐỘ DÀI TRUYỆN/VIDEO
@@ -500,7 +458,9 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+            // Android pauses the Activity before it reports PiP mode. The
+            // player is still visible in that transition and must stay active.
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                 val act = context as? android.app.Activity
                 val pip = act?.isInPictureInPictureMode ?: false
                 if (!pip) {
@@ -574,7 +534,7 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                         onClick = onBack,
                         modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                     ) {
-                        Icon(Icons.Default.ArrowBack, stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(PhosphorIcons.ArrowBack, stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -630,24 +590,24 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { exoPlayer.seekTo(0L) }, modifier = Modifier.minimumInteractiveComponentSize().size(32.dp)) {
-                            Icon(Icons.Default.SkipPrevious, stringResource(R.string.cd_skip_previous), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.SkipPrevious, stringResource(R.string.cd_skip_previous), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                         IconButton(onClick = { exoPlayer.seekBack() }, modifier = Modifier.minimumInteractiveComponentSize().size(32.dp)) {
-                            Icon(Icons.Default.Replay30, stringResource(R.string.cd_seek_backward), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Replay30, stringResource(R.string.cd_seek_backward), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                             modifier = Modifier.minimumInteractiveComponentSize().size(34.dp)
                         ) {
                             Icon(
-                                if (playerIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (playerIsPlaying) PhosphorIcons.Pause else PhosphorIcons.PlayArrow,
                                 stringResource(if (playerIsPlaying) R.string.cd_pause else R.string.cd_play),
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(25.dp)
                             )
                         }
                         IconButton(onClick = { exoPlayer.seekForward() }, modifier = Modifier.minimumInteractiveComponentSize().size(32.dp)) {
-                            Icon(Icons.Default.Forward30, stringResource(R.string.cd_seek_forward), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Forward30, stringResource(R.string.cd_seek_forward), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = {
@@ -658,7 +618,7 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                             },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.SkipNext, stringResource(R.string.cd_skip_next), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.SkipNext, stringResource(R.string.cd_skip_next), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.size(20.dp))
                         }
                         Text(
                             text = "${FormatUtils.formatPlayerTime(playbackPositionMs)} / ${FormatUtils.formatPlayerTime(playbackDurationMs)}",
@@ -682,7 +642,7 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                             }
                         ) {
                             Icon(
-                                if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                if (isMuted) PhosphorIcons.VolumeOff else PhosphorIcons.VolumeUp,
                                 if (isMuted) "Đang tắt tiếng" else "Đang bật tiếng",
                                 tint = if (isMuted) AccentRed else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
@@ -696,34 +656,32 @@ fun ExoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Unit)
                             }
                         ) {
                             Icon(
-                                Icons.Default.Repeat,
+                                PhosphorIcons.Repeat,
                                 if (isRepeat) "Đang lặp lại" else "Không lặp lại",
                                 tint = if (isRepeat) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         IconButton(onClick = { activity?.let { act -> enterPipMode(act, exoPlayer) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.PictureInPictureAlt, "Popup", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.PictureInPictureAlt, "Popup", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = {
                                 exoPlayer.pause()
-                                openExternalVideoPlayer(
+                                openManagedVideoPlayer(
                                     context = context,
                                     // Keep the original WebDAV URL so the external-player helper
                                     // can apply its existing /webdav/ -> /media/ rewrite.
                                     url = playbackUrl,
-                                    user = resolvedUser,
-                                    pass = resolvedPass,
                                     onError = { android.util.Log.e("VideoPlayer", "Không mở được trình phát ngoài") }
                                 )
                             },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.OpenInNew, "Mở bằng ứng dụng ngoài", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.OpenInNew, "Mở bằng ứng dụng ngoài", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                         }
                         IconButton(onClick = { showDeleteDialog = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.Delete, "Xóa video", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Delete, "Xóa video", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -761,7 +719,7 @@ private fun buildPipActions(
 ): List<android.app.RemoteAction> {
     // Nút 1: Tua lùi 15s
     val rewindAction = android.app.RemoteAction(
-        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_media_rew),
+        android.graphics.drawable.Icon.createWithResource(context, R.drawable.phosphor_thin_ic_media_rew),
         "Tua lùi", "Tua lùi 15 giây",
         android.app.PendingIntent.getBroadcast(
             context, 1,
@@ -771,7 +729,7 @@ private fun buildPipActions(
     )
 
     // Nút 2: Play/Pause (Đổi icon phù hợp trạng thái hiện tại)
-    val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+    val playPauseIcon = if (isPlaying) R.drawable.phosphor_thin_ic_media_pause else R.drawable.phosphor_thin_ic_media_play
     val playPauseLabel = if (isPlaying) "Tạm dừng" else "Phát"
     val playPauseAction = android.app.RemoteAction(
         android.graphics.drawable.Icon.createWithResource(context, playPauseIcon),
@@ -785,7 +743,7 @@ private fun buildPipActions(
 
     // Nút 3: Tua tới 15s
     val forwardAction = android.app.RemoteAction(
-        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_media_ff),
+        android.graphics.drawable.Icon.createWithResource(context, R.drawable.phosphor_thin_ic_media_ff),
         "Tua tới", "Tua tới 15 giây",
         android.app.PendingIntent.getBroadcast(
             context, 3,

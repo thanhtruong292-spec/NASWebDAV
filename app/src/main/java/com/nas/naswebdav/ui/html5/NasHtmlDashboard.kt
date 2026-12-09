@@ -481,7 +481,7 @@ fun NasHtmlDashboardScreen(
         LaunchedEffect(webViewRef, session, files, folder, title, loading, sort, request) {
             val payload = withContext(Dispatchers.Default) {
                 buildHtml5FilesJson(files, sort, folder, title, loading, session,
-                    if (searching) request.copy(query = "") else request, page)
+                    if (searching) request.copy(query = "") else request, page, fileBrowserVM::matchesQuery)
             }
             if (session == WebDavManager.currentAuthState() && folder == fileBrowserVM.currentUrl &&
                 searchQuery == fileBrowserVM.activeSearchQuery &&
@@ -1057,6 +1057,18 @@ fun NasHtmlDashboardScreen(
                     }
 
                     @JavascriptInterface
+                    fun playVideoInApp(path: String, positionMs: Long, pictureInPicture: Boolean) {
+                        post {
+                            val url = resolveNasUrl(path)
+                            if (path.isBlank() || !isSameNasTargetUrl(url)) {
+                                postHtmlToast("Không mở được đường dẫn video trên NAS", "error")
+                                return@post
+                            }
+                            VideoPlayerActivity.open(context, url, positionMs, pictureInPicture)
+                        }
+                    }
+
+                    @JavascriptInterface
                     fun openVideoExternal(path: String) {
                         post {
                             if (path.isBlank()) return@post
@@ -1066,7 +1078,7 @@ fun NasHtmlDashboardScreen(
                                 postHtmlToast("Từ chối mở video ngoài máy chủ NAS", "error")
                                 return@post
                             }
-                            onAction("openVideo", targetUrl)
+                            onAction("openVideoExternal", targetUrl)
                         }
                     }
 
@@ -1779,17 +1791,7 @@ fun NasHtmlDashboardScreen(
                                     return@post
                                 }
                                 when (classifyHtml5FileOpenAction(fileName)) {
-                                    Html5FileOpenAction.VIDEO -> {
-                                        com.nas.naswebdav.ui.screens.openExternalVideoPlayer(
-                                            context = context,
-                                            url = url,
-                                            user = auth.user,
-                                            pass = auth.pass,
-                                            onError = {
-                                                onAction("openVideo", url)
-                                            }
-                                        )
-                                    }
+                                    Html5FileOpenAction.VIDEO -> onAction("openVideo", url)
                                     Html5FileOpenAction.IMAGE -> onAction("openImage", url)
                                     Html5FileOpenAction.OTHER -> openOtherFileExternally(url, fileName)
                                 }
@@ -1931,7 +1933,8 @@ private fun buildHtml5FilesJson(
     loading: Boolean,
     session: WebDavManager.AuthState,
     request: Html5FilePageRequest,
-    requestedPage: Int
+    requestedPage: Int,
+    matchesQuery: (String, String) -> Boolean
 ): String {
     val directoriesFirst = compareByDescending<NasFile> { it.isDirectory }
     val order = when (sort) {
@@ -1940,7 +1943,7 @@ private fun buildHtml5FilesJson(
         else -> directoriesFirst.thenBy { it.name.lowercase() }
     }
     val matches = files.filter { file ->
-        file.name.contains(request.query, ignoreCase = true) && when (request.filter) {
+        matchesQuery(file.name, request.query) && when (request.filter) {
             "dir" -> file.isDirectory
             "image" -> !file.isDirectory &&
                 (com.nas.naswebdav.utils.MediaUtils.isImage(file.name) || file.name.endsWith(".heif", ignoreCase = true))

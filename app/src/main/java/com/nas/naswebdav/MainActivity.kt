@@ -76,10 +76,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     // FIX MEMORY LEAK: Loại bỏ companion object (static state), dùng biến instance thông thường
 
-    var isPlayingVideo = false
-
-    var videoAspectRatio = android.util.Rational(16, 9)
-
     
 
     // Lưu ViewModel cấp độ Activity để nhận Intent khi sống nền
@@ -136,36 +132,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private lateinit var notificationPermissionLauncher: androidx.activity.result.ActivityResultLauncher<String>
 
 
-
-    override fun onUserLeaveHint() {
-
-        super.onUserLeaveHint()
-
-        // TỰ ĐỘNG THU NHỎ VIDEO: Kích hoạt PiP khi người dùng bấm phím Home
-
-        if (isPlayingVideo && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-
-            val params = android.app.PictureInPictureParams.Builder()
-
-                // Sửa viền đen: Dùng tỉ lệ gốc của video (set từ VideoPlayerScreen) thay vì 16:9 cứng
-
-                .setAspectRatio(videoAspectRatio)
-
-                .build()
-
-            try {
-
-                enterPictureInPictureMode(params)
-
-            } catch (e: IllegalStateException) {
-
-                android.util.Log.w("MainActivity", "PiP unavailable on user leave", e)
-
-            }
-
-        }
-
-    }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {

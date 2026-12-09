@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.livestream.LivestreamViewModel
 import com.nas.naswebdav.ui.screens.*
@@ -28,9 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -164,7 +163,7 @@ internal fun TikTokLiveWatchSection(
                 ) { LivestreamPanelState.toggle("watchlist") } else Modifier
             )
     ) {
-        Icon(Icons.Default.MusicNote, contentDescription = "Nhạc", tint = AccentRed, modifier = Modifier.size(18.dp))
+        Icon(PhosphorIcons.MusicNote, contentDescription = "Nhạc", tint = AccentRed, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("THEO DÕI TIKTOK LIVE", color = AccentRed, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.weight(1f))
@@ -172,7 +171,7 @@ internal fun TikTokLiveWatchSection(
         if (users.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
             Icon(
-                if (listExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                if (listExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore,
                 contentDescription = if (listExpanded) "Ẩn danh sách" else "Mở danh sách",
                 tint = TextSecondary,
                 modifier = Modifier.size(20.dp)
@@ -193,7 +192,7 @@ internal fun TikTokLiveWatchSection(
                         modifier = Modifier.minimumInteractiveComponentSize().size(24.dp)
                     ) {
                         Icon(
-                            Icons.Default.Clear,
+                            PhosphorIcons.Clear,
                             contentDescription = "Xoá nội dung nhập",
                             tint = TextTertiary,
                             modifier = Modifier.size(16.dp)
@@ -226,7 +225,7 @@ internal fun TikTokLiveWatchSection(
             shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 10.dp)
         ) {
-            Icon(Icons.Default.Add, "Thêm", tint = TextPrimary, modifier = Modifier.size(18.dp))
+            Icon(PhosphorIcons.Add, "Thêm", tint = TextPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("Thêm", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
@@ -298,7 +297,7 @@ internal fun TikTokLiveWatchSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            if (cookiesStatus == "valid") Icons.Default.CheckCircle else Icons.Default.Info,
+            if (cookiesStatus == "valid") PhosphorIcons.CheckCircle else PhosphorIcons.Info,
             contentDescription = "Trạng thái cookies", tint = cookiesLineColor, modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(6.dp))
@@ -320,7 +319,7 @@ internal fun TikTokLiveWatchSection(
             Modifier.fillMaxWidth().background(bannerBg, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Warning, contentDescription = "Cảnh báo", tint = bannerFg, modifier = Modifier.size(20.dp))
+            Icon(PhosphorIcons.Warning, contentDescription = "Cảnh báo", tint = bannerFg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(label, color = bannerFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -370,7 +369,7 @@ internal fun TikTokLiveWatchSection(
                                 contentAlignment = Alignment.CenterEnd
                             ) {
                                 Icon(
-                                    Icons.Default.Delete,
+                                    PhosphorIcons.Delete,
                                     contentDescription = "Xoá",
                                     tint = TextPrimary,
                                     modifier = Modifier.size(22.dp)
@@ -421,7 +420,7 @@ internal fun TikTokLiveWatchSection(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Icon(
-                                    if (isUserExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    if (isUserExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore,
                                     contentDescription = if (isUserExpanded) "Thu gọn người dùng" else "Mở chi tiết người dùng",
                                     tint = TextSecondary,
                                     modifier = Modifier.size(20.dp)
@@ -526,7 +525,7 @@ internal fun TikTokLiveWatchSection(
                 indication = androidx.compose.foundation.LocalIndication.current
             ) { LivestreamPanelState.toggle("exclude") }
     ) {
-        Text("☾", fontSize = 18.sp, color = AccentOrange)
+        Icon(PhosphorIcons.Bedtime, contentDescription = null, tint = AccentOrange, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text("Thời gian loại trừ", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -538,7 +537,7 @@ internal fun TikTokLiveWatchSection(
         )
         Spacer(Modifier.width(6.dp))
         Icon(
-            if (excludeExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            if (excludeExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore,
             contentDescription = if (excludeExpanded) "Ẩn" else "Mở",
             tint = TextSecondary,
             modifier = Modifier.size(20.dp)

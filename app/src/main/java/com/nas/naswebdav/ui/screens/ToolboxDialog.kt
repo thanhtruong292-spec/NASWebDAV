@@ -5,6 +5,8 @@ import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.dialogs.*
 import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 
 import android.content.Context
 import androidx.compose.runtime.collectAsState
@@ -16,10 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,22 +87,13 @@ fun ToolboxDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpacing.SM, vertical = 6.dp)
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+        NasBottomSheetColumn(
+            horizontalPadding = AppSpacing.SM,
         ) {
-            Text(
-                text = "CÔNG CỤ HỆ THỐNG",
-                style = AppTypography.LabelLarge.copy(
-                    color = PanelTitleCyan,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = PanelTitleLetterSpacing
-                ),
-                modifier = Modifier.padding(bottom = AppSpacing.SM)
+            NasBottomSheetHeader(
+                title = "Công cụ hệ thống",
+                icon = PhosphorIcons.Build,
+                iconTint = PanelTitleCyan,
             )
 
             // Đồng bộ trạng thái THỰC TẾ của các switch khi mở Toolbox (giống Docker bên dưới)
@@ -122,7 +111,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Thùng Rác",
                     subtitle = "Khôi phục tệp bị xoá",
-                    icon = Icons.Default.Delete,
+                    icon = PhosphorIcons.Delete,
                     color = AccentRed,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); onOpenTrash() }
@@ -138,7 +127,7 @@ fun ToolboxDialog(
                         }
                         "Đã bật — $delayLabel khi vào nền"
                     } else "Vân tay / FaceID — chưa bật",
-                    icon = Icons.Default.Lock,
+                    icon = PhosphorIcons.Lock,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f),
                     checked = isBiometricEnabled,
@@ -160,7 +149,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Auto-Backup",
                     subtitle = if (deleteAfterBackup) "Copy & xoá gốc" else "Chỉ copy",
-                    icon = Icons.Default.Sync,
+                    icon = PhosphorIcons.Sync,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f),
                     checked = isAutoBackupEnabled,
@@ -172,7 +161,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "USB Import",
                     subtitle = "Tự copy từ USB 3.0",
-                    icon = Icons.Default.Usb,
+                    icon = PhosphorIcons.Usb,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f),
                     checked = deviceVM.usbImportState.settings.enabled,
@@ -184,7 +173,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Sao lưu cấu hình NAS",
                     subtitle = "Config + watcher + cookies",
-                    icon = Icons.Default.SettingsBackupRestore,
+                    icon = PhosphorIcons.SettingsBackupRestore,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showNasBackupDialog() }
@@ -192,7 +181,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Sức khoẻ ổ cứng",
                     subtitle = "SMART + dmesg + điểm",
-                    icon = Icons.Default.HealthAndSafety,
+                    icon = PhosphorIcons.HealthAndSafety,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showDiskHealthDialog() }
@@ -203,7 +192,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Lịch ngủ NAS",
                     subtitle = "HDD spindown ngoài giờ",
-                    icon = Icons.Default.Bedtime,
+                    icon = PhosphorIcons.Bedtime,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showSleepScheduleDialog() }
@@ -211,7 +200,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Giới hạn upload",
                     subtitle = "Tránh nghẽn mạng",
-                    icon = Icons.Default.Speed,
+                    icon = PhosphorIcons.Speed,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showBandwidthDialog() }
@@ -223,7 +212,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Quy tắc cảnh báo",
                     subtitle = "Ngưỡng ổ/nhiệt/RAM + hành động",
-                    icon = Icons.Default.Tune,
+                    icon = PhosphorIcons.Tune,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f),
                     onClick = { showRules = true }
@@ -239,7 +228,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Docker / qBittorrent",
                     subtitle = if (deviceVM.isTogglingDocker) "Đang xử lý..." else if (deviceVM.isDockerRunning) "Đang thực thi" else "Đã ngắt",
-                    icon = Icons.Default.ViewInAr,
+                    icon = PhosphorIcons.ViewInAr,
                     color = AccentBlue,
                     modifier = Modifier.weight(1f),
                     checked = deviceVM.isDockerRunning,
@@ -248,7 +237,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Tải BitTorrent",
                     subtitle = "Magnet, URL, tệp .torrent",
-                    icon = Icons.Default.CloudDownload,
+                    icon = PhosphorIcons.CloudDownload,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showDownloadDialog() }
@@ -259,7 +248,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Nhật ký hệ thống",
                     subtitle = "Mở chuông thông báo",
-                    icon = Icons.Default.Assignment,
+                    icon = PhosphorIcons.Assignment,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -271,7 +260,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Quét trùng lặp",
                     subtitle = "Dọn dẹp không gian",
-                    icon = Icons.Default.ContentCopy,
+                    icon = PhosphorIcons.ContentCopy,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showDuplicateScanDialog() }
@@ -284,7 +273,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "LAN Whitelist",
                     subtitle = "IP LAN truy cập thẳng",
-                    icon = Icons.Default.Wifi,
+                    icon = PhosphorIcons.Wifi,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showLanWhitelistDialog() }
@@ -292,7 +281,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Ghi Livestream",
                     subtitle = if (livestreamVM.activeLivestreams.isNotEmpty()) "Đang ghi ${livestreamVM.activeLivestreams.size} kênh" else "TikTok / Facebook / YouTube",
-                    icon = Icons.Default.Videocam,
+                    icon = PhosphorIcons.Videocam,
                     color = AccentRed,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); showLivestreamDialog() }
@@ -303,7 +292,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Dọn thùng rác",
                     subtitle = "Xoá rác cũ hơn 30 ngày",
-                    icon = Icons.Default.DeleteSweep,
+                    icon = PhosphorIcons.DeleteSweep,
                     color = AccentRed,
                     modifier = Modifier.weight(1f),
                     onClick = { onDismiss(); deviceVM.cleanTrashOnDemand(context, maxAgeDays = 30) }
@@ -311,7 +300,7 @@ fun ToolboxDialog(
                 MainMenuSettingsMenuCard(
                     title = "Ổ đĩa LAN (SMB)",
                     subtitle = if (deviceVM.isSmbEnabled) "Đang bật — NAS_Data" else "Tắt — bấm để cấu hình",
-                    icon = Icons.Default.Dns,
+                    icon = PhosphorIcons.Storage,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f),
                     checked = deviceVM.isSmbEnabled,
@@ -333,7 +322,7 @@ fun ToolboxDialog(
                         ta.running -> "Đang quét nền... ${ta.thumbnailed}/${ta.total}"
                         else -> "Quét gần nhất: thiếu ${ta.missing}/${ta.total}"
                     },
-                    icon = Icons.Default.PhotoLibrary,
+                    icon = PhosphorIcons.PhotoLibrary,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f),
                     // #1: luôn có phản hồi + luôn cho phép kích hoạt quét tiếp (kể cả khi

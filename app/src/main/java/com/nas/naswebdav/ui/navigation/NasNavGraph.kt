@@ -35,7 +35,6 @@ import kotlinx.coroutines.launch
  *   system             → SystemStatusScreen (bottom nav)
  *   more               → MoreSectionScreen (bottom nav)
  *   performance        → PerformanceScreen (full-screen, no bottom nav)
- *   video              → ExoPlayerScreen (full-screen, no bottom nav)
  *   image              → ImageViewerScreen (full-screen, no bottom nav)
  *   guest_pass         → GuestPassScreen (full-screen, no bottom nav)
  *   social_extractor   → SocialExtractorScreen (full-screen, no bottom nav)
@@ -51,7 +50,6 @@ object NasRoutes {
     const val SYSTEM = "system"
     const val MORE = "more"
     const val PERFORMANCE = "performance"
-    const val VIDEO = "video"
     const val IMAGE = "image"
     const val GUEST_PASS = "guest_pass"
     const val SOCIAL_EXTRACTOR = "social_extractor"
@@ -132,18 +130,8 @@ fun NasNavHost(
         val htmlActionHandler: (String, String?) -> Unit = { act, arg ->
             when (act) {
                 "screenRecord" -> onStartScreenRecord()
-                "openVideo" -> if (!arg.isNullOrBlank()) {
-                    val auth = WebDavManager.currentAuthState()
-                    openExternalVideoPlayer(
-                        context = mContext,
-                        url = arg,
-                        user = auth.user,
-                        pass = auth.pass,
-                        onError = {
-                            onSetMediaUrl(arg)
-                            navController.navigate(NasRoutes.VIDEO)
-                        }
-                    )
+                "openVideo", "openVideoExternal" -> if (!arg.isNullOrBlank()) {
+                    com.nas.naswebdav.VideoPlayerActivity.open(mContext, arg)
                 }
                 "files" -> {
                     domainProvider.fileBrowser.resetToDefaultMode()
@@ -232,17 +220,6 @@ fun NasNavHost(
                         }
                     }
                 }
-            }
-
-            // ── FULL-SCREEN VIDEO PLAYER (ExoPlayer Native dự phòng) ───
-            composable(NasRoutes.VIDEO) {
-                val auth = remember { WebDavManager.currentAuthState() }
-                ExoPlayerScreen(
-                    url = mediaUrl,
-                    user = auth.user,
-                    pass = auth.pass,
-                    onBack = { navController.popBackStack() },
-                )
             }
 
             composable(NasRoutes.PERFORMANCE) {

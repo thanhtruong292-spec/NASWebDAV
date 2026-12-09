@@ -1,10 +1,10 @@
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,7 +52,7 @@ fun FailedUploadsDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Default.Warning,
+                            PhosphorIcons.Warning,
                             contentDescription = "Cảnh báo",
                             tint = MaterialTheme.colorScheme.error
                         )
@@ -64,7 +64,7 @@ fun FailedUploadsDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Đóng")
+                        Icon(PhosphorIcons.Close, contentDescription = "Đóng")
                     }
                 }
 
@@ -86,7 +86,7 @@ fun FailedUploadsDialog(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    Icons.Default.CheckCircle,
+                                    PhosphorIcons.CheckCircle,
                                     contentDescription = "Không có upload thất bại",
                                     modifier = Modifier.size(48.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -132,7 +132,7 @@ fun FailedUploadsDialog(
                                     onDismiss()
                                 }
                             ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Thử lại tất cả", modifier = Modifier.size(18.dp))
+                                Icon(PhosphorIcons.Refresh, contentDescription = "Thử lại tất cả", modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Retry tất cả")
                             }
@@ -169,7 +169,7 @@ private fun FailedUploadItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                Icons.Default.CloudOff,
+                PhosphorIcons.CloudOff,
                 contentDescription = "Lỗi upload",
                 modifier = Modifier.size(32.dp),
                 tint = MaterialTheme.colorScheme.error
@@ -212,14 +212,14 @@ private fun FailedUploadItem(
                 Row {
                     IconButton(onClick = onRetry) {
                         Icon(
-                            Icons.Default.Refresh,
+                            PhosphorIcons.Refresh,
                             contentDescription = "Retry",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
-                            Icons.Default.Delete,
+                            PhosphorIcons.Delete,
                             contentDescription = "Xóa",
                             tint = MaterialTheme.colorScheme.error
                         )

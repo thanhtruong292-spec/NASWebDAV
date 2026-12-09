@@ -22,11 +22,23 @@
     return JSON.stringify([log.type || "INFO", log.module || "System", log.time || "", log.message || ""]);
   }
 
+  function normalizedType(log) {
+    var type = String(log.type || "INFO").trim().toLowerCase();
+    return type === "warn" ? "warning" : type;
+  }
+
   function severity(log) {
-    var type = String(log.type || "INFO").toLowerCase();
-    if (type === "error" || type === "crash") return "error";
+    var type = normalizedType(log);
+    if (type === "error" || type === "crash" || type === "fatal") return "error";
     if (type === "warning") return "warning";
     if (type === "success") return "success";
+    return "info";
+  }
+
+  function iconForSeverity(level) {
+    if (level === "success") return "check-circle";
+    if (level === "error") return "x-circle";
+    if (level === "warning") return "warning-circle";
     return "info";
   }
 
@@ -72,11 +84,11 @@
 
   function rowMarkup(log, entering) {
     var level = severity(log);
-    var type = String(log.type || "INFO").toUpperCase();
-    var icon = level === "success" ? "✓" : (level === "info" ? "i" : "!");
+    var type = normalizedType(log).toUpperCase();
+    var icon = iconForSeverity(level);
     return '<div class="u074-it' + (entering ? " is-entering" : "") + '" role="listitem"><div>' +
       '<article class="u074-row u074-' + level + '">' +
-        '<span class="u074-av" aria-hidden="true">' + icon + '</span>' +
+        '<span class="u074-av" aria-hidden="true">' + window.phosphorSvg(icon) + '</span>' +
         '<span class="u074-tx"><span class="u074-meta"><span class="u074-type">' + escapeText(type) + '</span>' +
           '<span class="u074-module">' + escapeText(log.module || "System") + '</span>' +
           '<time class="u074-time">' + escapeText(log.time || "") + '</time></span>' +

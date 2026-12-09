@@ -77,7 +77,7 @@
       var b = Math.max(0, Number(f.bytes || 0));
       if (!map[top]) {
         map[top] = {
-          name: parts.length > 1 ? ("📁 " + top) : "📄 Tệp ở gốc /",
+          name: parts.length > 1 ? (top) : "Tệp ở gốc /",
           relPath: parts.length > 1 ? top : "",
           isDir: parts.length > 1,
           bytes: 0,
@@ -88,7 +88,7 @@
       sumKnown += b;
       if (parts.length > 1) {
         map[top].children.push({
-          name: "📄 " + parts.slice(1).join("/"),
+          name: parts.slice(1).join("/"),
           relPath: p,
           isDir: false,
           bytes: b
@@ -102,7 +102,7 @@
       var rem = totalBytes - sumKnown;
       if (rem > totalBytes * 0.04) {
         nodes.push({
-          name: "🗂️ Các thư mục khác",
+          name: "Các thư mục khác",
           relPath: "",
           isDir: true,
           isOtherBucket: true,
@@ -117,12 +117,12 @@
   function deriveTypeNodes(st) {
     var byType = (st && st.byType) || {};
     var defs = [
-      ["video", "🎬 Video"],
-      ["image", "📷 Ảnh"],
-      ["archive", "📦 Tệp nén"],
-      ["doc", "📄 Tài liệu"],
-      ["audio", "🎵 Âm thanh"],
-      ["other", "📁 Khác"]
+      ["video", "Video"],
+      ["image", "Ảnh"],
+      ["archive", "Tệp nén"],
+      ["doc", "Tài liệu"],
+      ["audio", "Âm thanh"],
+      ["other", "Khác"]
     ];
     var nodes = [];
     defs.forEach(function (d) {
@@ -252,7 +252,7 @@
       var curRel = stack.length ? stack[stack.length - 1].relPath : "";
       footEl.innerHTML = stack.length
         ? ('<span>Đang soi: <b>/' + String(curRel).replace(/</g, "&lt;") + '</b></span>' +
-           (curRel ? '<button type="button" class="zoom-btn" id="u152OpenFilesBtn" style="color:var(--ux-cyan);">Mở trong Tệp ▸</button>' : ''))
+           (curRel ? '<button type="button" class="zoom-btn" id="u152OpenFilesBtn" style="color:var(--ux-cyan);">Mở trong Tệp</button>' : ''))
         : '<span>Chạm vào ô bất kỳ để soi sâu dung lượng thư mục</span>';
       var openBtn = document.getElementById("u152OpenFilesBtn");
       if (openBtn && curRel) {
@@ -281,7 +281,7 @@
         return true;
       }).map(function (f) {
         var p = String(f.path || "");
-        return { name: "📄 " + p.split("/").pop(), relPath: p, isDir: false, bytes: Number(f.bytes || 0) };
+        return { name: p.split("/").pop(), relPath: p, isDir: false, bytes: Number(f.bytes || 0) };
       });
       if (filtered.length) {
         stack.push({ title: node.name, relPath: "", nodes: filtered });
@@ -302,7 +302,7 @@
     if (node.isDir && node.relPath !== undefined) {
       var rel = node.relPath;
       if (folderCache[rel]) {
-        stack.push({ title: node.name.replace(/^📁\s*/, ""), relPath: rel, nodes: folderCache[rel] });
+        stack.push({ title: node.name, relPath: rel, nodes: folderCache[rel] });
         render();
         return;
       }
@@ -314,7 +314,7 @@
         return;
       }
       if (node.children && node.children.length) {
-        stack.push({ title: node.name.replace(/^📁\s*/, ""), relPath: rel, nodes: node.children });
+        stack.push({ title: node.name, relPath: rel, nodes: node.children });
         render();
       }
       return;
@@ -363,7 +363,7 @@
       var rel = String(payload.relPath || "");
       var items = (payload.items || []).map(function (it) {
         return {
-          name: (it.isDir ? "📁 " : "📄 ") + it.name,
+          name: it.name,
           relPath: it.relPath || (rel ? (rel + "/" + it.name) : it.name),
           isDir: !!it.isDir,
           bytes: Math.max(1, Number(it.bytes || 0)),

@@ -16,7 +16,7 @@ import com.nas.naswebdav.ui.screens.*
  *
  * Pattern:
  * ┌──────────────────────────────────────────┐
- * │ [🏠]    [📱]    [📁]    [⚙️]    [⋯]    │
+ * │ [Trang chủ] [Thiết bị] [Tệp] [Cài đặt] [Khác] │
  * │ Trang   Ứng     File    Hệ      Thêm    │
  * │ chủ     dụng            thống             │
  * └──────────────────────────────────────────┘

@@ -1,0 +1,2142 @@
+{
+  "source": "@phosphor-icons/core",
+  "version": "2.1.1",
+  "license": "MIT",
+  "assetDirectory": "app/src/main/assets/phosphor-thin",
+  "composeMap": {
+    "AccountCircle": "user-circle",
+    "Adb": "android-logo",
+    "Add": "plus",
+    "AddCircle": "plus-circle",
+    "AllInclusive": "infinity",
+    "Archive": "archive",
+    "ArrowBack": "arrow-left",
+    "ArrowDownward": "arrow-down",
+    "ArrowForward": "arrow-right",
+    "ArrowUpward": "arrow-up",
+    "Assignment": "clipboard-text",
+    "AutoFixHigh": "magic-wand",
+    "AutoGraph": "chart-line-up",
+    "Bedtime": "moon-stars",
+    "Block": "prohibit",
+    "Bolt": "lightning",
+    "BrokenImage": "image-broken",
+    "Build": "wrench",
+    "CalendarMonth": "calendar-dots",
+    "Check": "check",
+    "CheckCircle": "check-circle",
+    "ChevronRight": "caret-right",
+    "Clear": "x",
+    "Close": "x",
+    "Cloud": "cloud",
+    "CloudDone": "cloud-check",
+    "CloudDownload": "cloud-arrow-down",
+    "CloudOff": "cloud-slash",
+    "CloudUpload": "cloud-arrow-up",
+    "Code": "code",
+    "Computer": "desktop",
+    "ContentCopy": "copy",
+    "ContentPaste": "clipboard-text",
+    "CreateNewFolder": "folder-plus",
+    "Dashboard": "squares-four",
+    "Delete": "trash",
+    "DeleteForever": "trash",
+    "DeleteSweep": "trash-simple",
+    "Description": "file-text",
+    "Dns": "globe-hemisphere-west",
+    "Done": "check",
+    "Download": "download-simple",
+    "DriveFileMove": "folder-simple",
+    "DriveFileRenameOutline": "note-pencil",
+    "Edit": "pencil-simple",
+    "EditNote": "note-pencil",
+    "Error": "x-circle",
+    "ErrorOutline": "warning-circle",
+    "EventAvailable": "calendar-check",
+    "EventRepeat": "calendar-dots",
+    "ExpandLess": "caret-up",
+    "ExpandMore": "caret-down",
+    "FactCheck": "clipboard-text",
+    "FindInPage": "file-magnifying-glass",
+    "FindReplace": "arrows-left-right",
+    "Fingerprint": "fingerprint",
+    "Folder": "folder",
+    "FolderOpen": "folder-open",
+    "FolderSpecial": "folder-star",
+    "Forward30": "fast-forward",
+    "HealthAndSafety": "first-aid",
+    "Help": "question",
+    "HelpOutline": "question",
+    "History": "clock-counter-clockwise",
+    "Home": "house",
+    "Hub": "graph",
+    "Image": "image",
+    "ImageNotSupported": "image-broken",
+    "Info": "info",
+    "InsertDriveFile": "file",
+    "Inventory2": "archive",
+    "KeyboardArrowDown": "caret-down",
+    "Launch": "arrow-square-out",
+    "Link": "link",
+    "Lock": "lock",
+    "Memory": "cpu",
+    "Menu": "list",
+    "MonitorHeart": "heartbeat",
+    "MoreVert": "dots-three-vertical",
+    "MusicNote": "music-note",
+    "NetworkWifi": "wifi-high",
+    "OpenInNew": "arrow-square-out",
+    "Pause": "pause",
+    "PauseCircle": "pause-circle",
+    "Person": "user",
+    "PersonAdd": "user-plus",
+    "PersonRemove": "user-minus",
+    "PhotoLibrary": "images",
+    "PictureInPictureAlt": "picture-in-picture",
+    "PlayArrow": "play",
+    "PlayCircle": "play-circle",
+    "PowerSettingsNew": "power",
+    "QueryStats": "chart-line",
+    "Radar": "target",
+    "RadioButtonUnchecked": "circle",
+    "Refresh": "arrows-counter-clockwise",
+    "Remove": "minus",
+    "Repeat": "repeat",
+    "Replay": "arrow-counter-clockwise",
+    "Replay30": "rewind",
+    "RestartAlt": "arrows-counter-clockwise",
+    "Restore": "clock-counter-clockwise",
+    "Save": "floppy-disk",
+    "Schedule": "clock",
+    "Search": "magnifying-glass",
+    "SearchOff": "magnifying-glass-minus",
+    "SelectAll": "selection-all",
+    "Settings": "gear",
+    "SettingsBackupRestore": "clock-counter-clockwise",
+    "Share": "share-network",
+    "Shield": "shield",
+    "SkipNext": "skip-forward",
+    "SkipPrevious": "skip-back",
+    "Sort": "sort-ascending",
+    "Speed": "gauge",
+    "Stop": "stop",
+    "Storage": "hard-drives",
+    "Summarize": "text-align-left",
+    "SwapHoriz": "arrows-left-right",
+    "Sync": "arrows-counter-clockwise",
+    "SyncAlt": "arrows-left-right",
+    "Timer": "timer",
+    "TipsAndUpdates": "lightbulb",
+    "Today": "calendar-check",
+    "Tune": "sliders-horizontal",
+    "Unarchive": "archive",
+    "UploadFile": "upload-simple",
+    "Usb": "usb",
+    "VerifiedUser": "user-check",
+    "Videocam": "video-camera",
+    "VideoLibrary": "video",
+    "ViewInAr": "cube",
+    "Visibility": "eye",
+    "VisibilityOff": "eye-slash",
+    "VolumeOff": "speaker-slash",
+    "VolumeUp": "speaker-high",
+    "Warning": "warning",
+    "WarningAmber": "warning-circle",
+    "Wifi": "wifi-high"
+  },
+  "aliases": {
+    "AccountCircle": {
+      "svg": "user-circle",
+      "kind": "compose"
+    },
+    "Adb": {
+      "svg": "android-logo",
+      "kind": "compose"
+    },
+    "Add": {
+      "svg": "plus",
+      "kind": "compose"
+    },
+    "AddCircle": {
+      "svg": "plus-circle",
+      "kind": "compose"
+    },
+    "AllInclusive": {
+      "svg": "infinity",
+      "kind": "compose"
+    },
+    "Archive": {
+      "svg": "archive",
+      "kind": "compose"
+    },
+    "ArrowBack": {
+      "svg": "arrow-left",
+      "kind": "compose"
+    },
+    "ArrowDownward": {
+      "svg": "arrow-down",
+      "kind": "compose"
+    },
+    "ArrowForward": {
+      "svg": "arrow-right",
+      "kind": "compose"
+    },
+    "ArrowUpward": {
+      "svg": "arrow-up",
+      "kind": "compose"
+    },
+    "Assignment": {
+      "svg": "clipboard-text",
+      "kind": "compose"
+    },
+    "AutoFixHigh": {
+      "svg": "magic-wand",
+      "kind": "compose"
+    },
+    "AutoGraph": {
+      "svg": "chart-line-up",
+      "kind": "compose"
+    },
+    "Bedtime": {
+      "svg": "moon-stars",
+      "kind": "compose"
+    },
+    "Block": {
+      "svg": "prohibit",
+      "kind": "compose"
+    },
+    "Bolt": {
+      "svg": "lightning",
+      "kind": "compose"
+    },
+    "BrokenImage": {
+      "svg": "image-broken",
+      "kind": "compose"
+    },
+    "Build": {
+      "svg": "wrench",
+      "kind": "compose"
+    },
+    "CalendarMonth": {
+      "svg": "calendar-dots",
+      "kind": "compose"
+    },
+    "Check": {
+      "svg": "check",
+      "kind": "compose"
+    },
+    "CheckCircle": {
+      "svg": "check-circle",
+      "kind": "compose"
+    },
+    "ChevronRight": {
+      "svg": "caret-right",
+      "kind": "compose"
+    },
+    "Clear": {
+      "svg": "x",
+      "kind": "compose"
+    },
+    "Close": {
+      "svg": "x",
+      "kind": "compose"
+    },
+    "Cloud": {
+      "svg": "cloud",
+      "kind": "compose"
+    },
+    "CloudDone": {
+      "svg": "cloud-check",
+      "kind": "compose"
+    },
+    "CloudDownload": {
+      "svg": "cloud-arrow-down",
+      "kind": "compose"
+    },
+    "CloudOff": {
+      "svg": "cloud-slash",
+      "kind": "compose"
+    },
+    "CloudUpload": {
+      "svg": "cloud-arrow-up",
+      "kind": "compose"
+    },
+    "Code": {
+      "svg": "code",
+      "kind": "compose"
+    },
+    "Computer": {
+      "svg": "desktop",
+      "kind": "compose"
+    },
+    "ContentCopy": {
+      "svg": "copy",
+      "kind": "compose"
+    },
+    "ContentPaste": {
+      "svg": "clipboard-text",
+      "kind": "compose"
+    },
+    "CreateNewFolder": {
+      "svg": "folder-plus",
+      "kind": "compose"
+    },
+    "Dashboard": {
+      "svg": "squares-four",
+      "kind": "compose"
+    },
+    "Delete": {
+      "svg": "trash",
+      "kind": "compose"
+    },
+    "DeleteForever": {
+      "svg": "trash",
+      "kind": "compose"
+    },
+    "DeleteSweep": {
+      "svg": "trash-simple",
+      "kind": "compose"
+    },
+    "Description": {
+      "svg": "file-text",
+      "kind": "compose"
+    },
+    "Dns": {
+      "svg": "globe-hemisphere-west",
+      "kind": "compose"
+    },
+    "Done": {
+      "svg": "check",
+      "kind": "compose"
+    },
+    "Download": {
+      "svg": "download-simple",
+      "kind": "compose"
+    },
+    "DriveFileMove": {
+      "svg": "folder-simple",
+      "kind": "compose"
+    },
+    "DriveFileRenameOutline": {
+      "svg": "note-pencil",
+      "kind": "compose"
+    },
+    "Edit": {
+      "svg": "pencil-simple",
+      "kind": "compose"
+    },
+    "EditNote": {
+      "svg": "note-pencil",
+      "kind": "compose"
+    },
+    "Error": {
+      "svg": "x-circle",
+      "kind": "compose"
+    },
+    "ErrorOutline": {
+      "svg": "warning-circle",
+      "kind": "compose"
+    },
+    "EventAvailable": {
+      "svg": "calendar-check",
+      "kind": "compose"
+    },
+    "EventRepeat": {
+      "svg": "calendar-dots",
+      "kind": "compose"
+    },
+    "ExpandLess": {
+      "svg": "caret-up",
+      "kind": "compose"
+    },
+    "ExpandMore": {
+      "svg": "caret-down",
+      "kind": "compose"
+    },
+    "FactCheck": {
+      "svg": "clipboard-text",
+      "kind": "compose"
+    },
+    "FindInPage": {
+      "svg": "file-magnifying-glass",
+      "kind": "compose"
+    },
+    "FindReplace": {
+      "svg": "arrows-left-right",
+      "kind": "compose"
+    },
+    "Fingerprint": {
+      "svg": "fingerprint",
+      "kind": "compose"
+    },
+    "Folder": {
+      "svg": "folder",
+      "kind": "compose"
+    },
+    "FolderOpen": {
+      "svg": "folder-open",
+      "kind": "compose"
+    },
+    "FolderSpecial": {
+      "svg": "folder-star",
+      "kind": "compose"
+    },
+    "Forward30": {
+      "svg": "fast-forward",
+      "kind": "compose"
+    },
+    "HealthAndSafety": {
+      "svg": "first-aid",
+      "kind": "compose"
+    },
+    "Help": {
+      "svg": "question",
+      "kind": "compose"
+    },
+    "HelpOutline": {
+      "svg": "question",
+      "kind": "compose"
+    },
+    "History": {
+      "svg": "clock-counter-clockwise",
+      "kind": "compose"
+    },
+    "Home": {
+      "svg": "house",
+      "kind": "compose"
+    },
+    "Hub": {
+      "svg": "graph",
+      "kind": "compose"
+    },
+    "Image": {
+      "svg": "image",
+      "kind": "compose"
+    },
+    "ImageNotSupported": {
+      "svg": "image-broken",
+      "kind": "compose"
+    },
+    "Info": {
+      "svg": "info",
+      "kind": "compose"
+    },
+    "InsertDriveFile": {
+      "svg": "file",
+      "kind": "compose"
+    },
+    "Inventory2": {
+      "svg": "archive",
+      "kind": "compose"
+    },
+    "KeyboardArrowDown": {
+      "svg": "caret-down",
+      "kind": "compose"
+    },
+    "Launch": {
+      "svg": "arrow-square-out",
+      "kind": "compose"
+    },
+    "Link": {
+      "svg": "link",
+      "kind": "compose"
+    },
+    "Lock": {
+      "svg": "lock",
+      "kind": "compose"
+    },
+    "Memory": {
+      "svg": "cpu",
+      "kind": "compose"
+    },
+    "Menu": {
+      "svg": "list",
+      "kind": "compose"
+    },
+    "MonitorHeart": {
+      "svg": "heartbeat",
+      "kind": "compose"
+    },
+    "MoreVert": {
+      "svg": "dots-three-vertical",
+      "kind": "compose"
+    },
+    "MusicNote": {
+      "svg": "music-note",
+      "kind": "compose"
+    },
+    "NetworkWifi": {
+      "svg": "wifi-high",
+      "kind": "compose"
+    },
+    "OpenInNew": {
+      "svg": "arrow-square-out",
+      "kind": "compose"
+    },
+    "Pause": {
+      "svg": "pause",
+      "kind": "compose"
+    },
+    "PauseCircle": {
+      "svg": "pause-circle",
+      "kind": "compose"
+    },
+    "Person": {
+      "svg": "user",
+      "kind": "compose"
+    },
+    "PersonAdd": {
+      "svg": "user-plus",
+      "kind": "compose"
+    },
+    "PersonRemove": {
+      "svg": "user-minus",
+      "kind": "compose"
+    },
+    "PhotoLibrary": {
+      "svg": "images",
+      "kind": "compose"
+    },
+    "PictureInPictureAlt": {
+      "svg": "picture-in-picture",
+      "kind": "compose"
+    },
+    "PlayArrow": {
+      "svg": "play",
+      "kind": "compose"
+    },
+    "PlayCircle": {
+      "svg": "play-circle",
+      "kind": "compose"
+    },
+    "PowerSettingsNew": {
+      "svg": "power",
+      "kind": "compose"
+    },
+    "QueryStats": {
+      "svg": "chart-line",
+      "kind": "compose"
+    },
+    "Radar": {
+      "svg": "target",
+      "kind": "compose"
+    },
+    "RadioButtonUnchecked": {
+      "svg": "circle",
+      "kind": "compose"
+    },
+    "Refresh": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "compose"
+    },
+    "Remove": {
+      "svg": "minus",
+      "kind": "compose"
+    },
+    "Repeat": {
+      "svg": "repeat",
+      "kind": "compose"
+    },
+    "Replay": {
+      "svg": "arrow-counter-clockwise",
+      "kind": "compose"
+    },
+    "Replay30": {
+      "svg": "rewind",
+      "kind": "compose"
+    },
+    "RestartAlt": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "compose"
+    },
+    "Restore": {
+      "svg": "clock-counter-clockwise",
+      "kind": "compose"
+    },
+    "Save": {
+      "svg": "floppy-disk",
+      "kind": "compose"
+    },
+    "Schedule": {
+      "svg": "clock",
+      "kind": "compose"
+    },
+    "Search": {
+      "svg": "magnifying-glass",
+      "kind": "compose"
+    },
+    "SearchOff": {
+      "svg": "magnifying-glass-minus",
+      "kind": "compose"
+    },
+    "SelectAll": {
+      "svg": "selection-all",
+      "kind": "compose"
+    },
+    "Settings": {
+      "svg": "gear",
+      "kind": "compose"
+    },
+    "SettingsBackupRestore": {
+      "svg": "clock-counter-clockwise",
+      "kind": "compose"
+    },
+    "Share": {
+      "svg": "share-network",
+      "kind": "compose"
+    },
+    "Shield": {
+      "svg": "shield",
+      "kind": "compose"
+    },
+    "SkipNext": {
+      "svg": "skip-forward",
+      "kind": "compose"
+    },
+    "SkipPrevious": {
+      "svg": "skip-back",
+      "kind": "compose"
+    },
+    "Sort": {
+      "svg": "sort-ascending",
+      "kind": "compose"
+    },
+    "Speed": {
+      "svg": "gauge",
+      "kind": "compose"
+    },
+    "Stop": {
+      "svg": "stop",
+      "kind": "compose"
+    },
+    "Storage": {
+      "svg": "hard-drives",
+      "kind": "compose"
+    },
+    "Summarize": {
+      "svg": "text-align-left",
+      "kind": "compose"
+    },
+    "SwapHoriz": {
+      "svg": "arrows-left-right",
+      "kind": "compose"
+    },
+    "Sync": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "compose"
+    },
+    "SyncAlt": {
+      "svg": "arrows-left-right",
+      "kind": "compose"
+    },
+    "Timer": {
+      "svg": "timer",
+      "kind": "compose"
+    },
+    "TipsAndUpdates": {
+      "svg": "lightbulb",
+      "kind": "compose"
+    },
+    "Today": {
+      "svg": "calendar-check",
+      "kind": "compose"
+    },
+    "Tune": {
+      "svg": "sliders-horizontal",
+      "kind": "compose"
+    },
+    "Unarchive": {
+      "svg": "archive",
+      "kind": "compose"
+    },
+    "UploadFile": {
+      "svg": "upload-simple",
+      "kind": "compose"
+    },
+    "Usb": {
+      "svg": "usb",
+      "kind": "compose"
+    },
+    "VerifiedUser": {
+      "svg": "user-check",
+      "kind": "compose"
+    },
+    "Videocam": {
+      "svg": "video-camera",
+      "kind": "compose"
+    },
+    "VideoLibrary": {
+      "svg": "video",
+      "kind": "compose"
+    },
+    "ViewInAr": {
+      "svg": "cube",
+      "kind": "compose"
+    },
+    "Visibility": {
+      "svg": "eye",
+      "kind": "compose"
+    },
+    "VisibilityOff": {
+      "svg": "eye-slash",
+      "kind": "compose"
+    },
+    "VolumeOff": {
+      "svg": "speaker-slash",
+      "kind": "compose"
+    },
+    "VolumeUp": {
+      "svg": "speaker-high",
+      "kind": "compose"
+    },
+    "Warning": {
+      "svg": "warning",
+      "kind": "compose"
+    },
+    "WarningAmber": {
+      "svg": "warning-circle",
+      "kind": "compose"
+    },
+    "Wifi": {
+      "svg": "wifi-high",
+      "kind": "compose"
+    },
+    "camera": {
+      "svg": "camera",
+      "kind": "html"
+    },
+    "fileText": {
+      "svg": "file-text",
+      "kind": "html"
+    },
+    "video": {
+      "svg": "video",
+      "kind": "html"
+    },
+    "play": {
+      "svg": "play",
+      "kind": "html"
+    },
+    "magnifyingGlass": {
+      "svg": "magnifying-glass",
+      "kind": "html"
+    },
+    "arrowsCounterClockwise": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "html"
+    },
+    "gear": {
+      "svg": "gear",
+      "kind": "html"
+    },
+    "warning": {
+      "svg": "warning",
+      "kind": "html"
+    },
+    "lightning": {
+      "svg": "lightning",
+      "kind": "html"
+    },
+    "sparkles": {
+      "svg": "sparkle",
+      "kind": "html"
+    },
+    "cloud": {
+      "svg": "cloud",
+      "kind": "html"
+    },
+    "bug": {
+      "svg": "bug",
+      "kind": "html"
+    },
+    "download": {
+      "svg": "download-simple",
+      "kind": "html"
+    },
+    "plug": {
+      "svg": "plug",
+      "kind": "html"
+    },
+    "folderOpen": {
+      "svg": "folder-open",
+      "kind": "html"
+    },
+    "shippingContainer": {
+      "svg": "shipping-container",
+      "kind": "html"
+    },
+    "bell": {
+      "svg": "bell",
+      "kind": "html"
+    },
+    "floppyDisk": {
+      "svg": "floppy-disk",
+      "kind": "html"
+    },
+    "moon": {
+      "svg": "moon",
+      "kind": "html"
+    },
+    "magnet": {
+      "svg": "magnet",
+      "kind": "html"
+    },
+    "shieldCheck": {
+      "svg": "shield-check",
+      "kind": "html"
+    },
+    "key": {
+      "svg": "key",
+      "kind": "html"
+    },
+    "rocketLaunch": {
+      "svg": "rocket-launch",
+      "kind": "html"
+    },
+    "disc": {
+      "svg": "disc",
+      "kind": "html"
+    },
+    "chartBar": {
+      "svg": "chart-bar",
+      "kind": "html"
+    },
+    "house": {
+      "svg": "house",
+      "kind": "html"
+    },
+    "trash": {
+      "svg": "trash",
+      "kind": "html"
+    },
+    "archiveBox": {
+      "svg": "archive",
+      "kind": "html"
+    },
+    "musicNote": {
+      "svg": "music-note",
+      "kind": "html"
+    },
+    "deviceMobile": {
+      "svg": "device-mobile",
+      "kind": "html"
+    },
+    "circle": {
+      "svg": "circle",
+      "kind": "html"
+    },
+    "hardDrives": {
+      "svg": "hard-drives",
+      "kind": "html"
+    },
+    "fan": {
+      "svg": "fan",
+      "kind": "html"
+    },
+    "stopwatch": {
+      "svg": "timer",
+      "kind": "html"
+    },
+    "caretUp": {
+      "svg": "caret-up",
+      "kind": "html"
+    },
+    "caretDown": {
+      "svg": "caret-down",
+      "kind": "html"
+    },
+    "caretRight": {
+      "svg": "caret-right",
+      "kind": "html"
+    },
+    "check": {
+      "svg": "check",
+      "kind": "html"
+    },
+    "x": {
+      "svg": "x",
+      "kind": "html"
+    },
+    "pictureInPicture": {
+      "svg": "picture-in-picture",
+      "kind": "html"
+    },
+    "rewind": {
+      "svg": "rewind",
+      "kind": "html"
+    },
+    "fastForward": {
+      "svg": "fast-forward",
+      "kind": "html"
+    },
+    "arrowsOut": {
+      "svg": "arrows-out",
+      "kind": "html"
+    },
+    "enter": {
+      "svg": "arrow-bend-down-left",
+      "kind": "html"
+    },
+    "image": {
+      "svg": "image",
+      "kind": "html"
+    },
+    "images": {
+      "svg": "images",
+      "kind": "html"
+    },
+    "videoCamera": {
+      "svg": "video-camera",
+      "kind": "html"
+    },
+    "cpu": {
+      "svg": "cpu",
+      "kind": "html"
+    },
+    "wifiHigh": {
+      "svg": "wifi-high",
+      "kind": "html"
+    },
+    "androidLogo": {
+      "svg": "android-logo",
+      "kind": "html"
+    },
+    "folderStar": {
+      "svg": "folder-star",
+      "kind": "html"
+    },
+    "fileArchive": {
+      "svg": "file-archive",
+      "kind": "html"
+    },
+    "fileMagnifyingGlass": {
+      "svg": "file-magnifying-glass",
+      "kind": "html"
+    },
+    "folderPlus": {
+      "svg": "folder-plus",
+      "kind": "html"
+    },
+    "folderSimple": {
+      "svg": "folder-simple",
+      "kind": "html"
+    },
+    "folderSimplePlus": {
+      "svg": "folder-simple-plus",
+      "kind": "html"
+    },
+    "hardDrive": {
+      "svg": "hard-drive",
+      "kind": "html"
+    },
+    "calendarCheck": {
+      "svg": "calendar-check",
+      "kind": "html"
+    },
+    "clock": {
+      "svg": "clock",
+      "kind": "html"
+    },
+    "question": {
+      "svg": "question",
+      "kind": "html"
+    },
+    "shareNetwork": {
+      "svg": "share-network",
+      "kind": "html"
+    },
+    "user": {
+      "svg": "user",
+      "kind": "html"
+    },
+    "userPlus": {
+      "svg": "user-plus",
+      "kind": "html"
+    },
+    "userMinus": {
+      "svg": "user-minus",
+      "kind": "html"
+    },
+    "userCircle": {
+      "svg": "user-circle",
+      "kind": "html"
+    },
+    "copy": {
+      "svg": "copy",
+      "kind": "html"
+    },
+    "sortAscending": {
+      "svg": "sort-ascending",
+      "kind": "html"
+    },
+    "list": {
+      "svg": "list",
+      "kind": "html"
+    },
+    "uploadSimple": {
+      "svg": "upload-simple",
+      "kind": "html"
+    },
+    "arrowSquareOut": {
+      "svg": "arrow-square-out",
+      "kind": "html"
+    },
+    "cloudArrowDown": {
+      "svg": "cloud-arrow-down",
+      "kind": "html"
+    },
+    "cloudArrowUp": {
+      "svg": "cloud-arrow-up",
+      "kind": "html"
+    },
+    "cloudCheck": {
+      "svg": "cloud-check",
+      "kind": "html"
+    },
+    "cloudSlash": {
+      "svg": "cloud-slash",
+      "kind": "html"
+    },
+    "mapTrifold": {
+      "svg": "map-trifold",
+      "kind": "html"
+    },
+    "gearSix": {
+      "svg": "gear-six",
+      "kind": "html"
+    },
+    "plus": {
+      "svg": "plus",
+      "kind": "html"
+    },
+    "plusCircle": {
+      "svg": "plus-circle",
+      "kind": "html"
+    },
+    "selectionAll": {
+      "svg": "selection-all",
+      "kind": "html"
+    },
+    "checkCircle": {
+      "svg": "check-circle",
+      "kind": "html"
+    },
+    "prohibit": {
+      "svg": "prohibit",
+      "kind": "html"
+    },
+    "xCircle": {
+      "svg": "x-circle",
+      "kind": "html"
+    },
+    "warningCircle": {
+      "svg": "warning-circle",
+      "kind": "html"
+    },
+    "userCheck": {
+      "svg": "user-check",
+      "kind": "html"
+    },
+    "trashSimple": {
+      "svg": "trash-simple",
+      "kind": "html"
+    },
+    "globeHemisphereWest": {
+      "svg": "globe-hemisphere-west",
+      "kind": "html"
+    },
+    "pencilSimple": {
+      "svg": "pencil-simple",
+      "kind": "html"
+    },
+    "notePencil": {
+      "svg": "note-pencil",
+      "kind": "html"
+    },
+    "calendarDots": {
+      "svg": "calendar-dots",
+      "kind": "html"
+    },
+    "clipboardText": {
+      "svg": "clipboard-text",
+      "kind": "html"
+    },
+    "arrowsLeftRight": {
+      "svg": "arrows-left-right",
+      "kind": "html"
+    },
+    "fingerprint": {
+      "svg": "fingerprint",
+      "kind": "html"
+    },
+    "firstAid": {
+      "svg": "first-aid",
+      "kind": "html"
+    },
+    "clockCounterClockwise": {
+      "svg": "clock-counter-clockwise",
+      "kind": "html"
+    },
+    "squaresFour": {
+      "svg": "squares-four",
+      "kind": "html"
+    },
+    "chartLine": {
+      "svg": "chart-line",
+      "kind": "html"
+    },
+    "target": {
+      "svg": "target",
+      "kind": "html"
+    },
+    "gauge": {
+      "svg": "gauge",
+      "kind": "html"
+    },
+    "textAlignLeft": {
+      "svg": "text-align-left",
+      "kind": "html"
+    },
+    "slidersHorizontal": {
+      "svg": "sliders-horizontal",
+      "kind": "html"
+    },
+    "usb": {
+      "svg": "usb",
+      "kind": "html"
+    },
+    "eye": {
+      "svg": "eye",
+      "kind": "html"
+    },
+    "eyeSlash": {
+      "svg": "eye-slash",
+      "kind": "html"
+    },
+    "speakerSlash": {
+      "svg": "speaker-slash",
+      "kind": "html"
+    },
+    "speakerHigh": {
+      "svg": "speaker-high",
+      "kind": "html"
+    },
+    "file": {
+      "svg": "file",
+      "kind": "html"
+    },
+    "folder": {
+      "svg": "folder",
+      "kind": "html"
+    },
+    "arrowLeft": {
+      "svg": "arrow-left",
+      "kind": "html"
+    },
+    "arrowRight": {
+      "svg": "arrow-right",
+      "kind": "html"
+    },
+    "arrowDown": {
+      "svg": "arrow-down",
+      "kind": "html"
+    },
+    "arrowUp": {
+      "svg": "arrow-up",
+      "kind": "html"
+    },
+    "skipForward": {
+      "svg": "skip-forward",
+      "kind": "html"
+    },
+    "skipBack": {
+      "svg": "skip-back",
+      "kind": "html"
+    },
+    "downloadSimple": {
+      "svg": "download-simple",
+      "kind": "html"
+    },
+    "imageBroken": {
+      "svg": "image-broken",
+      "kind": "html"
+    },
+    "playCircle": {
+      "svg": "play-circle",
+      "kind": "html"
+    },
+    "pauseCircle": {
+      "svg": "pause-circle",
+      "kind": "html"
+    },
+    "graph": {
+      "svg": "graph",
+      "kind": "html"
+    },
+    "heartbeat": {
+      "svg": "heartbeat",
+      "kind": "html"
+    },
+    "wrench": {
+      "svg": "wrench",
+      "kind": "html"
+    },
+    "magicWand": {
+      "svg": "magic-wand",
+      "kind": "html"
+    },
+    "infinity": {
+      "svg": "infinity",
+      "kind": "html"
+    },
+    "cube": {
+      "svg": "cube",
+      "kind": "html"
+    },
+    "stop": {
+      "svg": "stop",
+      "kind": "html"
+    },
+    "repeat": {
+      "svg": "repeat",
+      "kind": "html"
+    },
+    "arrowCounterClockwise": {
+      "svg": "arrow-counter-clockwise",
+      "kind": "html"
+    },
+    "timer": {
+      "svg": "timer",
+      "kind": "html"
+    },
+    "info": {
+      "svg": "info",
+      "kind": "html"
+    },
+    "link": {
+      "svg": "link",
+      "kind": "html"
+    },
+    "lock": {
+      "svg": "lock",
+      "kind": "html"
+    },
+    "desktop": {
+      "svg": "desktop",
+      "kind": "html"
+    },
+    "🎬": {
+      "svg": "video",
+      "kind": "emoji"
+    },
+    "📷": {
+      "svg": "camera",
+      "kind": "emoji"
+    },
+    "📁": {
+      "svg": "folder",
+      "kind": "emoji"
+    },
+    "📄": {
+      "svg": "file-text",
+      "kind": "emoji"
+    },
+    "▶": {
+      "svg": "play",
+      "kind": "emoji"
+    },
+    "🔍": {
+      "svg": "magnifying-glass",
+      "kind": "emoji"
+    },
+    "🔄": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "emoji"
+    },
+    "⚙": {
+      "svg": "gear",
+      "kind": "emoji"
+    },
+    "⚠": {
+      "svg": "warning",
+      "kind": "emoji"
+    },
+    "⚡": {
+      "svg": "lightning",
+      "kind": "emoji"
+    },
+    "✨": {
+      "svg": "sparkle",
+      "kind": "emoji"
+    },
+    "☁": {
+      "svg": "cloud",
+      "kind": "emoji"
+    },
+    "🦀": {
+      "svg": "bug",
+      "kind": "emoji"
+    },
+    "📥": {
+      "svg": "download-simple",
+      "kind": "emoji"
+    },
+    "🔌": {
+      "svg": "plug",
+      "kind": "emoji"
+    },
+    "🗂": {
+      "svg": "folder-open",
+      "kind": "emoji"
+    },
+    "🐳": {
+      "svg": "shipping-container",
+      "kind": "emoji"
+    },
+    "🔔": {
+      "svg": "bell",
+      "kind": "emoji"
+    },
+    "💾": {
+      "svg": "floppy-disk",
+      "kind": "emoji"
+    },
+    "🌙": {
+      "svg": "moon",
+      "kind": "emoji"
+    },
+    "🧲": {
+      "svg": "magnet",
+      "kind": "emoji"
+    },
+    "🛡": {
+      "svg": "shield-check",
+      "kind": "emoji"
+    },
+    "🔑": {
+      "svg": "key",
+      "kind": "emoji"
+    },
+    "🚀": {
+      "svg": "rocket-launch",
+      "kind": "emoji"
+    },
+    "💿": {
+      "svg": "disc",
+      "kind": "emoji"
+    },
+    "📊": {
+      "svg": "chart-bar",
+      "kind": "emoji"
+    },
+    "🏠": {
+      "svg": "house",
+      "kind": "emoji"
+    },
+    "🗑": {
+      "svg": "trash",
+      "kind": "emoji"
+    },
+    "🗜": {
+      "svg": "archive",
+      "kind": "emoji"
+    },
+    "📦": {
+      "svg": "archive",
+      "kind": "emoji"
+    },
+    "🎵": {
+      "svg": "music-note",
+      "kind": "emoji"
+    },
+    "📱": {
+      "svg": "device-mobile",
+      "kind": "emoji"
+    },
+    "🗄": {
+      "svg": "hard-drives",
+      "kind": "emoji"
+    },
+    "⌁": {
+      "svg": "fan",
+      "kind": "emoji"
+    },
+    "⏱": {
+      "svg": "timer",
+      "kind": "emoji"
+    },
+    "▴": {
+      "svg": "caret-up",
+      "kind": "emoji"
+    },
+    "▾": {
+      "svg": "caret-down",
+      "kind": "emoji"
+    },
+    "▸": {
+      "svg": "caret-right",
+      "kind": "emoji"
+    },
+    "✓": {
+      "svg": "check",
+      "kind": "emoji"
+    },
+    "✕": {
+      "svg": "x",
+      "kind": "emoji"
+    },
+    "↻": {
+      "svg": "arrows-counter-clockwise",
+      "kind": "emoji"
+    },
+    "⛶": {
+      "svg": "arrows-out",
+      "kind": "emoji"
+    },
+    "↶": {
+      "svg": "rewind",
+      "kind": "emoji"
+    },
+    "↷": {
+      "svg": "fast-forward",
+      "kind": "emoji"
+    },
+    "▣": {
+      "svg": "picture-in-picture",
+      "kind": "emoji"
+    },
+    "↵": {
+      "svg": "arrow-bend-down-left",
+      "kind": "emoji"
+    },
+    "batteryFull": {
+      "svg": "battery-full",
+      "kind": "html"
+    },
+    "arrowsIn": {
+      "svg": "arrows-in",
+      "kind": "html"
+    },
+    "dotsThree": {
+      "svg": "dots-three",
+      "kind": "html"
+    }
+  },
+  "icons": [
+    {
+      "slug": "user-circle",
+      "bytes": 371,
+      "ok": true
+    },
+    {
+      "slug": "android-logo",
+      "bytes": 571,
+      "ok": true
+    },
+    {
+      "slug": "plus",
+      "bytes": 209,
+      "ok": true
+    },
+    {
+      "slug": "plus-circle",
+      "bytes": 313,
+      "ok": true
+    },
+    {
+      "slug": "infinity",
+      "bytes": 330,
+      "ok": true
+    },
+    {
+      "slug": "archive",
+      "bytes": 425,
+      "ok": true
+    },
+    {
+      "slug": "arrow-left",
+      "bytes": 243,
+      "ok": true
+    },
+    {
+      "slug": "arrow-down",
+      "bytes": 233,
+      "ok": true
+    },
+    {
+      "slug": "arrow-right",
+      "bytes": 240,
+      "ok": true
+    },
+    {
+      "slug": "arrow-up",
+      "bytes": 252,
+      "ok": true
+    },
+    {
+      "slug": "clipboard-text",
+      "bytes": 523,
+      "ok": true
+    },
+    {
+      "slug": "magic-wand",
+      "bytes": 711,
+      "ok": true
+    },
+    {
+      "slug": "chart-line-up",
+      "bytes": 345,
+      "ok": true
+    },
+    {
+      "slug": "moon-stars",
+      "bytes": 532,
+      "ok": true
+    },
+    {
+      "slug": "prohibit",
+      "bytes": 298,
+      "ok": true
+    },
+    {
+      "slug": "lightning",
+      "bytes": 407,
+      "ok": true
+    },
+    {
+      "slug": "image-broken",
+      "bytes": 826,
+      "ok": true
+    },
+    {
+      "slug": "wrench",
+      "bytes": 574,
+      "ok": true
+    },
+    {
+      "slug": "calendar-dots",
+      "bytes": 585,
+      "ok": true
+    },
+    {
+      "slug": "check",
+      "bytes": 210,
+      "ok": true
+    },
+    {
+      "slug": "check-circle",
+      "bytes": 336,
+      "ok": true
+    },
+    {
+      "slug": "caret-right",
+      "bytes": 215,
+      "ok": true
+    },
+    {
+      "slug": "x",
+      "bytes": 276,
+      "ok": true
+    },
+    {
+      "slug": "cloud",
+      "bytes": 291,
+      "ok": true
+    },
+    {
+      "slug": "cloud-check",
+      "bytes": 419,
+      "ok": true
+    },
+    {
+      "slug": "cloud-arrow-down",
+      "bytes": 431,
+      "ok": true
+    },
+    {
+      "slug": "cloud-slash",
+      "bytes": 514,
+      "ok": true
+    },
+    {
+      "slug": "cloud-arrow-up",
+      "bytes": 480,
+      "ok": true
+    },
+    {
+      "slug": "code",
+      "bytes": 466,
+      "ok": true
+    },
+    {
+      "slug": "desktop",
+      "bytes": 359,
+      "ok": true
+    },
+    {
+      "slug": "copy",
+      "bytes": 279,
+      "ok": true
+    },
+    {
+      "slug": "folder-plus",
+      "bytes": 532,
+      "ok": true
+    },
+    {
+      "slug": "squares-four",
+      "bytes": 765,
+      "ok": true
+    },
+    {
+      "slug": "trash",
+      "bytes": 426,
+      "ok": true
+    },
+    {
+      "slug": "trash-simple",
+      "bytes": 296,
+      "ok": true
+    },
+    {
+      "slug": "file-text",
+      "bytes": 460,
+      "ok": true
+    },
+    {
+      "slug": "globe-hemisphere-west",
+      "bytes": 1242,
+      "ok": true
+    },
+    {
+      "slug": "download-simple",
+      "bytes": 310,
+      "ok": true
+    },
+    {
+      "slug": "folder-simple",
+      "bytes": 389,
+      "ok": true
+    },
+    {
+      "slug": "note-pencil",
+      "bytes": 471,
+      "ok": true
+    },
+    {
+      "slug": "pencil-simple",
+      "bytes": 467,
+      "ok": true
+    },
+    {
+      "slug": "x-circle",
+      "bytes": 393,
+      "ok": true
+    },
+    {
+      "slug": "warning-circle",
+      "bytes": 286,
+      "ok": true
+    },
+    {
+      "slug": "calendar-check",
+      "bytes": 521,
+      "ok": true
+    },
+    {
+      "slug": "caret-up",
+      "bytes": 228,
+      "ok": true
+    },
+    {
+      "slug": "caret-down",
+      "bytes": 208,
+      "ok": true
+    },
+    {
+      "slug": "file-magnifying-glass",
+      "bytes": 463,
+      "ok": true
+    },
+    {
+      "slug": "arrows-left-right",
+      "bytes": 350,
+      "ok": true
+    },
+    {
+      "slug": "fingerprint",
+      "bytes": 1316,
+      "ok": true
+    },
+    {
+      "slug": "folder",
+      "bytes": 416,
+      "ok": true
+    },
+    {
+      "slug": "folder-open",
+      "bytes": 531,
+      "ok": true
+    },
+    {
+      "slug": "folder-star",
+      "bytes": 884,
+      "ok": true
+    },
+    {
+      "slug": "fast-forward",
+      "bytes": 745,
+      "ok": true
+    },
+    {
+      "slug": "first-aid",
+      "bytes": 504,
+      "ok": true
+    },
+    {
+      "slug": "question",
+      "bytes": 437,
+      "ok": true
+    },
+    {
+      "slug": "clock-counter-clockwise",
+      "bytes": 398,
+      "ok": true
+    },
+    {
+      "slug": "house",
+      "bytes": 396,
+      "ok": true
+    },
+    {
+      "slug": "graph",
+      "bytes": 706,
+      "ok": true
+    },
+    {
+      "slug": "image",
+      "bytes": 520,
+      "ok": true
+    },
+    {
+      "slug": "info",
+      "bytes": 370,
+      "ok": true
+    },
+    {
+      "slug": "file",
+      "bytes": 342,
+      "ok": true
+    },
+    {
+      "slug": "arrow-square-out",
+      "bytes": 384,
+      "ok": true
+    },
+    {
+      "slug": "link",
+      "bytes": 685,
+      "ok": true
+    },
+    {
+      "slug": "lock",
+      "bytes": 367,
+      "ok": true
+    },
+    {
+      "slug": "cpu",
+      "bytes": 557,
+      "ok": true
+    },
+    {
+      "slug": "list",
+      "bytes": 248,
+      "ok": true
+    },
+    {
+      "slug": "heartbeat",
+      "bytes": 766,
+      "ok": true
+    },
+    {
+      "slug": "dots-three-vertical",
+      "bytes": 215,
+      "ok": true
+    },
+    {
+      "slug": "music-note",
+      "bytes": 304,
+      "ok": true
+    },
+    {
+      "slug": "wifi-high",
+      "bytes": 448,
+      "ok": true
+    },
+    {
+      "slug": "pause",
+      "bytes": 432,
+      "ok": true
+    },
+    {
+      "slug": "pause-circle",
+      "bytes": 288,
+      "ok": true
+    },
+    {
+      "slug": "user",
+      "bytes": 371,
+      "ok": true
+    },
+    {
+      "slug": "user-plus",
+      "bytes": 463,
+      "ok": true
+    },
+    {
+      "slug": "user-minus",
+      "bytes": 414,
+      "ok": true
+    },
+    {
+      "slug": "images",
+      "bytes": 643,
+      "ok": true
+    },
+    {
+      "slug": "picture-in-picture",
+      "bytes": 321,
+      "ok": true
+    },
+    {
+      "slug": "play",
+      "bytes": 431,
+      "ok": true
+    },
+    {
+      "slug": "play-circle",
+      "bytes": 358,
+      "ok": true
+    },
+    {
+      "slug": "power",
+      "bytes": 350,
+      "ok": true
+    },
+    {
+      "slug": "chart-line",
+      "bytes": 298,
+      "ok": true
+    },
+    {
+      "slug": "target",
+      "bytes": 349,
+      "ok": true
+    },
+    {
+      "slug": "circle",
+      "bytes": 206,
+      "ok": true
+    },
+    {
+      "slug": "arrows-counter-clockwise",
+      "bytes": 574,
+      "ok": true
+    },
+    {
+      "slug": "minus",
+      "bytes": 162,
+      "ok": true
+    },
+    {
+      "slug": "repeat",
+      "bytes": 462,
+      "ok": true
+    },
+    {
+      "slug": "arrow-counter-clockwise",
+      "bytes": 305,
+      "ok": true
+    },
+    {
+      "slug": "rewind",
+      "bytes": 733,
+      "ok": true
+    },
+    {
+      "slug": "floppy-disk",
+      "bytes": 526,
+      "ok": true
+    },
+    {
+      "slug": "clock",
+      "bytes": 286,
+      "ok": true
+    },
+    {
+      "slug": "magnifying-glass",
+      "bytes": 233,
+      "ok": true
+    },
+    {
+      "slug": "magnifying-glass-minus",
+      "bytes": 316,
+      "ok": true
+    },
+    {
+      "slug": "selection-all",
+      "bytes": 767,
+      "ok": true
+    },
+    {
+      "slug": "gear",
+      "bytes": 1994,
+      "ok": true
+    },
+    {
+      "slug": "share-network",
+      "bytes": 402,
+      "ok": true
+    },
+    {
+      "slug": "shield",
+      "bytes": 464,
+      "ok": true
+    },
+    {
+      "slug": "skip-forward",
+      "bytes": 458,
+      "ok": true
+    },
+    {
+      "slug": "skip-back",
+      "bytes": 445,
+      "ok": true
+    },
+    {
+      "slug": "sort-ascending",
+      "bytes": 397,
+      "ok": true
+    },
+    {
+      "slug": "gauge",
+      "bytes": 534,
+      "ok": true
+    },
+    {
+      "slug": "stop",
+      "bytes": 268,
+      "ok": true
+    },
+    {
+      "slug": "hard-drives",
+      "bytes": 513,
+      "ok": true
+    },
+    {
+      "slug": "text-align-left",
+      "bytes": 285,
+      "ok": true
+    },
+    {
+      "slug": "timer",
+      "bytes": 347,
+      "ok": true
+    },
+    {
+      "slug": "lightbulb",
+      "bytes": 719,
+      "ok": true
+    },
+    {
+      "slug": "sliders-horizontal",
+      "bytes": 383,
+      "ok": true
+    },
+    {
+      "slug": "upload-simple",
+      "bytes": 316,
+      "ok": true
+    },
+    {
+      "slug": "usb",
+      "bytes": 577,
+      "ok": true
+    },
+    {
+      "slug": "user-check",
+      "bytes": 457,
+      "ok": true
+    },
+    {
+      "slug": "video-camera",
+      "bytes": 401,
+      "ok": true
+    },
+    {
+      "slug": "video",
+      "bytes": 459,
+      "ok": true
+    },
+    {
+      "slug": "cube",
+      "bytes": 486,
+      "ok": true
+    },
+    {
+      "slug": "eye",
+      "bytes": 728,
+      "ok": true
+    },
+    {
+      "slug": "eye-slash",
+      "bytes": 984,
+      "ok": true
+    },
+    {
+      "slug": "speaker-slash",
+      "bytes": 710,
+      "ok": true
+    },
+    {
+      "slug": "speaker-high",
+      "bytes": 575,
+      "ok": true
+    },
+    {
+      "slug": "warning",
+      "bytes": 556,
+      "ok": true
+    },
+    {
+      "slug": "camera",
+      "bytes": 509,
+      "ok": true
+    },
+    {
+      "slug": "bug",
+      "bytes": 736,
+      "ok": true
+    },
+    {
+      "slug": "plug",
+      "bytes": 542,
+      "ok": true
+    },
+    {
+      "slug": "shipping-container",
+      "bytes": 574,
+      "ok": true
+    },
+    {
+      "slug": "bell",
+      "bytes": 480,
+      "ok": true
+    },
+    {
+      "slug": "moon",
+      "bytes": 402,
+      "ok": true
+    },
+    {
+      "slug": "magnet",
+      "bytes": 935,
+      "ok": true
+    },
+    {
+      "slug": "shield-check",
+      "bytes": 593,
+      "ok": true
+    },
+    {
+      "slug": "key",
+      "bytes": 669,
+      "ok": true
+    },
+    {
+      "slug": "rocket-launch",
+      "bytes": 910,
+      "ok": true
+    },
+    {
+      "slug": "disc",
+      "bytes": 385,
+      "ok": true
+    },
+    {
+      "slug": "chart-bar",
+      "bytes": 281,
+      "ok": true
+    },
+    {
+      "slug": "device-mobile",
+      "bytes": 327,
+      "ok": true
+    },
+    {
+      "slug": "fan",
+      "bytes": 872,
+      "ok": true
+    },
+    {
+      "slug": "arrows-out",
+      "bytes": 556,
+      "ok": true
+    },
+    {
+      "slug": "arrow-bend-down-left",
+      "bytes": 274,
+      "ok": true
+    },
+    {
+      "slug": "file-archive",
+      "bytes": 511,
+      "ok": true
+    },
+    {
+      "slug": "folder-simple-plus",
+      "bytes": 500,
+      "ok": true
+    },
+    {
+      "slug": "hard-drive",
+      "bytes": 307,
+      "ok": true
+    },
+    {
+      "slug": "map-trifold",
+      "bytes": 402,
+      "ok": true
+    },
+    {
+      "slug": "gear-six",
+      "bytes": 1501,
+      "ok": true
+    },
+    {
+      "slug": "sparkle",
+      "ok": true,
+      "bytes": 802
+    },
+    {
+      "slug": "timer",
+      "ok": true,
+      "bytes": 347
+    },
+    {
+      "slug": "battery-full",
+      "ok": true,
+      "bytes": 490
+    },
+    {
+      "slug": "arrows-in",
+      "ok": true,
+      "bytes": 555
+    },
+    {
+      "slug": "dots-three",
+      "ok": true,
+      "bytes": 218
+    }
+  ]
+}

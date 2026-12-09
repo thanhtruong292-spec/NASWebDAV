@@ -1,5 +1,7 @@
 package com.nas.naswebdav.ui.components
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.ui.screens.AccentRed
 import com.nas.naswebdav.ui.screens.TextPrimary
 
@@ -10,8 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwipeToDismissBox
@@ -94,7 +94,7 @@ fun SwipeDeleteRow(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = PhosphorIcons.Delete,
                     contentDescription = "Xoá",
                     tint = iconTint,
                     modifier = Modifier.size(iconSize)

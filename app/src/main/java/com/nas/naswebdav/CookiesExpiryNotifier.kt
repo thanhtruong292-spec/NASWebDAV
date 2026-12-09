@@ -91,7 +91,7 @@ object CookiesExpiryNotifier {
         )
         return try {
             val notif = NotificationCompat.Builder(appContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setSmallIcon(R.drawable.phosphor_thin_ic_dialog_alert)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))

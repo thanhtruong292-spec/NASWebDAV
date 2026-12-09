@@ -1,9 +1,13 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.screens.*
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.ui.components.minTouchTarget
 import com.nas.naswebdav.ui.components.NasGradientButton
 import com.nas.naswebdav.ui.components.NasLoadingSpinner
@@ -32,9 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -212,7 +213,12 @@ fun LivestreamRecordDialog(
     }
 
     val activePlatform = detectedPlatform.ifEmpty { "livestream" }
-    val platformIcon = when (activePlatform) { "tiktok" -> "🎵"; "facebook" -> "📘"; "youtube" -> "▶️"; "shopee" -> "🛒"; else -> "📹" }
+    val platformIcon = when (activePlatform) {
+        "tiktok" -> PhosphorIcons.MusicNote
+        "facebook" -> PhosphorIcons.AccountCircle
+        "youtube" -> PhosphorIcons.PlayArrow
+        else -> PhosphorIcons.Videocam
+    }
     val platformName = when (activePlatform) { "tiktok" -> "TikTok"; "facebook" -> "Facebook"; "youtube" -> "YouTube"; "shopee" -> "Shopee"; else -> "Livestream" }
     val accentColor = when (activePlatform) { "tiktok" -> AccentRed; "facebook" -> AccentBlue; "youtube" -> AccentRed; else -> AccentOrange }
 
@@ -242,28 +248,20 @@ fun LivestreamRecordDialog(
         sheetState = sheetState,
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                // Cho phep content cao den 1000dp -> du cho ca khi expand "Dang ghi hinh"
-                // voi nhieu job. Vuot qua se duoc scroll boi verticalScroll.
-                .heightIn(max = 1000.dp)
-                .verticalScroll(dialogScrollState)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.Videocam, contentDescription = "Livestream camera", tint = accentColor, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Ghi hình Livestream", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Ghi trực tiếp vào NAS HDD", color = TextTertiary, fontSize = 12.sp)
-                }
-                if (activeLivestreams.isNotEmpty()) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Thu nhỏ", tint = TextTertiary)
+        NasBottomSheetColumn(scrollState = dialogScrollState) {
+            NasBottomSheetHeader(
+                title = "Ghi hình Livestream",
+                subtitle = "Ghi trực tiếp vào NAS HDD",
+                icon = PhosphorIcons.Videocam,
+                iconTint = accentColor,
+                actions = {
+                    if (activeLivestreams.isNotEmpty()) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(PhosphorIcons.KeyboardArrowDown, contentDescription = "Thu nhỏ", tint = TextTertiary)
+                        }
                     }
-                }
-            }
+                },
+            )
 
             // Tab buttons — dung [PillTab] de dam bao consistency voi cac tab khac trong app
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -310,10 +308,10 @@ fun LivestreamRecordDialog(
                 trailingIcon = {
                     if (liveUrl.isNotEmpty()) {
                         IconButton(onClick = { liveUrl = "" }, modifier = Modifier.size(28.dp).minTouchTarget()) {
-                            Icon(Icons.Default.Clear, contentDescription = "Xóa", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                            Icon(PhosphorIcons.Clear, contentDescription = "Xóa", tint = TextTertiary, modifier = Modifier.size(18.dp))
                         }
                     } else if (detectedPlatform.isNotEmpty()) {
-                        Text(platformIcon, fontSize = 18.sp)
+                        Icon(platformIcon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                     }
                 }
             )
@@ -325,7 +323,7 @@ fun LivestreamRecordDialog(
                     Modifier.fillMaxWidth().background(accentColor.copy(alpha = 0.1f), RoundedCornerShape(8.dp)).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Videocam, contentDescription = "Livestream camera", tint = accentColor, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.Videocam, contentDescription = "Livestream camera", tint = accentColor, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Đã nhận diện: $detectedTitle", color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
@@ -484,7 +482,7 @@ fun LivestreamRecordDialog(
                     enabled = liveUrl.isNotBlank() && !isResolvingTikTokLink,
                     height = 42.dp,
                     shape = RoundedCornerShape(10.dp),
-                    icon = { Icon(Icons.Default.AddCircle, null, tint = TextPrimary, modifier = Modifier.size(18.dp)) }
+                    icon = { Icon(PhosphorIcons.AddCircle, null, tint = TextPrimary, modifier = Modifier.size(18.dp)) }
                 )
             }
             }
@@ -517,7 +515,7 @@ fun LivestreamRecordDialog(
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
-                        if (activeExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (activeExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore,
                         contentDescription = if (activeExpanded) "Ẩn" else "Mở",
                         tint = TextSecondary,
                         modifier = Modifier.size(20.dp)
@@ -593,7 +591,7 @@ fun LivestreamRecordDialog(
                                 colors = ButtonDefaults.buttonColors(containerColor = AccentRed.copy(alpha = 0.15f)),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(Icons.Default.Stop, null, tint = AccentRed, modifier = Modifier.size(18.dp))
+                                Icon(PhosphorIcons.Stop, null, tint = AccentRed, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("DỪNG GHI", color = AccentRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }

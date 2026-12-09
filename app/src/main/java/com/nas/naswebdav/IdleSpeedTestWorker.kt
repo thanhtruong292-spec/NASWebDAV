@@ -48,7 +48,7 @@ class IdleSpeedTestWorker(appContext: Context, workerParams: WorkerParameters) :
             nm.createNotificationChannel(NotificationChannel(channelId, "SpeedTest", NotificationManager.IMPORTANCE_LOW))
             val notif = NotificationCompat.Builder(applicationContext, channelId)
                 .setContentTitle("Đang đo tốc độ ổ đĩa...")
-                .setSmallIcon(android.R.drawable.ic_popup_sync).setOngoing(true).build()
+                .setSmallIcon(R.drawable.phosphor_thin_ic_popup_sync).setOngoing(true).build()
             setForeground(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ForegroundInfo(1005, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

@@ -44,12 +44,12 @@
     var uptimeStr = String(sys.omvInfo || "").replace(/^OpenMediaVault\s*•\s*/i, "") || "Đang hoạt động";
     if (!connOk || smartBad) {
       bannerEl.classList.add("is-down");
-      bannerEl.innerHTML = '<span>⚠️ Phát hiện gián đoạn dịch vụ</span><span style="font-size:11px;">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
+      bannerEl.innerHTML = '<span>' + window.phosphorSvg("warning", 'style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;"') + 'Phát hiện gián đoạn dịch vụ</span><span style="font-size:11px;">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
     } else if (Number(sys.cpuPercent || 0) >= 88 || Number(sys.diskPercent || 0) >= 90) {
       bannerEl.classList.add("is-warn");
-      bannerEl.innerHTML = '<span>⚡ Tải tài nguyên cao</span><span style="font-size:11px;">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
+      bannerEl.innerHTML = '<span>' + window.phosphorSvg("lightning", 'style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;"') + 'Tải tài nguyên cao</span><span style="font-size:11px;">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
     } else {
-      bannerEl.innerHTML = '<span>● Tất cả dịch vụ ổn định</span><span style="font-size:11px;color:var(--ux-text-2);">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
+      bannerEl.innerHTML = '<span>' + window.phosphorSvg("check-circle", 'style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;"') + 'Tất cả dịch vụ ổn định</span><span style="font-size:11px;color:var(--ux-text-2);">' + uptimeStr.replace(/</g, "&lt;") + '</span>';
     }
 
     var services = [
@@ -136,23 +136,23 @@
     return '<div class="u198-card">' +
       '<div class="u198-head">' +
         '<span class="u198-title">CHẨN ĐOÁN TUYẾN MẠNG</span>' +
-        '<button type="button" class="zoom-btn" data-u198-ping="' + compactIdPrefix + '" style="color:var(--ux-cyan);">↻ Kiểm tra tuyến</button>' +
+        '<button type="button" class="zoom-btn" data-u198-ping="' + compactIdPrefix + '" style="color:var(--ux-cyan);">' + window.phosphorSvg('arrows-counter-clockwise') + ' Kiểm tra tuyến</button>' +
       '</div>' +
       '<div class="u198-nodes">' +
         '<div class="u198-node">' +
-          '<div class="u198-orb">📱</div>' +
+          '<div class="u198-orb">' + window.phosphorSvg('device-mobile') + '</div>' +
           '<span class="u198-nlbl">' + String(devName).replace(/</g, "&lt;") + '</span>' +
           '<span class="u198-nsub">Client WebDAV</span>' +
         '</div>' +
         '<div class="u198-link' + (connOk ? '' : ' is-offline') + '"></div>' +
         '<div class="u198-node">' +
-          '<div class="u198-orb' + (isTailscale ? ' is-tailscale' : '') + '">' + (isTailscale ? '🛡️' : '⚡') + '</div>' +
+          '<div class="u198-orb' + (isTailscale ? ' is-tailscale' : '') + '">' + window.phosphorSvg(isTailscale ? 'shield' : 'lightning') + '</div>' +
           '<span class="u198-nlbl">' + (isTailscale ? 'Tailscale' : 'Mạng LAN') + '</span>' +
           '<span class="u198-nsub">RTT: ' + rttTxt + '</span>' +
         '</div>' +
         '<div class="u198-link' + (connOk ? '' : ' is-offline') + '"></div>' +
         '<div class="u198-node">' +
-          '<div class="u198-orb ' + (connOk ? 'is-nas' : 'is-offline') + '">🗄️</div>' +
+          '<div class="u198-orb ' + (connOk ? 'is-nas' : 'is-offline') + '">' + window.phosphorSvg('hard-drives') + '</div>' +
           '<span class="u198-nlbl">NAS L1 Pro</span>' +
           '<span class="u198-nsub">' + hostIp.replace(/</g, "&lt;") + '</span>' +
         '</div>' +
@@ -187,9 +187,9 @@
     var b = bridge();
     if (b && typeof b.refreshDashboard === "function") b.refreshDashboard();
     else if (b && typeof b.refreshStorage === "function") b.refreshStorage();
-    btn.textContent = "✓ Đã làm mới";
+    btn.innerHTML = window.phosphorSvg("check") + " Đã làm mới";
     setTimeout(function () {
-      if (btn.isConnected) btn.textContent = "↻ Kiểm tra tuyến";
+      if (btn.isConnected) btn.innerHTML = window.phosphorSvg("arrows-counter-clockwise") + " Kiểm tra tuyến";
     }, 1200);
   });
 

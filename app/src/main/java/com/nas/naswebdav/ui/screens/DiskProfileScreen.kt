@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -420,7 +416,7 @@ internal fun DiskProfileBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Storage, null, tint = AccentGreen, modifier = Modifier.size(20.dp))
+                    Icon(PhosphorIcons.Storage, null, tint = AccentGreen, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text("Theo dõi sức khỏe HDD", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -447,7 +443,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Dung lượng",
                     value = if (isTrackingNewDisk) profileSizeLabel(totalBytes) else "Chưa phân tích",
                     subtitle = if (isTrackingNewDisk) "Trống ~%.2f TiB • dùng %.0f%%".format(java.util.Locale.US, estimatedFreeTiB, usedPercent) else "Nhấn đặt mốc để bắt đầu",
-                    icon = Icons.Default.Inventory2,
+                    icon = PhosphorIcons.Inventory2,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f)
                 )
@@ -455,7 +451,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Ngân sách ghi",
                     value = if (isTrackingNewDisk && enduranceTbPerYear != null) "$enduranceTbPerYear TB/năm" else "Chưa rõ",
                     subtitle = if (isTrackingNewDisk && dailyBudgetGb > 0) "~$dailyBudgetGb GB/ngày" else "Không có thông số workload",
-                    icon = Icons.Default.EditNote,
+                    icon = PhosphorIcons.EditNote,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f)
                 )
@@ -463,7 +459,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Livestream",
                     value = "$livestreamSessionsToday phiên",
                     subtitle = if (isTrackingNewDisk) "Đang ghi hình: $activeRecordings luồng • Đã hoàn tất: $completedLivestreamSessionsToday phiên" else "Chưa phân tích trên phân vùng mới",
-                    icon = Icons.Default.Videocam,
+                    icon = PhosphorIcons.Videocam,
                     color = AccentPink,
                     modifier = Modifier.weight(1f)
                 )
@@ -474,7 +470,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Ngày lắp ổ",
                     value = installedDate,
                     subtitle = "Tiến trình thử nghiệm: $trialLabel",
-                    icon = Icons.Default.HealthAndSafety,
+                    icon = PhosphorIcons.HealthAndSafety,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f)
                 )
@@ -482,7 +478,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Nhiệt độ ổ",
                     value = tempStatus,
                     subtitle = if (isTrackingNewDisk) "Hiện tại: $smartTemp" else "Chưa phân tích",
-                    icon = Icons.Default.EventAvailable,
+                    icon = PhosphorIcons.EventAvailable,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f)
                 )
@@ -490,7 +486,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Ghi dữ liệu cường độ cao",
                     value = "$heavyWriteTasks tiến trình",
                     subtitle = "Ghi hình: $activeRecordings luồng • Tải xuống: $downloadTasks phiên",
-                    icon = Icons.Default.VerifiedUser,
+                    icon = PhosphorIcons.VerifiedUser,
                     color = AccentGreen,
                     modifier = Modifier.weight(1f)
                 )
@@ -501,7 +497,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Ghi hôm nay",
                     value = if (completedLivestreamBytesToday > 0L) com.nas.naswebdav.utils.FormatUtils.formatBytes(completedLivestreamBytesToday) else "~$estimatedActualWriteGb GB",
                     subtitle = if (completedLivestreamBytesToday > 0L) "Livestream đã hoàn tất hôm nay" else "Ước tính từ tác vụ",
-                    icon = Icons.Default.Today,
+                    icon = PhosphorIcons.Today,
                     color = AccentCyan,
                     modifier = Modifier.weight(1f)
                 )
@@ -509,7 +505,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Ngân sách tháng",
                     value = "$monthlyBudgetTb TB",
                     subtitle = enduranceTbPerYear?.let { "Theo $it TB/năm" } ?: "Chưa có thông số",
-                    icon = Icons.Default.CalendarMonth,
+                    icon = PhosphorIcons.CalendarMonth,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f)
                 )
@@ -517,7 +513,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Dự báo thực tế",
                     value = actualForecastLabel,
                     subtitle = forecastSubtitle,
-                    icon = Icons.Default.QueryStats,
+                    icon = PhosphorIcons.QueryStats,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f)
                 )
@@ -528,7 +524,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Cảnh báo đầy ổ",
                     value = fillWarning,
                     subtitle = if (isTrackingNewDisk) "Dự báo: $actualForecastLabel" else "Chưa bắt đầu theo dõi",
-                    icon = Icons.Default.WarningAmber,
+                    icon = PhosphorIcons.WarningAmber,
                     color = AccentOrange,
                     modifier = Modifier.weight(1f)
                 )
@@ -536,7 +532,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Sẵn sàng ghi",
                     value = livestreamReady,
                     subtitle = "CPU ${cpuLoad.toInt()}% • RAM ${ramLoad.toInt()}%",
-                    icon = Icons.Default.PlayCircle,
+                    icon = PhosphorIcons.PlayCircle,
                     color = if (livestreamReady == "Sẵn sàng ghi") AccentGreen else AccentOrange,
                     modifier = Modifier.weight(1f)
                 )
@@ -544,7 +540,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Dữ liệu ghi thật",
                     value = realWriteDataLabel,
                     subtitle = smartRiskText,
-                    icon = Icons.Default.History,
+                    icon = PhosphorIcons.History,
                     color = profileStatusColor(smartRiskText),
                     modifier = Modifier.weight(1f)
                 )
@@ -557,7 +553,7 @@ internal fun DiskProfileBottomSheet(
                     .padding(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TipsAndUpdates, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.TipsAndUpdates, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Khuyến nghị vận hành hôm nay", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
@@ -573,7 +569,7 @@ internal fun DiskProfileBottomSheet(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Tune, null, tint = AccentPurple, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.Tune, null, tint = AccentPurple, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Chế độ vận hành", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
@@ -601,7 +597,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Sức khỏe NAS",
                     value = nasHealthState,
                     subtitle = "CPU ${cpuLoad.toInt()}% • RAM ${ramLoad.toInt()}%",
-                    icon = Icons.Default.MonitorHeart,
+                    icon = PhosphorIcons.MonitorHeart,
                     color = profileStatusColor(nasHealthState),
                     modifier = Modifier.weight(1f)
                 )
@@ -609,7 +605,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Bảo vệ RAM thấp",
                     value = if (ramLoad >= 80f) "Đang theo dõi" else "Ổn định",
                     subtitle = ramGuardAdvice,
-                    icon = Icons.Default.Memory,
+                    icon = PhosphorIcons.Memory,
                     color = if (ramLoad >= 80f) AccentOrange else AccentGreen,
                     modifier = Modifier.weight(1f)
                 )
@@ -617,7 +613,7 @@ internal fun DiskProfileBottomSheet(
                     title = "Lịch yên tĩnh",
                     value = if (heavyWriteTasks > 0) "Nên bật" else "Chưa cần",
                     subtitle = quietWindowAdvice,
-                    icon = Icons.Default.Bedtime,
+                    icon = PhosphorIcons.Bedtime,
                     color = AccentPurple,
                     modifier = Modifier.weight(1f)
                 )
@@ -631,7 +627,7 @@ internal fun DiskProfileBottomSheet(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Folder, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.Folder, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Theo dõi thư mục lớn", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
@@ -654,7 +650,7 @@ internal fun DiskProfileBottomSheet(
                     .padding(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Summarize, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.Summarize, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Nhật ký vận hành hôm nay", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
@@ -665,9 +661,9 @@ internal fun DiskProfileBottomSheet(
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                NewDiskChecklistItem("Sau 24 giờ", profileChecklistStatus(1), Icons.Default.Schedule, AccentCyan, Modifier.weight(1f))
-                NewDiskChecklistItem("Sau 7 ngày", profileChecklistStatus(7), Icons.Default.FactCheck, AccentGreen, Modifier.weight(1f))
-                NewDiskChecklistItem("Sau 30 ngày", profileChecklistStatus(30), Icons.Default.EventRepeat, AccentOrange, Modifier.weight(1f))
+                NewDiskChecklistItem("Sau 24 giờ", profileChecklistStatus(1), PhosphorIcons.Schedule, AccentCyan, Modifier.weight(1f))
+                NewDiskChecklistItem("Sau 7 ngày", profileChecklistStatus(7), PhosphorIcons.FactCheck, AccentGreen, Modifier.weight(1f))
+                NewDiskChecklistItem("Sau 30 ngày", profileChecklistStatus(30), PhosphorIcons.EventRepeat, AccentOrange, Modifier.weight(1f))
             }
             Spacer(Modifier.height(6.dp))
             Column(
@@ -685,14 +681,14 @@ internal fun DiskProfileBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.EditNote, null, tint = AccentOrange, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.EditNote, null, tint = AccentOrange, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Column {
                             Text("Tiến trình phân bổ dữ liệu", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(writeRiskLabel, color = TextSecondary, fontSize = 12.sp)
                         }
                     }
-                    Icon(if (writePanelExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                    Icon(if (writePanelExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
                 androidx.compose.animation.AnimatedVisibility(visible = writePanelExpanded) {
                     Column {

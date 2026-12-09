@@ -18,9 +18,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -129,7 +126,7 @@ fun SmartOrganizerScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Quay lại", tint = SoTextPrimary)
+                        Icon(PhosphorIcons.ArrowBack, "Quay lại", tint = SoTextPrimary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkSurface)
@@ -171,7 +168,7 @@ fun SmartOrganizerScreen(
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Folder, null, tint = AccentOrange, modifier = Modifier.size(24.dp))
+                        Icon(PhosphorIcons.Folder, null, tint = AccentOrange, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
                             sourceUrl.ifEmpty { "Chưa kết nối" },
@@ -235,7 +232,7 @@ fun SmartOrganizerScreen(
                             Spacer(Modifier.width(10.dp))
                             Text("Đang quét...", color = SoDarkSurface.copy(alpha = 0.8f), fontWeight = FontWeight.Bold)
                         } else {
-                            Icon(Icons.Default.Search, null, tint = SoDarkSurface, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Search, null, tint = SoDarkSurface, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Quét & Xem trước", color = SoDarkSurface, fontWeight = FontWeight.Bold)
                         }
@@ -279,7 +276,7 @@ fun SmartOrganizerScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.ErrorOutline, null, tint = SoAccentRed, modifier = Modifier.size(20.dp))
+                        Icon(PhosphorIcons.ErrorOutline, null, tint = SoAccentRed, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(errorMessage!!, color = SoAccentRed, fontSize = 13.sp)
                     }
@@ -298,7 +295,7 @@ fun SmartOrganizerScreen(
                         Modifier.padding(20.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Default.CheckCircle, null, tint = SoAccentGreen, modifier = Modifier.size(48.dp))
+                        Icon(PhosphorIcons.CheckCircle, null, tint = SoAccentGreen, modifier = Modifier.size(48.dp))
                         Spacer(Modifier.height(12.dp))
                         Text(organizeResult!!, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = SoAccentGreen)
                         Spacer(Modifier.height(8.dp))
@@ -311,7 +308,7 @@ fun SmartOrganizerScreen(
                             border = BorderStroke(1.dp, SoAccentCyan.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.Refresh, null, tint = SoAccentCyan, modifier = Modifier.size(18.dp))
+                            Icon(PhosphorIcons.Refresh, null, tint = SoAccentCyan, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Sắp xếp thư mục khác", color = SoAccentCyan)
                         }
@@ -382,7 +379,7 @@ fun SmartOrganizerScreen(
                                 )
                             }
                             if (totalFiles > 0) {
-                                Icon(Icons.Default.FolderSpecial, null, tint = SoAccentOrange, modifier = Modifier.size(28.dp))
+                                Icon(PhosphorIcons.FolderSpecial, null, tint = SoAccentOrange, modifier = Modifier.size(28.dp))
                             }
                         }
 
@@ -419,7 +416,7 @@ fun SmartOrganizerScreen(
                         ),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Default.DriveFileMove, null, tint = SoDarkSurface, modifier = Modifier.size(22.dp))
+                        Icon(PhosphorIcons.DriveFileMove, null, tint = SoDarkSurface, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Text("Bắt đầu sắp xếp", color = SoDarkSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
@@ -536,7 +533,7 @@ private fun OrganizerGroupCard(group: OrganizerGroup) {
                     HorizontalDivider(color = SoTextSecondary.copy(alpha = 0.2f), modifier = Modifier.padding(bottom = 8.dp))
                     group.sampleFiles.forEach { fileName ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                            Icon(Icons.Default.InsertDriveFile, null, tint = SoTextSecondary, modifier = Modifier.size(14.dp))
+                            Icon(PhosphorIcons.InsertDriveFile, null, tint = SoTextSecondary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 fileName,

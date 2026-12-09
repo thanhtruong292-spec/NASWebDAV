@@ -167,7 +167,7 @@ class DuplicateScanWorker(appContext: Context, workerParams: WorkerParameters) :
 
             val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val notificationBuilder = NotificationCompat.Builder(applicationContext, channelId)
-                .setSmallIcon(android.R.drawable.ic_search_category_default)
+                .setSmallIcon(R.drawable.phosphor_thin_ic_search_category_default)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
 
@@ -426,7 +426,7 @@ abstract class NasWorker(appContext: Context, params: WorkerParameters) :
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(channel)
         val notification = NotificationCompat.Builder(applicationContext, channelId)
-            .setContentTitle(title).setSmallIcon(android.R.drawable.ic_popup_sync).setOngoing(true).build()
+            .setContentTitle(title).setSmallIcon(R.drawable.phosphor_thin_ic_popup_sync).setOngoing(true).build()
         // Tu Android 10 (Q) tro len, neu manifest da khai bao foregroundServiceType
         // thi ForegroundInfo BAT BUOC phai truyen service type tuong ung - thieu
         // se nem MissingForegroundServiceTypeException khi setForeground() chay,
@@ -479,15 +479,15 @@ object UploadNotificationHelper {
         createChannel(context)
         val filePercent = if (total > 0) (completed * 100 / total) else 0
         val text = if (currentPercent >= 0) "Đang tải: $currentPercent% - $fileName" else "$fileName ($completed/$total)"
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(android.R.drawable.stat_sys_upload)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload)
             .setContentTitle("Đang tải lên NAS...").setContentText(text).setProgress(100, if (currentPercent >= 0) currentPercent else filePercent, false).setOngoing(true).setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
         try { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) } catch (_: SecurityException) {}
     }
     fun showComplete(context: Context, successCount: Int, failCount: Int) {
         createChannel(context)
         val text = if (failCount > 0) "Thành công: $successCount | Lỗi: $failCount" else "Tất cả $successCount tệp đã tải lên thành công!"
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("Tải lên hoàn tất ✅").setContentText(text).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload_done)
+            .setContentTitle("Tải lên hoàn tất").setContentText(text).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT)
         try { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build()) } catch (_: SecurityException) {}
     }
     fun dismiss(context: Context) { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
@@ -495,7 +495,7 @@ object UploadNotificationHelper {
         createChannel(context)
         val intent = android.content.Intent(context, MainActivity::class.java).apply { flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK; putExtra("SHOW_DUPLICATES", true) }
         val pendingIntent = android.app.PendingIntent.getActivity(context, 0, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(android.R.drawable.ic_dialog_alert)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.phosphor_thin_ic_dialog_alert)
             .setContentTitle("Phát hiện tệp trùng lặp").setContentText("Tìm thấy $duplicateCount nhóm tệp trùng trên NAS. Nhấn để dọn dẹp và giải phóng dung lượng.")
             .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(pendingIntent).setAutoCancel(true)
         try { NotificationManagerCompat.from(context).notify(9002, builder.build()) } catch (_: SecurityException) {}

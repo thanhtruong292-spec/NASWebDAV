@@ -1,9 +1,13 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.R
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasGradientButton
 import com.nas.naswebdav.ui.components.NasAlertDialog
@@ -68,9 +72,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableStateMapOf
@@ -148,22 +149,18 @@ fun DownloadDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.CloudDownload, "Tải xuống", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.dl_title), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = stringResource(R.string.dl_title),
+                subtitle = "Tải nội dung trực tiếp về NAS",
+                icon = PhosphorIcons.CloudDownload,
+                iconTint = MaterialTheme.colorScheme.primary,
+            )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    0 to (Icons.Default.Link to stringResource(R.string.dl_link_tab)),
-                    1 to (Icons.Default.UploadFile to stringResource(R.string.dl_torrent_tab)),
+                    0 to (PhosphorIcons.Link to stringResource(R.string.dl_link_tab)),
+                    1 to (PhosphorIcons.UploadFile to stringResource(R.string.dl_torrent_tab)),
                 ).forEach { (idx, pair) ->
                     val (tabIcon, label) = pair
                     val selected = tabIndex == idx
@@ -211,7 +208,7 @@ fun DownloadDialog(
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(Icons.Default.UploadFile, "Chọn tệp torrent", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Icon(PhosphorIcons.UploadFile, "Chọn tệp torrent", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.dl_pick_torrent_button), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
@@ -267,21 +264,20 @@ fun WolDialog(
 // ====================================================================
 // DIALOG S.M.A.R.T VÀ TEST TỐC ĐỘ Ổ CỨNG
 // ====================================================================
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartDiskDialog(
     onDismiss: () -> Unit
 ) {
     val deviceVM = LocalDeviceManagementVM.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.HealthAndSafety, "S.M.A.R.T", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.minimumInteractiveComponentSize())
-                Spacer(Modifier.width(8.dp))
-                Text("Chẩn đoán Ổ cứng", fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
+    NasModalBottomSheet(onDismissRequest = onDismiss) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Chẩn đoán ổ cứng",
+                subtitle = "Trạng thái S.M.A.R.T và tốc độ đọc/ghi",
+                icon = PhosphorIcons.HealthAndSafety,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+            )
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Thông tin S.M.A.R.T
                 Card(
@@ -359,13 +355,13 @@ fun SmartDiskDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Đóng", color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text("Đóng", color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
-    )
+    }
 }
 
 
@@ -407,17 +403,13 @@ fun AutoBackupDialog(
     NasModalBottomSheet(
         onDismissRequest = onDismiss,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.Sync, "Sao lưu tự động", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Sao lưu tự động", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Auto backup & đồng bộ",
+                subtitle = "Ảnh/video được sao lưu trực tiếp lên NAS",
+                icon = PhosphorIcons.Sync,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+            )
 
             Text("Tự động sao lưu ảnh lên NAS mỗi khi cắm sạc và có kết nối Wi-Fi.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
@@ -446,7 +438,7 @@ fun AutoBackupDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = "Thông tin", tint = AccentGreen, modifier = Modifier.size(14.dp))
+                    Icon(PhosphorIcons.Info, contentDescription = "Thông tin", tint = AccentGreen, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Các tệp sẽ được lưu và giữ nguyên cấu trúc thư mục của máy vào trong thư mục /AutoBackup/ trên NAS.",
@@ -527,7 +519,7 @@ fun AutoBackupDialog(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.Stop, "Dừng đồng bộ", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(PhosphorIcons.Stop, "Dừng đồng bộ", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(4.dp))
                         Text("DỪNG", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
@@ -539,7 +531,7 @@ fun AutoBackupDialog(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.Sync, contentDescription = "Sync", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.Sync, contentDescription = "Sync", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("ĐỒNG BỘ", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
@@ -564,7 +556,7 @@ fun AutoBackupDialog(
                     Spacer(Modifier.height(6.dp))
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Schedule, "Lịch trình sao lưu", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Icon(PhosphorIcons.Schedule, "Lịch trình sao lưu", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             stringResource(id = R.string.backup_schedule_title),
@@ -685,7 +677,7 @@ fun AutoBackupDialog(
                                 .size(32.dp)
                                 .background(DarkCardHover, RoundedCornerShape(8.dp))
                         ) {
-                            Icon(Icons.Default.Remove, "Giảm giờ", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Icon(PhosphorIcons.Remove, "Giảm giờ", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
                         Spacer(Modifier.width(12.dp))
                         Text(
@@ -706,7 +698,7 @@ fun AutoBackupDialog(
                                 .size(32.dp)
                                 .background(DarkCardHover, RoundedCornerShape(8.dp))
                         ) {
-                            Icon(Icons.Default.Add, "Tăng giờ", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Icon(PhosphorIcons.Add, "Tăng giờ", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -720,7 +712,7 @@ fun AutoBackupDialog(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.AllInclusive, contentDescription = "Tất cả", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.AllInclusive, contentDescription = "Tất cả", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text("Thời gian lưu trữ: Vĩnh viễn", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -752,7 +744,9 @@ fun groupConsecutiveLogs(logs: List<SystemLog>): List<LogGroup> {
     var currentLogs = mutableListOf(logs.first())
     for (i in 1 until logs.size) {
         val log = logs[i]
-        if (log.module == currentLogs.last().module) {
+        if (log.module == currentLogs.last().module &&
+            canonicalSystemLogType(log.type) == canonicalSystemLogType(currentLogs.last().type)
+        ) {
             currentLogs.add(log)
         } else {
             groups.add(
@@ -803,6 +797,23 @@ fun formatLogMessage(raw: String): String {
 // ====================================================================
 // DIALOG NHẬT KÝ HỆ THỐNG
 // ====================================================================
+private fun canonicalSystemLogType(type: String): String = when (type.trim().uppercase(java.util.Locale.ROOT)) {
+    "WARN" -> "WARNING"
+    "CRASH", "FATAL" -> "ERROR"
+    else -> type.trim().uppercase(java.util.Locale.ROOT)
+}
+
+internal fun systemLogGroupKey(group: LogGroup): String =
+    "${group.module}_${canonicalSystemLogType(group.lastType)}_${group.firstTimestamp}"
+
+private fun systemLogSeverityIcon(type: String): androidx.compose.ui.graphics.vector.ImageVector =
+    when (canonicalSystemLogType(type)) {
+        "SUCCESS" -> PhosphorIcons.CheckCircle
+        "ERROR" -> PhosphorIcons.Error
+        "WARNING" -> PhosphorIcons.Warning
+        else -> PhosphorIcons.Info
+    }
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SystemLogDialog(
@@ -818,53 +829,53 @@ fun SystemLogDialog(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                .fillMaxHeight(0.9f)
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.Assignment, "Nhật ký hệ thống", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Nhật ký hệ thống", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp)
-                Spacer(Modifier.weight(1f))
-                IconButton(
-                    onClick = {
-                        shareScope.launch {
-                            val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                CrashLogExporter.exportToFile(context, com.nas.naswebdav.NasApplication.instance.database)
-                            }
-                            if (path == null) {
-                                Toast.makeText(context, "Không thể xuất log lỗi", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val file = java.io.File(path)
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    context.packageName + ".fileprovider",
-                                    file
-                                )
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "NAS WebDAV crash log")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            NasBottomSheetHeader(
+                title = "Nhật ký hệ thống",
+                icon = PhosphorIcons.Assignment,
+                iconTint = MaterialTheme.colorScheme.primary,
+                actions = {
+                    IconButton(
+                        onClick = {
+                            shareScope.launch {
+                                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    CrashLogExporter.exportToFile(context, com.nas.naswebdav.NasApplication.instance.database)
                                 }
-                                val chooser = Intent.createChooser(sendIntent, "Chia sẻ log lỗi").apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (path == null) {
+                                    Toast.makeText(context, "Không thể xuất log lỗi", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val file = java.io.File(path)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        context.packageName + ".fileprovider",
+                                        file
+                                    )
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "NAS WebDAV crash log")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    val chooser = Intent.createChooser(sendIntent, "Chia sẻ log lỗi").apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(chooser)
                                 }
-                                context.startActivity(chooser)
                             }
-                        }
-                    },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = "Chia sẻ log lỗi", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                }
-                if (deviceVM.systemLogsList.isNotEmpty()) {
-                    IconButton(onClick = { deviceVM.clearSystemLogs() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        },
+                    ) {
+                        Icon(PhosphorIcons.Share, contentDescription = "Chia sẻ log lỗi", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     }
-                }
-            }
+                    if (deviceVM.systemLogsList.isNotEmpty()) {
+                        IconButton(onClick = { deviceVM.clearSystemLogs() }) {
+                            Icon(PhosphorIcons.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+            )
 
             CrashReportingSection()
 
@@ -877,20 +888,17 @@ fun SystemLogDialog(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(items = logGroups, key = { "${it.module}_${it.firstTimestamp}" }) { group ->
-                        val groupColor = when (group.lastType) {
+                    items(items = logGroups, key = ::systemLogGroupKey) { group ->
+                        val groupType = canonicalSystemLogType(group.lastType)
+                        val groupColor = when (groupType) {
                             "SUCCESS" -> MaterialTheme.colorScheme.tertiary
                             "ERROR" -> MaterialTheme.colorScheme.error
                             "WARNING" -> AccentOrange
                             else -> MaterialTheme.colorScheme.primary
                         }
-                        val groupIcon = when (group.lastType) {
-                            "SUCCESS" -> Icons.Default.CheckCircle
-                            "ERROR" -> Icons.Default.Error
-                            "WARNING" -> Icons.Default.Warning
-                            else -> Icons.Default.Info
-                        }
-                        val isExpanded = expandedGroups["${group.module}_${group.firstTimestamp}"] == true
+                        val groupIcon = systemLogSeverityIcon(groupType)
+                        val groupKey = systemLogGroupKey(group)
+                        val isExpanded = expandedGroups[groupKey] == true
                         val timeRange = com.nas.naswebdav.utils.FormatUtils.formatShortDateTime(group.firstTimestamp) +
                             if (group.count > 1) " – " + com.nas.naswebdav.utils.FormatUtils.formatShortDateTime(group.lastTimestamp) else ""
                         val lastMsg = formatLogMessage(group.logs.last().message)
@@ -903,7 +911,7 @@ fun SystemLogDialog(
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
-                                        .clickable { expandedGroups["${group.module}_${group.firstTimestamp}"] = !isExpanded }
+                                        .clickable { expandedGroups[groupKey] = !isExpanded }
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
@@ -936,7 +944,7 @@ fun SystemLogDialog(
                                     }
                                     if (group.count > 1) {
                                         Icon(
-                                            if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            if (isExpanded) PhosphorIcons.ExpandLess else PhosphorIcons.ExpandMore,
                                             contentDescription = "Mở rộng chi tiết",
                                             tint = TextSecondary,
                                             modifier = Modifier.size(16.dp).padding(top = 2.dp)
@@ -946,18 +954,14 @@ fun SystemLogDialog(
                                 if (isExpanded && group.count > 1) {
                                     HorizontalDivider(color = TextTertiary.copy(alpha = 0.2f))
                                     group.logs.reversed().forEach { log ->
-                                        val subColor = when (log.type) {
+                                        val logType = canonicalSystemLogType(log.type)
+                                        val subColor = when (logType) {
                                             "SUCCESS" -> MaterialTheme.colorScheme.tertiary
                                             "ERROR" -> MaterialTheme.colorScheme.error
                                             "WARNING" -> AccentOrange
                                             else -> MaterialTheme.colorScheme.primary
                                         }
-                                        val subIcon = when (log.type) {
-                                            "SUCCESS" -> Icons.Default.CheckCircle
-                                            "ERROR" -> Icons.Default.Error
-                                            "WARNING" -> Icons.Default.Warning
-                                            else -> Icons.Default.Info
-                                        }
+                                        val subIcon = systemLogSeverityIcon(logType)
                                         val subTime = com.nas.naswebdav.utils.FormatUtils.formatShortDateTime(log.timestamp)
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -986,29 +990,29 @@ fun SystemLogDialog(
 // ====================================================================
 // DIALOG QUẢN LÝ DOCKER
 // ====================================================================
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DockerDialog(
     onDismiss: () -> Unit
 ) {
     val deviceVM = LocalDeviceManagementVM.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ViewInAr, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.minimumInteractiveComponentSize())
-                Spacer(Modifier.width(8.dp))
-                Text("Quản lý Docker", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                if (deviceVM.isFetchingDocker) {
-                    NasLoadingSpinner(size = 24.dp, color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-                } else {
-                    IconButton(onClick = { deviceVM.loadDockerContainers() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.Refresh, "Làm mới", tint = MaterialTheme.colorScheme.outline)
+    NasModalBottomSheet(onDismissRequest = onDismiss) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Quản lý Docker",
+                subtitle = "Điều khiển các container trên NAS",
+                icon = PhosphorIcons.ViewInAr,
+                iconTint = MaterialTheme.colorScheme.primary,
+                actions = {
+                    if (deviceVM.isFetchingDocker) {
+                        NasLoadingSpinner(size = 24.dp, color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
+                    } else {
+                        IconButton(onClick = { deviceVM.loadDockerContainers() }) {
+                            Icon(PhosphorIcons.Refresh, "Làm mới", tint = MaterialTheme.colorScheme.outline)
+                        }
                     }
-                }
-            }
-        },
-        text = {
+                },
+            )
             if (deviceVM.dockerContainers.isEmpty() && !deviceVM.isFetchingDocker) {
                 Text("Không tìm thấy Container nào đang tồn tại.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.outline)
             } else {
@@ -1041,14 +1045,14 @@ fun DockerDialog(
 
                                 if (isRunning) {
                                     IconButton(onClick = { deviceVM.controlDockerContainer("restart", container.name) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                                        Icon(Icons.Default.RestartAlt, "Khởi động lại", tint = AccentOrange, modifier = Modifier.size(20.dp))
+                                        Icon(PhosphorIcons.RestartAlt, "Khởi động lại", tint = AccentOrange, modifier = Modifier.size(20.dp))
                                     }
                                     IconButton(onClick = { deviceVM.controlDockerContainer("stop", container.name) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                                        Icon(Icons.Default.Stop, "Dừng", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                                        Icon(PhosphorIcons.Stop, "Dừng", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                                     }
                                 } else {
                                     IconButton(onClick = { deviceVM.controlDockerContainer("start", container.name) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                                        Icon(Icons.Default.PlayArrow, "Bật", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.minimumInteractiveComponentSize())
+                                        Icon(PhosphorIcons.PlayArrow, "Bật", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.minimumInteractiveComponentSize())
                                     }
                                 }
                             }
@@ -1056,13 +1060,12 @@ fun DockerDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Đóng", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text("Đóng", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
             }
-        },
-        shape = RoundedCornerShape(16.dp)
-    )
+        }
+    }
 }
 

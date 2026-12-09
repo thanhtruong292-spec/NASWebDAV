@@ -1,10 +1,14 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.R
 import com.nas.naswebdav.*
 import androidx.compose.ui.res.stringResource
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasGradientButton
 import com.nas.naswebdav.ui.components.NasAlertDialog
@@ -36,9 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -114,7 +115,7 @@ fun FolderPickerDialog(
                                         .padding(vertical = 12.dp, horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.a11y_back), tint = MaterialTheme.colorScheme.primary)
+                                    Icon(PhosphorIcons.ArrowBack, contentDescription = stringResource(R.string.a11y_back), tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(16.dp))
                                     Text(stringResource(R.string.folder_picker_parent), fontWeight = FontWeight.Medium)
                                 }
@@ -139,7 +140,7 @@ fun FolderPickerDialog(
                                         .padding(vertical = 12.dp, horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Folder, contentDescription = stringResource(R.string.folder_picker_folder_cd), tint = AccentOrange)
+                                    Icon(PhosphorIcons.Folder, contentDescription = stringResource(R.string.folder_picker_folder_cd), tint = AccentOrange)
                                     Spacer(Modifier.width(16.dp))
                                     Text(folder.name, fontWeight = FontWeight.Medium)
                                 }
@@ -178,10 +179,10 @@ fun AppStatusDialog(type: DialogType, message: String, onConfirm: (() -> Unit)? 
     if (message.isBlank()) return
 
     val (icon, color, title) = when (type) {
-        DialogType.SUCCESS -> Triple(Icons.Default.Check, AccentGreen, stringResource(R.string.dialog_status_success))
-        DialogType.ERROR -> Triple(Icons.Default.Close, AccentRed, stringResource(R.string.dialog_status_error))
-        DialogType.WARNING -> Triple(Icons.Default.Warning, AccentOrange, stringResource(R.string.dialog_status_warning))
-        DialogType.CONFIRM -> Triple(Icons.Default.HelpOutline, AccentBlue, stringResource(R.string.dialog_status_confirm))
+        DialogType.SUCCESS -> Triple(PhosphorIcons.Check, AccentGreen, stringResource(R.string.dialog_status_success))
+        DialogType.ERROR -> Triple(PhosphorIcons.Close, AccentRed, stringResource(R.string.dialog_status_error))
+        DialogType.WARNING -> Triple(PhosphorIcons.Warning, AccentOrange, stringResource(R.string.dialog_status_warning))
+        DialogType.CONFIRM -> Triple(PhosphorIcons.HelpOutline, AccentBlue, stringResource(R.string.dialog_status_confirm))
     }
     val isDark = isSystemInDarkTheme()
     val dialogBg = if (isDark) DarkElevated else TextPrimary
@@ -357,7 +358,7 @@ fun BiometricLockScreen(activity: androidx.fragment.app.FragmentActivity, onAuth
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Fingerprint,
+                        PhosphorIcons.Fingerprint,
                         contentDescription = stringResource(R.string.biometric_finger_cd),
                         modifier = Modifier.size(48.dp),
                         tint = AccentCyan
@@ -453,10 +454,10 @@ fun IpApprovalDialog(onDismiss: () -> Unit) {
         title = {
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(modifier = Modifier.size(64.dp).scale(pulseScale).clip(CircleShape).background(Brush.radialGradient(listOf(riskColor.copy(alpha = pulseAlpha * 0.3f), riskColor.copy(alpha = 0.05f)))), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Shield, null, tint = riskColor.copy(alpha = pulseAlpha), modifier = Modifier.size(28.dp))
+                    Icon(PhosphorIcons.Shield, null, tint = riskColor.copy(alpha = pulseAlpha), modifier = Modifier.size(28.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("⚠️ CẢNH BÁO BẢO MẬT", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = riskColor, textAlign = TextAlign.Center)
+                Text("CẢNH BÁO BẢO MẬT", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = riskColor, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
                 Text("Phát hiện thiết bị lạ kết nối", fontSize = 13.sp, color = TextTertiary, textAlign = TextAlign.Center)
                 // CC-005 P1: countdown 60s + pending list.
@@ -484,9 +485,9 @@ fun IpApprovalDialog(onDismiss: () -> Unit) {
                 if (message.isNotBlank()) { Text(message, fontSize = 13.sp, color = TextSecondary, textAlign = TextAlign.Center, lineHeight = 18.sp); Spacer(Modifier.height(12.dp)) }
                 Card(colors = CardDefaults.cardColors(containerColor = DarkElevated.copy(alpha = 0.5f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.CheckCircle, null, tint = AccentGreen, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Cho phép: Thêm vào whitelist, cho truy cập NAS", fontSize = 12.sp, color = TextSecondary) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.CheckCircle, null, tint = AccentGreen, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Cho phép: Thêm vào whitelist, cho truy cập NAS", fontSize = 12.sp, color = TextSecondary) }
                         Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = AccentRed, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Chặn thiết bị theo MAC bằng iptables", fontSize = 12.sp, color = TextSecondary) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.Block, null, tint = AccentRed, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text("Chặn thiết bị theo MAC bằng iptables", fontSize = 12.sp, color = TextSecondary) }
                     }
                 }
             }
@@ -494,13 +495,13 @@ fun IpApprovalDialog(onDismiss: () -> Unit) {
         confirmButton = {
             Button(onClick = { deviceVM.approveDeviceIp(ip) }, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent), contentPadding = PaddingValues(),
                 modifier = Modifier.background(Brush.linearGradient(listOf(AccentCyan, AccentCyan, AccentGreen)), RoundedCornerShape(24.dp))) {
-                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.CheckCircle, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Cho phép", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.CheckCircle, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Cho phép", color = TextPrimary, fontWeight = FontWeight.Bold) }
             }
         },
         dismissButton = {
             Button(onClick = { deviceVM.denyDeviceIp(ip) }, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent), contentPadding = PaddingValues(),
                 modifier = Modifier.background(Brush.linearGradient(listOf(AccentRed, AccentRed)), RoundedCornerShape(24.dp))) {
-                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Block, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chặn thiết bị", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(PhosphorIcons.Block, null, tint = TextPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chặn thiết bị", color = TextPrimary, fontWeight = FontWeight.Bold) }
             }
         }
     )
@@ -528,17 +529,13 @@ fun LanWhitelistDialog(
     NasModalBottomSheet(
         onDismissRequest = onDismiss,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).heightIn(max = 600.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-                Icon(Icons.Default.Wifi, null, tint = AccentGreen, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text("LAN Whitelist", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("IP + MAC hoặc subnet được phép truy cập LAN", color = TextTertiary, fontSize = 12.sp)
-                }
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Danh sách cho phép LAN",
+                subtitle = "IP, MAC hoặc subnet được phép truy cập",
+                icon = PhosphorIcons.Wifi,
+                iconTint = AccentGreen,
+            )
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 com.nas.naswebdav.ui.components.CompactTextField(
@@ -564,12 +561,12 @@ fun LanWhitelistDialog(
                         }
                     },
                     modifier = Modifier.size(40.dp).background(AccentGreen.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                ) { Icon(Icons.Default.Add, "Thêm dải IP", tint = AccentGreen, modifier = Modifier.size(18.dp)) }
+                ) { Icon(PhosphorIcons.Add, "Thêm dải IP", tint = AccentGreen, modifier = Modifier.size(18.dp)) }
             }
 
             if (statusMessage.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(statusMessage, fontSize = 12.sp, color = if (statusMessage.startsWith("✅")) AccentGreen else if (statusMessage.startsWith("❌")) AccentRed else TextTertiary)
+                Text(statusMessage, fontSize = 12.sp, color = if (statusMessage.startsWith("Đã thêm") || statusMessage.startsWith("Đã xóa")) AccentGreen else if (statusMessage.startsWith("Lỗi")) AccentRed else TextTertiary)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -598,7 +595,7 @@ fun LanWhitelistDialog(
                                     iconSize = 18.dp
                                 ) {
                                     Row(Modifier.fillMaxWidth().background(DarkSurface, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Hub, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                                        Icon(PhosphorIcons.Hub, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(subnet, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     }
@@ -620,7 +617,7 @@ fun LanWhitelistDialog(
                                     iconSize = 18.dp
                                 ) {
                                     Row(Modifier.fillMaxWidth().background(DarkSurface, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Computer, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                                        Icon(PhosphorIcons.Computer, null, tint = AccentCyan, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(ip + (deviceVM.lanWhitelistDevices[ip]?.let { " · $it" } ?: ""), color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     }
@@ -647,38 +644,64 @@ fun LanWhitelistDialog(
 }
 
 // (Đã xoá SmartSyncDialog theo yêu cầu)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrganizeLegacyDialog(onDismiss: () -> Unit) {
     val smartVM = LocalSmartToolsVM.current
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { if (!smartVM.organizingLegacyRunning) onDismiss() },
-        title = { Text("Phân loại video cũ") },
-        text = {
-            Column {
-                if (smartVM.organizingLegacyRunning) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), color = AccentCyan, trackColor = Color.Transparent)
-                    Text("Đang ra lệnh cho NAS dọn dẹp nội bộ...")
-                } else if (smartVM.organizingLegacyResult != null) {
-                    Text(smartVM.organizingLegacyResult!!)
-                } else {
-                    Text("Bạn có chắc chắn muốn NAS quét và di chuyển toàn bộ video không phải MP4 (như mpg, flv, mkv, avi...) vào thư mục 'Other Video' không? Thao tác này giúp danh sách video gọn hơn và được xử lý trực tiếp trên NAS.")
+    val isRunning = smartVM.organizingLegacyRunning
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target -> !isRunning || target != SheetValue.Hidden },
+    )
+    NasModalBottomSheet(
+        onDismissRequest = { if (!isRunning) onDismiss() },
+        sheetState = sheetState,
+    ) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Phân loại video cũ",
+                subtitle = "Quét và chuyển định dạng video trên NAS",
+                icon = PhosphorIcons.VideoLibrary,
+                iconTint = MaterialTheme.colorScheme.primary,
+            )
+            when {
+                isRunning -> {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        color = AccentCyan,
+                        trackColor = Color.Transparent,
+                    )
+                    Text("Đang ra lệnh cho NAS dọn dẹp nội bộ...", color = MaterialTheme.colorScheme.onSurface)
+                }
+                smartVM.organizingLegacyResult != null -> {
+                    Text(smartVM.organizingLegacyResult!!, color = MaterialTheme.colorScheme.onSurface)
+                }
+                else -> {
+                    Text(
+                        "Bạn có chắc chắn muốn NAS quét và di chuyển toàn bộ video không phải MP4 (như mpg, flv, mkv, avi...) vào thư mục 'Other Video' không? Thao tác này được xử lý trực tiếp trên NAS.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
-        },
-        containerColor = DarkCard,
-        confirmButton = {
-            if (!smartVM.organizingLegacyRunning && smartVM.organizingLegacyResult == null) {
-                TextButton(onClick = { smartVM.organizeLegacyVideos() }) { Text("Chạy NAS") }
-            } else if (smartVM.organizingLegacyResult != null) {
-                TextButton(onClick = { smartVM.resetOrganizingLegacy(); onDismiss() }) { Text("Đóng") }
-            }
-        },
-        dismissButton = {
-            if (!smartVM.organizingLegacyRunning && smartVM.organizingLegacyResult == null) {
-                TextButton(onClick = onDismiss) { Text("Hủy") }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    isRunning -> NasLoadingSpinner(size = 24.dp, color = AccentCyan, strokeWidth = 2.dp)
+                    smartVM.organizingLegacyResult != null -> TextButton(onClick = { smartVM.resetOrganizingLegacy(); onDismiss() }) {
+                        Text("Đóng", color = MaterialTheme.colorScheme.primary)
+                    }
+                    else -> {
+                        TextButton(onClick = onDismiss) { Text("Hủy", color = MaterialTheme.colorScheme.outline) }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { smartVM.organizeLegacyVideos() }) { Text("Chạy NAS") }
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 // ====================================================================
@@ -756,17 +779,13 @@ fun RulesSettingsDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                Icon(Icons.Default.Tune, null, tint = AccentOrange, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Quy tắc cảnh báo", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 17.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Quy tắc cảnh báo",
+                subtitle = "Ngưỡng giám sát hệ thống NAS",
+                icon = PhosphorIcons.Tune,
+                iconTint = AccentOrange,
+            )
             Text("NAS tự kiểm tra mỗi 60s và cảnh báo (Telegram + nhật ký) khi vượt ngưỡng.",
                 fontSize = 12.sp, color = TextTertiary, lineHeight = 17.sp)
             Spacer(Modifier.height(10.dp))
@@ -796,7 +815,7 @@ fun RulesSettingsDialog(onDismiss: () -> Unit) {
                 label = { Text("Ngưỡng RAM (%)") }, singleLine = true, keyboardOptions = numKb, modifier = Modifier.fillMaxWidth())
             if (msg.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(msg, fontSize = 12.sp, color = if (msg.contains("✓")) AccentGreen else AccentOrange)
+                Text(msg, fontSize = 12.sp, color = if (msg.startsWith("Đã lưu")) AccentGreen else AccentOrange)
             }
             Spacer(Modifier.height(14.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -814,7 +833,7 @@ fun RulesSettingsDialog(onDismiss: () -> Unit) {
                                 ramThreshold = ram.toIntOrNull() ?: 85
                             )
                         )
-                    busy = false; msg = "Đã lưu quy tắc cảnh báo ✓"
+                    busy = false; msg = "Đã lưu quy tắc cảnh báo"
                     onDismiss()
                 }) { Text("Lưu") }
             }
@@ -898,7 +917,7 @@ fun CrashReportingSection() {
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
-                                    if (dsnVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    if (dsnVisible) PhosphorIcons.VisibilityOff else PhosphorIcons.Visibility,
                                     contentDescription = if (dsnVisible) "Ẩn DSN" else "Hiện DSN",
                                     modifier = Modifier.size(18.dp)
                                 )

@@ -792,11 +792,11 @@ class ScreenRecordService : Service() {
         val stopIntent = Intent(this, ScreenRecordService::class.java).setAction(ACTION_STOP)
         val stopPending = PendingIntent.getService(this, 20, stopIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setSmallIcon(R.drawable.phosphor_thin_presence_video_online)
             .setContentTitle("Đang quay màn hình vào NAS")
             .setContentText(text)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "Dừng", stopPending)
+            .addAction(R.drawable.phosphor_thin_ic_media_pause, "Dừng", stopPending)
             .build()
     }
 

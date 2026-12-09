@@ -1,13 +1,35 @@
 /* Lucian UX/UI Prompt #336 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#336 */
 (function () {
-  var SHEET_IDS = ["fileActionModal", "toolboxModal"];
+  // Toàn bộ màn hình công cụ / tác vụ dùng CHUNG một kiểu Bottom Sheet giống "Hộp công cụ NAS".
+  // Những hộp thoại cảnh báo (xóa tệp, phản hồi, IP lạ, khóa sinh trắc), bảng lệnh và trình xem
+  // ảnh/video toàn màn hình giữ nguyên kiểu riêng theo thiết kế.
+  var SHEET_IDS = [
+    // index.html
+    "toolboxModal", "fileActionModal",
+    "autoBackupModal", "livestreamModal", "subUiModal",
+    "smbModal", "dockerModal", "processModal", "smartModal",
+    "shareModal", "fileUploadDialog", "createFolderModal", "textViewerModal",
+    "archiveProgressModal", "dupPreviewModal", "dupConfirmModal", "dupAutoCleanModal",
+    // login.html
+    "wolModal", "rebootModal"
+  ];
   var DETENTS = ["peek", "half", "full"];
+
+  function isSheet(id) {
+    return SHEET_IDS.indexOf(id) >= 0;
+  }
+
+  function defaultDetent(backdrop) {
+    var d = backdrop.getAttribute("data-u336-detent");
+    return DETENTS.indexOf(d) >= 0 ? d : "half";
+  }
 
   function closeSheet(backdrop) {
     backdrop.style.removeProperty("opacity");
     var panel = backdrop.querySelector(".ux-modal");
     if (panel) panel.style.removeProperty("--u336-drag-y");
-    var closeBtn = backdrop.querySelector("#modalCancelBtn, #toolboxCloseBtn");
+    // Mỗi sheet có đúng 1 nút đóng: #modalCancelBtn (menu tệp) hoặc *CloseBtn.
+    var closeBtn = backdrop.querySelector("#modalCancelBtn, [id$='CloseBtn']");
     if (closeBtn) closeBtn.click();
     else backdrop.classList.add("hidden");
   }
@@ -23,7 +45,7 @@
     if (!panel) return;
     backdrop.setAttribute("data-u336-ready", "1");
     backdrop.classList.add("u336-sheet");
-    setDetent(backdrop, "half");
+    setDetent(backdrop, defaultDetent(backdrop));
 
     var grabber = document.createElement("div");
     grabber.className = "u336-grabber";
@@ -53,7 +75,6 @@
       if (e.target === backdrop) closeSheet(backdrop);
     });
 
-    // Drag gesture on grabber (or panel top when scrollTop === 0)
     var dragging = false;
     var startY = 0;
     var lastY = 0;
@@ -79,9 +100,7 @@
       velocity = (clientY - lastY) / dt;
       lastY = clientY;
       lastTs = now;
-
       if (dy < 0) {
-        // Pulling upward stretches gently toward full detent
         panel.style.setProperty("--u336-drag-y", (dy * 0.28).toFixed(1) + "px");
       } else {
         panel.style.setProperty("--u336-drag-y", dy.toFixed(1) + "px");
@@ -120,12 +139,13 @@
     grabber.addEventListener("pointerup", endDrag);
     grabber.addEventListener("pointercancel", endDrag);
 
-    // Reset detent to half whenever re-opened, and expand to full when inline sections open
+    // Reset detent mỗi lần mở lại, cuộn về đầu
     var obs = new MutationObserver(function () {
       if (!backdrop.classList.contains("hidden")) {
         panel.style.setProperty("--u336-drag-y", "0px");
         if (!backdrop.hasAttribute("data-detent-lock")) {
-          setDetent(backdrop, "half");
+          setDetent(backdrop, defaultDetent(backdrop));
+          panel.scrollTop = 0;
           backdrop.setAttribute("data-detent-lock", "1");
         }
       } else {
@@ -159,6 +179,8 @@
   }
 
   window.NasBottomSheet336 = {
+    ids: SHEET_IDS.slice(),
+    isSheet: isSheet,
     setDetent: function (id, detent) {
       var el = document.getElementById(id);
       if (el) setDetent(el, detent);

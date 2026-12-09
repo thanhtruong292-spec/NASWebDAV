@@ -1,8 +1,12 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.ui.components.minTouchTarget
 import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasGradientButton
@@ -32,9 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -122,22 +123,21 @@ fun UsbImportDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 820.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Usb, null, tint = AccentCyan, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("USB Import", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { deviceVM.fetchUsbImportStatus() }, modifier = Modifier.size(32.dp).minTouchTarget()) {
-                    Icon(Icons.Default.Refresh, "Làm mới", tint = TextTertiary, modifier = Modifier.size(18.dp))
-                }
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Nhập dữ liệu từ USB",
+                subtitle = "Sao chép dữ liệu USB sang NAS",
+                icon = PhosphorIcons.Usb,
+                iconTint = AccentCyan,
+                actions = {
+                    IconButton(
+                        onClick = { deviceVM.fetchUsbImportStatus() },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(PhosphorIcons.Refresh, "Làm mới trạng thái", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                    }
+                },
+            )
             Text(
                 "NAS tự phát hiện ổ cứng/USB gắn qua cổng USB 3.0 và copy dữ liệu vào thư mục USB Import.",
                 color = TextTertiary,
@@ -177,7 +177,7 @@ fun UsbImportDialog(
                         }
                         if (state.activeDevice.isNotBlank() && state.destDir.isNotBlank()) {
                             Icon(
-                                Icons.Default.ArrowForward,
+                                PhosphorIcons.ArrowForward,
                                 null,
                                 tint = AccentBlue,
                                 modifier = Modifier.size(14.dp).padding(horizontal = 2.dp)
@@ -320,12 +320,12 @@ fun UsbImportDialog(
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Settings, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                    Icon(PhosphorIcons.Settings, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Cài đặt", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.weight(1f))
                     Icon(
-                        Icons.Default.KeyboardArrowDown,
+                        PhosphorIcons.KeyboardArrowDown,
                         null,
                         tint = TextTertiary,
                         modifier = Modifier.size(22.dp).rotate(settingsArrowRotation)
@@ -385,13 +385,13 @@ fun UsbImportDialog(
                                 selected = copyMode == "new_only",
                                 onClick = { copyMode = "new_only" },
                                 label = { Text("Chỉ file mới", fontSize = 12.sp) },
-                                leadingIcon = if (copyMode == "new_only") {{ Icon(Icons.Default.Check, null, modifier = Modifier.size(14.dp)) }} else null
+                                leadingIcon = if (copyMode == "new_only") {{ Icon(PhosphorIcons.Check, null, modifier = Modifier.size(14.dp)) }} else null
                             )
                             FilterChip(
                                 selected = copyMode == "overwrite",
                                 onClick = { copyMode = "overwrite" },
                                 label = { Text("Ghi đè", fontSize = 12.sp) },
-                                leadingIcon = if (copyMode == "overwrite") {{ Icon(Icons.Default.Check, null, modifier = Modifier.size(14.dp)) }} else null
+                                leadingIcon = if (copyMode == "overwrite") {{ Icon(PhosphorIcons.Check, null, modifier = Modifier.size(14.dp)) }} else null
                             )
                         }
                     }
@@ -424,7 +424,7 @@ fun UsbImportDialog(
                     modifier = Modifier.weight(1f),
                     height = 40.dp,
                     shape = RoundedCornerShape(8.dp),
-                    icon = { Icon(Icons.Default.Save, null, tint = TextPrimary, modifier = Modifier.size(16.dp)) }
+                    icon = { Icon(PhosphorIcons.Save, null, tint = TextPrimary, modifier = Modifier.size(16.dp)) }
                 )
                 Button(
                     onClick = {
@@ -451,7 +451,7 @@ fun UsbImportDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = if (isRunning) AccentRed else AccentBlue),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Icon(if (isRunning) Icons.Default.PowerSettingsNew else Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp))
+                    Icon(if (isRunning) PhosphorIcons.PowerSettingsNew else PhosphorIcons.PlayArrow, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (isRunning) "Tắt USB Import" else "Copy ngay", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
@@ -503,16 +503,13 @@ fun NasConfigBackupDialog(
     NasModalBottomSheet(
         onDismissRequest = onDismiss,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
-                .heightIn(max = 720.dp).verticalScroll(rememberScrollState())
-        ) {
-            // Header
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.SettingsBackupRestore, null, tint = AccentGreen, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Sao lưu cấu hình NAS", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Sao lưu cấu hình NAS",
+                subtitle = "Tạo và khôi phục cấu hình hệ thống",
+                icon = PhosphorIcons.SettingsBackupRestore,
+                iconTint = AccentGreen,
+            )
             Text(
                 "Backup toàn bộ cấu hình NAS (nas_api server, watcher TikTok, fan, cookies, nginx, OMV WebDAV, ...) " +
                     "thành 1 file .tar.gz lưu trên eMMC. Có thể tải về điện thoại hoặc đẩy lên OneDrive để dự phòng.",
@@ -529,7 +526,7 @@ fun NasConfigBackupDialog(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 gradientColors = listOf(AccentGreen, AccentGreen.copy(alpha = 0.8f), AccentCyan),
-                icon = { Icon(Icons.Default.Add, null, tint = TextPrimary, modifier = Modifier.size(16.dp)) }
+                icon = { Icon(PhosphorIcons.Add, null, tint = TextPrimary, modifier = Modifier.size(16.dp)) }
             )
 
             // Status message
@@ -556,7 +553,7 @@ fun NasConfigBackupDialog(
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { sysMonitorVM.fetchNasConfigBackups() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Default.Refresh, "Làm mới", tint = TextTertiary, modifier = Modifier.size(16.dp))
+                    Icon(PhosphorIcons.Refresh, "Làm mới", tint = TextTertiary, modifier = Modifier.size(16.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -619,7 +616,7 @@ fun NasConfigBackupDialog(
                                         contentPadding = PaddingValues(horizontal = 6.dp),
                                         modifier = Modifier.weight(1f).height(32.dp)
                                     ) {
-                                        Icon(Icons.Default.CloudUpload, null, tint = AccentBlue, modifier = Modifier.size(14.dp))
+                                        Icon(PhosphorIcons.CloudUpload, null, tint = AccentBlue, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(2.dp))
                                         Text("OneDrive", color = AccentBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
@@ -629,7 +626,7 @@ fun NasConfigBackupDialog(
                                         contentPadding = PaddingValues(horizontal = 6.dp),
                                         modifier = Modifier.weight(1f).height(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Restore, null, tint = AccentOrange, modifier = Modifier.size(14.dp))
+                                        Icon(PhosphorIcons.Restore, null, tint = AccentOrange, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(2.dp))
                                         Text("Khôi phục", color = AccentOrange, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
@@ -638,7 +635,7 @@ fun NasConfigBackupDialog(
                                         contentPadding = PaddingValues(horizontal = 6.dp),
                                         modifier = Modifier.weight(1f).height(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Delete, null, tint = AccentRed, modifier = Modifier.size(14.dp))
+                                        Icon(PhosphorIcons.Delete, null, tint = AccentRed, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(2.dp))
                                         Text("Xoá", color = AccentRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }

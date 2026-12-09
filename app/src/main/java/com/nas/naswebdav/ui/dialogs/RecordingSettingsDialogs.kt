@@ -1,8 +1,12 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import com.nas.naswebdav.ui.components.NasBottomSheetHandle
 import com.nas.naswebdav.ui.components.NasGradientButton
 import com.nas.naswebdav.ui.screens.*
@@ -30,9 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -97,17 +98,13 @@ fun BiometricSettingsDialogCompat(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.Lock, null, tint = AccentPurple, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Khóa Sinh trắc học", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Khóa sinh trắc học",
+                subtitle = "Bảo vệ ứng dụng khi chuyển sang nền",
+                icon = PhosphorIcons.Lock,
+                iconTint = AccentPurple,
+            )
 
             // Availability badge
             val (bioColor, bioText) = when (bioStatus) {
@@ -126,8 +123,8 @@ fun BiometricSettingsDialogCompat(
             ) {
                 Icon(
                     when (bioStatus) {
-                        "available" -> Icons.Default.CheckCircle
-                        else -> Icons.Default.Warning
+                        "available" -> PhosphorIcons.CheckCircle
+                        else -> PhosphorIcons.Warning
                     },
                     null, tint = bioColor, modifier = Modifier.size(18.dp)
                 )
@@ -288,17 +285,13 @@ fun BandwidthThrottleDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                Icon(Icons.Default.Speed, null, tint = AccentBlue, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Giới hạn tốc độ upload", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Giới hạn tốc độ upload",
+                subtitle = "Điều chỉnh băng thông WebDAV",
+                icon = PhosphorIcons.Speed,
+                iconTint = AccentBlue,
+            )
             Text(
                 "Áp dụng cho tất cả upload qua WebDAV (auto-backup ảnh, share file, batch ops). " +
                     "Dùng để tránh app chiếm hết băng thông Wi-Fi/LAN.",
@@ -394,24 +387,18 @@ fun SleepScheduleDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
-        Column(
-            // Bỏ fillMaxHeight(0.6f): trước đây ép cao 60% màn hình -> thừa khoảng trống
-            // đáy khi nội dung ngắn. Co theo nội dung; verticalScroll vẫn cuộn khi dài.
-            modifier = Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            // Header
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.Bedtime, null, tint = AccentPurple, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Lịch ngủ NAS", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { autoBackupVM.fetchSleepSchedule() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Default.Refresh, "Làm mới lịch ngủ NAS", tint = TextTertiary, modifier = Modifier.size(16.dp))
-                }
-            }
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Lịch ngủ NAS",
+                subtitle = "Đưa ổ HDD vào chế độ ngủ ngoài giờ",
+                icon = PhosphorIcons.Bedtime,
+                iconTint = AccentPurple,
+                actions = {
+                    IconButton(onClick = { autoBackupVM.fetchSleepSchedule() }) {
+                        Icon(PhosphorIcons.Refresh, "Làm mới lịch ngủ NAS", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                    }
+                },
+            )
             Text(
                 "Tự động parking head + ngừng quay HDD ngoài giờ dùng → giảm hao mòn (đặc biệt với ổ đã già). " +
                     "NAS vẫn online (ping/SSH OK), chỉ HDD spindown. Khi có request đụng disk → tự wake.",
@@ -432,7 +419,7 @@ fun SleepScheduleDialog(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Storage, null, tint = stateColor, modifier = Modifier.size(18.dp))
+                Icon(PhosphorIcons.Storage, null, tint = stateColor, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("HDD: ${sched.currentHddState}", color = stateColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)

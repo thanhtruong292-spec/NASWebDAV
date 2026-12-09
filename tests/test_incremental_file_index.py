@@ -200,6 +200,18 @@ def test_retargeted_known_alias_is_revalidated_before_enumerating_private_target
     assert client.get("/api/search?q=secret&root=Downloads").get_json()["results"] == []
 
 
+def test_search_finds_all_keywords_across_filename_separators(engine):
+    ns, root, client = engine
+    (root / "Tập-09_Phim.Hành_Động.mp4").write_bytes(b"video")
+    (root / "Hanh-dong-tap-08.mp4").write_bytes(b"other")
+    ns["_scan_file_index"](str(root))
+
+    result = client.get("/api/search", query_string={"q": "hành động tập 09 phim"}).get_json()
+
+    assert result["index_ready"] is True
+    assert [item["name"] for item in result["results"]] == ["Tập-09_Phim.Hành_Động.mp4"]
+
+
 def test_in_place_file_growth_returns_fresh_metadata_without_reenumerating_directory(engine):
     ns, root, client = engine
     folder = root / "nested"

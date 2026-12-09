@@ -14,9 +14,13 @@
 }
 
 /* Note: Avoid CSS vh/dvh units here because Android Compose WebView resolves 1vh to 0px;
-   percentage against the position:fixed (inset:0; height:100%) backdrop is exact. */
+   percentage against the position:fixed (inset:0; height:100%) backdrop is exact.
+   MỌI sheet dùng chung 1 bộ chiều cao theo chuẩn "Hộp công cụ NAS": peek 52% · half 86% · full 94%. */
 .u336-sheet > .ux-modal {
-  --u336-max-h: 78%;
+  --u336-max-h: 86%;
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.42);
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
@@ -41,10 +45,6 @@
 }
 
 .u336-sheet[data-detent="half"] > .ux-modal {
-  --u336-max-h: 78%;
-}
-
-#toolboxModal.u336-sheet[data-detent="half"] > .ux-modal {
   --u336-max-h: 86%;
 }
 
@@ -72,7 +72,7 @@
   width: 100%;
   padding: 6px 0 10px;
   margin-bottom: 2px;
-  background: linear-gradient(180deg, rgba(15, 22, 37, 0.98) 70%, rgba(15, 22, 37, 0));
+  background: linear-gradient(180deg, rgba(17, 24, 39, 0.98) 70%, rgba(17, 24, 39, 0));
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -94,6 +94,74 @@
 .u336-grabber:hover .u336-pill {
   width: 50px;
   background: var(--ux-cyan);
+}
+
+/* ── Header đồng bộ cho mọi sheet (giống header Hộp công cụ NAS) ── */
+.u336-sheet > .ux-modal > .card-header {
+  min-height: 32px;
+  margin-bottom: 12px !important;
+  gap: 8px;
+}
+
+.u336-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.u336-hd > .card-title {
+  min-width: 0;
+}
+
+.u336-hd-ico {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--ux-cyan);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.u336-hd-ico svg {
+  width: 16px;
+  height: 16px;
+}
+
+.u336-hd-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.u336-sheet > .ux-modal > .card-header .zoom-btn {
+  min-height: 32px;
+  height: 32px;
+}
+
+.u336-sheet > .ux-modal > .card-header .u047-seg .zoom-btn {
+  min-height: 26px;
+  height: 26px;
+}
+
+/* Nội dung bên trong sheet tự cuộn theo sheet, không tự giới hạn chiều cao riêng */
+.u336-sheet .tv-pre {
+  max-height: none;
+}
+
+/* Panel tải lên #032 dùng nền/padding chung của sheet */
+.u336-sheet.u032 {
+  --u032-surface: #111827;
+}
+
+.u336-sheet.u032 > .u032-panel {
+  padding: 6px clamp(12px, 3vw, 18px) calc(18px + env(safe-area-inset-bottom, 0px));
+  background: #111827;
+  color: var(--ux-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,6 +6,9 @@ import android.view.ViewGroup
 import android.webkit.*
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.dialogs.*
+import com.nas.naswebdav.ui.components.NasModalBottomSheet
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -18,9 +21,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -127,35 +127,20 @@ fun SocialExtractorScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Social Extractor", fontWeight = FontWeight.Bold, color = SeTextPrimary)
-                        // usePipeMode hard-coded false: subtitle phải phản ánh đúng trạng thái
-                        Text(
-                            if (usePipeMode) "Stream Piping – 0MB điện thoại" else "NAS tự tải qua yt-dlp",
-                            fontSize = 12.sp, color = SeTextSecondary
-                        )
+    NasModalBottomSheet(onDismissRequest = onBack) {
+        NasBottomSheetColumn {
+            NasBottomSheetHeader(
+                title = "Tải video MXH",
+                subtitle = if (usePipeMode) "Truyền video trực tiếp về NAS" else "NAS tải và lưu trực tiếp qua yt-dlp",
+                icon = PhosphorIcons.Download,
+                iconTint = SeAccentCyan,
+                actions = {
+                    IconButton(onClick = onBack) {
+                        Icon(PhosphorIcons.ArrowBack, "Trở lại", tint = SeTextSecondary, modifier = Modifier.size(19.dp))
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Trở lại", tint = SeTextPrimary) }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SeDarkBg)
             )
-        },
-        containerColor = SeDarkBg
-    ) { pad ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(pad)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
 
             // ── Giải thích 2 chế độ ──────────────────────────────────────────
             ModeExplainCard(usePipeMode)
@@ -214,7 +199,7 @@ fun SocialExtractorScreen(
                     if (usePipeMode) {
                         // Chế độ truyền trực tiếp: dùng WebView lấy liên kết trước
                         extractedVideoUrl = null
-                        webViewStatus = "🔍 Đang tải trang để bóc link video..."
+                        webViewStatus = "Đang tải trang để bóc link video..."
                         isExtracting = true
                         extractTriggerUrl = linkInput.trim()
                     } else {
@@ -251,18 +236,18 @@ fun SocialExtractorScreen(
             onVideoUrlFound = { mp4Url ->
                 extractedVideoUrl = mp4Url
                 extractTriggerUrl = ""  // Dừng WebView sau khi bóc xong
-                webViewStatus = "✅ Đã lấy được liên kết video HD. Đang truyền về NAS..."
+                webViewStatus = "Đã lấy được liên kết video HD. Đang truyền về NAS..."
             },
             onLivestreamFound = { liveUrl, referer, userAgent ->
                 livestreamVM.startLivestreamRecord(liveUrl, "best", referer, userAgent)
                 extractTriggerUrl = ""
-                webViewStatus = "✅ Đã bắt được luồng Livestream (M3U8)! Đang ra lệnh NAS ghi hình..."
+                webViewStatus = "Đã bắt được luồng Livestream (M3U8)! Đang ra lệnh NAS ghi hình..."
                 isExtracting = false
             },
             onFailure = { reason ->
                 isExtracting = false
                 extractTriggerUrl = ""
-                webViewStatus = "⚠️ Không lấy được liên kết tự động ($reason). Đang chuyển sang chế độ NAS tự tải..."
+                webViewStatus = "Không lấy được liên kết tự động ($reason). Đang chuyển sang chế độ NAS tự tải..."
                 // Tự động fallback sang yt-dlp
                 livestreamVM.requestSocialDownload(linkInput.trim(), AppConfig.SOCIAL_DOWNLOAD_FOLDER)
             },
@@ -336,7 +321,7 @@ private fun HiddenExtractorWebView(
                         @JavascriptInterface
                         fun onStatusUpdate(msg: String) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                onStatusUpdate("🔍 $msg")
+                                onStatusUpdate(msg)
                             }
                         }
                         @JavascriptInterface
@@ -400,7 +385,7 @@ private fun HiddenExtractorWebView(
                             return
                         }
 
-                        onStatusUpdate("📄 Trang load xong. Đang tiêm JS bóc link...")
+                        onStatusUpdate("Trang load xong. Đang tiêm JS bóc link...")
 
                         // Xoá timeout cũ, đặt lại 10 giây
                         timeoutRunnable?.let { timeoutHandler.removeCallbacks(it) }
@@ -551,7 +536,7 @@ private fun ModeExplainCard(isPipeMode: Boolean) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (isPipeMode) Icons.Default.Bolt else Icons.Default.Cloud,
+                    if (isPipeMode) PhosphorIcons.Bolt else PhosphorIcons.Cloud,
                     null,
                     tint = if (isPipeMode) SeAccentPink else SeAccentCyan,
                     modifier = Modifier.size(18.dp)
@@ -597,15 +582,15 @@ private fun LinkInputCard(
                 onValueChange = onLinkChange,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Dán link TikTok / Facebook / YouTube...", color = SeTextSecondary, fontSize = 12.sp) },
-                leadingIcon = { Icon(Icons.Default.Link, null, tint = SeTextSecondary, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { Icon(PhosphorIcons.Link, null, tint = SeTextSecondary, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (link.isNotEmpty()) {
                         IconButton(onClick = { onLinkChange("") }) {
-                            Icon(Icons.Default.Clear, "Xoá link", tint = SeTextSecondary, modifier = Modifier.size(18.dp))
+                            Icon(PhosphorIcons.Clear, "Xoá link", tint = SeTextSecondary, modifier = Modifier.size(18.dp))
                         }
                     } else {
                         IconButton(onClick = onPasteClipboard) {
-                            Icon(Icons.Default.ContentPaste, "Dán từ bộ nhớ tạm", tint = SeAccentCyan, modifier = Modifier.size(18.dp))
+                            Icon(PhosphorIcons.ContentPaste, "Dán từ bộ nhớ tạm", tint = SeAccentCyan, modifier = Modifier.size(18.dp))
                         }
                     }
                 },
@@ -628,12 +613,15 @@ private fun LinkInputCard(
                         .background(platformColor(platform).copy(alpha = 0.25f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(
-                        if (platform != "Không rõ") "▶ $platform" else "URL không nhận dạng được",
-                        fontSize = 12.sp,
-                        color = if (platform != "Không rõ") SeAccentCyan else SeAccentOrange,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (platform != "Không rõ") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(PhosphorIcons.PlayArrow, contentDescription = null, tint = SeAccentCyan, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(platform, fontSize = 12.sp, color = SeAccentCyan, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Text("URL không nhận dạng được", fontSize = 12.sp, color = SeAccentOrange, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -650,7 +638,7 @@ private fun DestFolderRow() {
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.FolderOpen, null, tint = AccentOrange, modifier = Modifier.size(16.dp))
+        Icon(PhosphorIcons.FolderOpen, null, tint = AccentOrange, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Column {
             Text("Lưu vào NAS:", fontSize = 12.sp, color = SeTextSecondary)
@@ -676,7 +664,7 @@ private fun ExtractionStatusCard(status: String, isLoading: Boolean) {
                     color = SeAccentPink, modifier = Modifier.size(18.dp), strokeWidth = 2.dp
                 )
             } else {
-                Icon(Icons.Default.FindInPage, null, tint = SeAccentPink, modifier = Modifier.size(18.dp))
+                Icon(PhosphorIcons.FindInPage, null, tint = SeAccentPink, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(10.dp))
             Text(status, color = SeTextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
@@ -713,7 +701,7 @@ private fun StreamPipeProgressCard() {
                     )
                 } else {
                     Icon(
-                        if (isError) Icons.Default.Error else Icons.Default.CheckCircle,
+                        if (isError) PhosphorIcons.Error else PhosphorIcons.CheckCircle,
                         null,
                         tint = if (isError) SeAccentRed else SeAccentGreen,
                         modifier = Modifier.size(18.dp)
@@ -760,7 +748,7 @@ private fun SocialStatusCard(status: String, isLoading: Boolean) {
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (isLoading) CircularProgressIndicator(color = SeAccentCyan, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Default.Cloud, null, tint = SeAccentCyan, modifier = Modifier.size(18.dp))
+            else Icon(PhosphorIcons.Cloud, null, tint = SeAccentCyan, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text(status, color = SeTextPrimary, fontSize = 13.sp, lineHeight = 18.sp)
         }
@@ -797,7 +785,7 @@ private fun HistoryCard(history: List<SocialDownloadItem>) {
                             Text(item.platform, fontSize = 12.sp, color = platformColor(item.platform))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (item.isSuccess) "✓ OK" else "✗ Thất bại",
+                                if (item.isSuccess) "OK" else "Thất bại",
                                 fontSize = 12.sp,
                                 color = if (item.isSuccess) SeAccentGreen else SeAccentRed
                             )
@@ -850,7 +838,7 @@ private fun MainActionButton(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (isPipeMode) Icons.Default.SwapHoriz else Icons.Default.CloudUpload,
+                    if (isPipeMode) PhosphorIcons.SwapHoriz else PhosphorIcons.CloudUpload,
                     null, tint = TextPrimary, modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))

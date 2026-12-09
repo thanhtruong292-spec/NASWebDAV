@@ -282,8 +282,8 @@
     var idAttr = id ? (' id="' + String(id).replace(/"/g, "&quot;") + '"') : '';
     var safeLbl = String(label || "Sao chép").replace(/&/g, "&amp;").replace(/</g, "&lt;");
     return '<button type="button" class="u008-btn"' + idAttr + attr + '>' +
-      '<svg class="u008-ico-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
-      '<svg class="u008-ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5 9.5-9.5"/></svg>' +
+      window.phosphorSvg("copy", 'class="u008-ico-copy"') +
+      window.phosphorSvg("check", 'class="u008-ico-check"') +
       '<span class="u008-lbl">' + safeLbl + '</span>' +
     '</button>';
   }

@@ -109,7 +109,7 @@ class LongRunningApiWorker(
         // Tạo Foreground Notification (indeterminate progress)
         createChannel(applicationContext)
         val notificationBuilder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload)
             .setContentTitle(taskLabel)
             .setContentText(applicationContext.getString(R.string.long_api_waiting))
             .setProgress(0, 0, true) // Indeterminate (vòng xoay)
@@ -257,8 +257,8 @@ class LongRunningApiWorker(
                 // Notification hoàn tất
                 val doneNotification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
                     .setSmallIcon(
-                        if (isSuccess) android.R.drawable.stat_sys_upload_done
-                        else android.R.drawable.stat_notify_error
+                        if (isSuccess) R.drawable.phosphor_thin_stat_sys_upload_done
+                        else R.drawable.phosphor_thin_stat_notify_error
                     )
                     .setContentTitle(resultMessage)
                     .setOngoing(false)
@@ -299,7 +299,7 @@ class LongRunningApiWorker(
 
             // Notification lỗi
             val errorNotification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setSmallIcon(R.drawable.phosphor_thin_stat_notify_error)
                 .setContentTitle(applicationContext.getString(R.string.long_api_failed_title, taskLabel))
                 .setContentText(
                     applicationContext.getString(

@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.dialogs
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.components.NasModalBottomSheet
 import com.nas.naswebdav.ui.components.minTouchTarget
@@ -31,9 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -128,7 +127,7 @@ fun FilePropertiesDialog(
             // Header
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                    if (file.isDirectory) PhosphorIcons.Folder else PhosphorIcons.InsertDriveFile,
                     contentDescription = if (file.isDirectory) "Thư mục" else "Tệp",
                     tint = if (file.isDirectory) AccentOrange else AccentGreen,
                     modifier = Modifier.size(22.dp)
@@ -211,16 +210,16 @@ fun NasInsightsDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.AutoGraph, "Tổng quan hệ thống", tint = AccentCyan, modifier = Modifier.size(22.dp))
+                Icon(PhosphorIcons.AutoGraph, "Tổng quan hệ thống", tint = AccentCyan, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Tổng quan hệ thống NAS", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { sysVM.fetchNasInsights(minIntervalMs = 0L) }, modifier = Modifier.size(32.dp).minTouchTarget()) {
-                    Icon(Icons.Default.Refresh, "Làm mới", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                    Icon(PhosphorIcons.Refresh, "Làm mới", tint = TextTertiary, modifier = Modifier.size(18.dp))
                 }
             }
 
-            InsightSection("Sức khoẻ Toshiba HDD", Icons.Default.HealthAndSafety, AccentGreen) {
+            InsightSection("Sức khoẻ Toshiba HDD", PhosphorIcons.HealthAndSafety, AccentGreen) {
                 InsightRow("Điểm hiện tại", "${insight.hddScore}/100")
                 val liveHddTemp = if (sysVM.systemStatus.temp.isNotBlank() && sysVM.systemStatus.temp != "--°C") sysVM.systemStatus.temp else "${insight.hddTempC}°C"
                 InsightRow("Nhiệt độ", liveHddTemp)
@@ -231,7 +230,7 @@ fun NasInsightsDialog(
                 }
             }
 
-            InsightSection("Bộ điều phối tải nền", Icons.Default.Tune, AccentOrange) {
+            InsightSection("Bộ điều phối tải nền", PhosphorIcons.Tune, AccentOrange) {
                 val displayMode = when(insight.workloadMode.lowercase()) {
                     "normal" -> "BÌNH THƯỜNG"
                     "balanced" -> "CÂN BẰNG TẢI"
@@ -246,14 +245,14 @@ fun NasInsightsDialog(
                 }
             }
 
-            InsightSection("Bảo vệ eMMC", Icons.Default.Memory, AccentBlue) {
+            InsightSection("Bảo vệ eMMC", PhosphorIcons.Memory, AccentBlue) {
                 InsightRow("Root eMMC", "${insight.emmcRootPercent}%")
                 InsightRow("Log/zram", "${insight.emmcLogPercent}%")
                 val recs = insight.emmcRecommendations.ifEmpty { listOf("eMMC đang an toàn.") }
                 recs.take(3).forEach { Text(it, color = TextTertiary, fontSize = 12.sp) }
             }
 
-            InsightSection("Luồng dữ liệu thực tế", Icons.Default.SyncAlt, AccentPurple) {
+            InsightSection("Luồng dữ liệu thực tế", PhosphorIcons.SyncAlt, AccentPurple) {
                 InsightRow("Ghi HDD", dialogInsightRate(insight.diskWriteBps))
                 InsightRow("Đọc HDD", dialogInsightRate(insight.diskReadBps))
                 InsightRow("LAN nhận", dialogInsightRate(insight.netRxBps))
@@ -276,7 +275,7 @@ fun NasInsightsDialog(
                 }
             }
 
-            InsightSection("Khuyến nghị bảo trì", Icons.Default.EventAvailable, AccentGreen) {
+            InsightSection("Khuyến nghị bảo trì", PhosphorIcons.EventAvailable, AccentGreen) {
                 insight.maintenanceActions.ifEmpty {
                     listOf(InsightAction("low", "Ổn định", "Chưa có tác vụ bảo trì bắt buộc."))
                 }.forEach { action ->

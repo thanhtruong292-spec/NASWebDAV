@@ -2,32 +2,32 @@
 (function () {
   var COMMANDS = [
     // 16 công cụ NAS
-    { id: "backup", group: "Công cụ NAS", icon: "☁️", title: "Auto Backup & Đồng bộ", sub: "Sao lưu ảnh/video điện thoại lên NAS", kw: "auto backup sao luu dong bo anh video" },
-    { id: "duplicate", group: "Công cụ NAS", icon: "🦀", title: "Dọn Trùng Lặp (Rust 3 tầng)", sub: "Quét và dọn ảnh/video trùng an toàn", kw: "quet don trung lap duplicate rust sha256" },
-    { id: "organizer", group: "Công cụ NAS", icon: "✨", title: "Phân loại Tệp AI", sub: "Tự động sắp xếp kho ảnh/video theo Năm/Tháng", kw: "phan loai ai sap xep organizer" },
-    { id: "livestream", group: "Công cụ NAS", icon: "🔴", title: "Ghi Livestream", sub: "Ghi hình trực tuyến TikTok, Facebook, YouTube", kw: "ghi live tiktok facebook youtube stream" },
-    { id: "social", group: "Công cụ NAS", icon: "📥", title: "Tải Video MXH", sub: "Tải video TikTok, Douyin, YouTube, FB về NAS", kw: "tai video mxh tiktok douyin youtube" },
-    { id: "usbImport", group: "Công cụ NAS", icon: "🔌", title: "Nhập dữ liệu từ USB", sub: "Chép trực tiếp ổ cứng/USB ngoài vào NAS", kw: "nhap usb o cung copy" },
-    { id: "smb", group: "Công cụ NAS", icon: "🗂️", title: "Chia sẻ Samba (SMB)", sub: "Bật/tắt chia sẻ mạng nội bộ Windows/Mac", kw: "chia se samba smb windows mac" },
-    { id: "docker", group: "Công cụ NAS", icon: "🐳", title: "Docker & Container", sub: "Theo dõi, Start/Stop container trên NAS", kw: "docker container dich vu" },
-    { id: "logs", group: "Công cụ NAS", icon: "🔔", title: "Nhật ký Hệ thống NAS", sub: "Xem sự kiện, cảnh báo & chia sẻ crash log", kw: "nhat ky log su kien canh bao" },
-    { id: "nasBackup", group: "Công cụ NAS", icon: "💾", title: "Sao lưu Cấu hình NAS", sub: "Tạo & khôi phục bản sao lưu hệ thống NAS", kw: "sao luu cau hinh config backup restore" },
-    { id: "sleepSchedule", group: "Công cụ NAS", icon: "🌙", title: "Lịch Ngủ Tiết Kiệm Điện", sub: "Hẹn giờ Spindown ổ cứng hoặc ngủ ban đêm", kw: "lich ngu tiet kiem dien spindown suspend" },
-    { id: "bandwidth", group: "Công cụ NAS", icon: "⚡", title: "Giới hạn Băng thông", sub: "Điều chỉnh tốc độ tải lên tránh nghẽn mạng", kw: "gioi han toc do bang thong bandwidth" },
-    { id: "download", group: "Công cụ NAS", icon: "🧲", title: "Tải qBittorrent / Link", sub: "Gửi link Magnet, HTTP hoặc file .torrent", kw: "tai qbittorrent magnet torrent download" },
-    { id: "lanWhitelist", group: "Công cụ NAS", icon: "🛡️", title: "LAN Whitelist", sub: "Quản lý dải IP tin cậy truy cập nhanh", kw: "lan whitelist ip bao mat" },
-    { id: "guest", group: "Công cụ NAS", icon: "🔑", title: "Khách WebDAV / FTP (Mã QR)", sub: "Cấp tài khoản tạm thời kèm mã QR quét nhanh", kw: "khach guest ftp webdav qr" },
-    { id: "failedUploads", group: "Công cụ NAS", icon: "⚠️", title: "Tệp Tải Lỗi", sub: "Kiểm tra & thử tải lại các tệp bị gián đoạn", kw: "tep tai loi failed retry" },
-    { id: "performance", group: "Công cụ NAS", icon: "🚀", title: "Hiệu năng & Tuyến mạng", sub: "Đo tốc độ đọc/ghi NAS và chẩn đoán LAN/VPN", kw: "hieu nang mang toc do speedtest ping" },
-    { id: "smartDetails", group: "Công cụ NAS", icon: "💿", title: "Hồ sơ Ổ đĩa & S.M.A.R.T", sub: "Xem nhiệt độ, giờ chạy và sức khỏe ổ cứng", kw: "o cung dia smart nhiet do hdd" },
-    { id: "procCpu", group: "Công cụ NAS", icon: "📊", title: "Tiến trình CPU / RAM", sub: "Xem các tiến trình đang tiêu thụ tài nguyên", kw: "tien trinh cpu ram process kill" },
+    { id: "backup", group: "Công cụ NAS", icon: "cloud-arrow-up", title: "Auto Backup & Đồng bộ", sub: "Sao lưu ảnh/video điện thoại lên NAS", kw: "auto backup sao luu dong bo anh video" },
+    { id: "duplicate", group: "Công cụ NAS", icon: "bug", title: "Dọn Trùng Lặp (Rust 3 tầng)", sub: "Quét và dọn ảnh/video trùng an toàn", kw: "quet don trung lap duplicate rust sha256" },
+    { id: "organizer", group: "Công cụ NAS", icon: "sparkle", title: "Phân loại Tệp AI", sub: "Tự động sắp xếp kho ảnh/video theo Năm/Tháng", kw: "phan loai ai sap xep organizer" },
+    { id: "livestream", group: "Công cụ NAS", icon: "circle", title: "Ghi Livestream", sub: "Ghi hình trực tuyến TikTok, Facebook, YouTube", kw: "ghi live tiktok facebook youtube stream" },
+    { id: "social", group: "Công cụ NAS", icon: "cloud-arrow-down", title: "Tải Video MXH", sub: "Tải video TikTok, Douyin, YouTube, FB về NAS", kw: "tai video mxh tiktok douyin youtube" },
+    { id: "usbImport", group: "Công cụ NAS", icon: "usb", title: "Nhập dữ liệu từ USB", sub: "Chép trực tiếp ổ cứng/USB ngoài vào NAS", kw: "nhap usb o cung copy" },
+    { id: "smb", group: "Công cụ NAS", icon: "folder-open", title: "Chia sẻ Samba (SMB)", sub: "Bật/tắt chia sẻ mạng nội bộ Windows/Mac", kw: "chia se samba smb windows mac" },
+    { id: "docker", group: "Công cụ NAS", icon: "shipping-container", title: "Docker & Container", sub: "Theo dõi, Start/Stop container trên NAS", kw: "docker container dich vu" },
+    { id: "logs", group: "Công cụ NAS", icon: "bell", title: "Nhật ký Hệ thống NAS", sub: "Xem sự kiện, cảnh báo & chia sẻ crash log", kw: "nhat ky log su kien canh bao" },
+    { id: "nasBackup", group: "Công cụ NAS", icon: "floppy-disk", title: "Sao lưu Cấu hình NAS", sub: "Tạo & khôi phục bản sao lưu hệ thống NAS", kw: "sao luu cau hinh config backup restore" },
+    { id: "sleepSchedule", group: "Công cụ NAS", icon: "moon-stars", title: "Lịch Ngủ Tiết Kiệm Điện", sub: "Hẹn giờ Spindown ổ cứng hoặc ngủ ban đêm", kw: "lich ngu tiet kiem dien spindown suspend" },
+    { id: "bandwidth", group: "Công cụ NAS", icon: "lightning", title: "Giới hạn Băng thông", sub: "Điều chỉnh tốc độ tải lên tránh nghẽn mạng", kw: "gioi han toc do bang thong bandwidth" },
+    { id: "download", group: "Công cụ NAS", icon: "magnet", title: "Tải qBittorrent / Link", sub: "Gửi link Magnet, HTTP hoặc file .torrent", kw: "tai qbittorrent magnet torrent download" },
+    { id: "lanWhitelist", group: "Công cụ NAS", icon: "shield", title: "LAN Whitelist", sub: "Quản lý dải IP tin cậy truy cập nhanh", kw: "lan whitelist ip bao mat" },
+    { id: "guest", group: "Công cụ NAS", icon: "key", title: "Khách WebDAV / FTP (Mã QR)", sub: "Cấp tài khoản tạm thời kèm mã QR quét nhanh", kw: "khach guest ftp webdav qr" },
+    { id: "failedUploads", group: "Công cụ NAS", icon: "warning", title: "Tệp Tải Lỗi", sub: "Kiểm tra & thử tải lại các tệp bị gián đoạn", kw: "tep tai loi failed retry" },
+    { id: "performance", group: "Công cụ NAS", icon: "rocket-launch", title: "Hiệu năng & Tuyến mạng", sub: "Đo tốc độ đọc/ghi NAS và chẩn đoán LAN/VPN", kw: "hieu nang mang toc do speedtest ping" },
+    { id: "smartDetails", group: "Công cụ NAS", icon: "disc", title: "Hồ sơ Ổ đĩa & S.M.A.R.T", sub: "Xem nhiệt độ, giờ chạy và sức khỏe ổ cứng", kw: "o cung dia smart nhiet do hdd" },
+    { id: "procCpu", group: "Công cụ NAS", icon: "chart-bar", title: "Tiến trình CPU / RAM", sub: "Xem các tiến trình đang tiêu thụ tài nguyên", kw: "tien trinh cpu ram process kill" },
     // Điều hướng nhanh
-    { id: "view:dashboard", group: "Điều hướng", icon: "🏠", title: "Mở Trang chủ Giám sát", sub: "Biểu đồ nhiệt độ, quạt và treemap lưu trữ", kw: "trang chu dashboard giam sat quat" },
-    { id: "view:files", group: "Điều hướng", icon: "📁", title: "Mở Quản lý Tệp", sub: "Duyệt thư mục, tải lên và chia sẻ QR", kw: "quan ly tep files thu muc" },
-    { id: "view:system", group: "Điều hướng", icon: "⚙️", title: "Mở Hệ thống & Uptime", sub: "Trạng thái dịch vụ, Thumbnail và Cảnh báo", kw: "he thong system uptime canh bao" },
-    { id: "photos", group: "Điều hướng", icon: "🖼️", title: "Ảnh Mới Nhất", sub: "Xem nhanh ảnh vừa đồng bộ lên NAS", kw: "anh moi photos" },
-    { id: "videos", group: "Điều hướng", icon: "🎬", title: "Video Gần Đây", sub: "Xem danh sách video mới trên NAS", kw: "video moi gan day" },
-    { id: "trash", group: "Điều hướng", icon: "🗑️", title: "Thùng Rác NAS", sub: "Khôi phục hoặc dọn dẹp tệp đã xóa", kw: "thung rac trash xoa" }
+    { id: "view:dashboard", group: "Điều hướng", icon: "house", title: "Mở Trang chủ Giám sát", sub: "Biểu đồ nhiệt độ, quạt và treemap lưu trữ", kw: "trang chu dashboard giam sat quat" },
+    { id: "view:files", group: "Điều hướng", icon: "folder", title: "Mở Quản lý Tệp", sub: "Duyệt thư mục, tải lên và chia sẻ QR", kw: "quan ly tep files thu muc" },
+    { id: "view:system", group: "Điều hướng", icon: "gear", title: "Mở Hệ thống & Uptime", sub: "Trạng thái dịch vụ, Thumbnail và Cảnh báo", kw: "he thong system uptime canh bao" },
+    { id: "photos", group: "Điều hướng", icon: "image", title: "Ảnh Mới Nhất", sub: "Xem nhanh ảnh vừa đồng bộ lên NAS", kw: "anh moi photos" },
+    { id: "videos", group: "Điều hướng", icon: "video", title: "Video Gần Đây", sub: "Xem danh sách video mới trên NAS", kw: "video moi gan day" },
+    { id: "trash", group: "Điều hướng", icon: "trash", title: "Thùng Rác NAS", sub: "Khôi phục hoặc dọn dẹp tệp đã xóa", kw: "thung rac trash xoa" }
   ];
 
   var dispatchCb = null;
@@ -69,12 +69,12 @@
         html += '<div class="u046-group">' + cmd.group + '</div>';
       }
       html += '<button type="button" class="u046-item' + (idx === activeIdx ? ' is-active' : '') + '" data-u046-idx="' + idx + '">' +
-        '<span class="u046-ico" aria-hidden="true">' + cmd.icon + '</span>' +
+        '<span class="u046-ico" aria-hidden="true">' + window.phosphorSvg(cmd.icon, 'style="width:20px;height:20px;"') + '</span>' +
         '<span class="u046-txt">' +
           '<div class="u046-title">' + cmd.title + '</div>' +
           '<div class="u046-sub">' + cmd.sub + '</div>' +
         '</span>' +
-        '<span class="u046-enter" aria-hidden="true">↵</span>' +
+        '<span class="u046-enter" aria-hidden="true">' + window.phosphorSvg('arrow-bend-down-left') + '</span>' +
       '</button>';
     });
     listEl.innerHTML = html;

@@ -68,7 +68,7 @@ val baseVersionName = "1.3"
 
 android {
     namespace = "com.nas.naswebdav"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.nas.naswebdav"
@@ -139,6 +139,10 @@ dependencies {
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp)
+    implementation(libs.videolan.libvlc) {
+        // LibVLC exposes Java bindings. Keep the stdlib aligned with the app compiler.
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
 
     // Duyệt cây thư mục an toàn cho tính năng Đồng bộ
     implementation(libs.androidx.documentfile)
@@ -152,7 +156,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Jetpack Compose UI
-    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
 

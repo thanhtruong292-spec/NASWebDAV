@@ -28,7 +28,11 @@ import javax.net.ssl.HttpsURLConnection
  * @param user  WebDAV username (dùng để tạo Basic Auth header)
  * @param pass  WebDAV password
  */
-class LocalVideoProxy(private val user: String, private val pass: String) {
+class LocalVideoProxy(
+    private val user: String,
+    private val pass: String,
+    private val managedByPlayer: Boolean = false
+) {
 
     companion object {
         private const val TAG = "LocalVideoProxy"
@@ -51,6 +55,7 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var lastActivityAtMs: Long = 0L
+    private val clients = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
 
     /**
      * Khởi động proxy và trả về URL localhost để VLC kết nối.
@@ -58,15 +63,16 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
      * @param nasUrl URL gốc của file trên NAS (có dạng http://192.168.x.x:5005/webdav/...)
      * @return URL localhost dạng http://127.0.0.1:<port>/ mà VLC sẽ mở
      */
-    fun start(nasUrl: String): String {
+    fun start(nasUrl: String, preferredUrl: String? = null): String {
         // FIX: đóng proxy cũ (nếu có) trước khi tạo mới để tránh leak
         // thread/socket khi caller goi start() nhieu lan tren cung instance.
         stop()
-        takeOver(this)
+        if (!managedByPlayer) takeOver(this)
         // Mở ServerSocket chỉ trên loopback (127.0.0.1) — tránh LAN peer dùng proxy
         // để forward NAS Basic Auth và đọc dữ liệu trái phép.
         val server = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).also { serverSocket = it }
         val port = server.localPort
+        val preferred = java.util.concurrent.atomic.AtomicReference(preferredUrl)
         val sessionBytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
         val sessionPath = "/" + android.util.Base64.encodeToString(
             sessionBytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
@@ -84,17 +90,27 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
                 while (!server.isClosed) {
                     try {
                         val clientSocket = server.accept()
+                        clients.add(clientSocket)
+                        if (server.isClosed) {
+                            clients.remove(clientSocket)
+                            clientSocket.close()
+                            break
+                        }
                         clientSocket.soTimeout = 5000
                         // Spawn thread riêng để xử lý từng request (VLC có thể gọi HEAD + GET)
                         Thread(null, {
-                            handleRequest(clientSocket, nasUrl, sessionPath)
+                            try {
+                                handleRequest(clientSocket, nasUrl, sessionPath, preferred)
+                            } finally {
+                                clients.remove(clientSocket)
+                            }
                         }, "LocalVideoProxy-handler").apply {
                             isDaemon = true
                             start()
                         }
                     } catch (e: java.net.SocketTimeoutException) {
                         val idleMs = System.currentTimeMillis() - lastActivityAtMs
-                        if (idleMs >= SERVER_IDLE_TIMEOUT_MS) {
+                        if (!managedByPlayer && idleMs >= SERVER_IDLE_TIMEOUT_MS) {
                             Log.d(TAG, "Proxy idle too long, shutting down")
                             break
                         }
@@ -126,7 +142,12 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
      * 2. Mở kết nối tới NAS với Authorization header
      * 3. Stream response body từ NAS xuống client (hỗ trợ Range requests để seek video)
      */
-    private fun handleRequest(clientSocket: Socket, nasUrl: String, sessionPath: String) {
+    private fun handleRequest(
+        clientSocket: Socket,
+        nasUrl: String,
+        sessionPath: String,
+        preferred: java.util.concurrent.atomic.AtomicReference<String?>
+    ) {
         var nasConnection: java.net.HttpURLConnection? = null
         try {
             clientSocket.use { client ->
@@ -157,49 +178,64 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
 
                 val method = parts[0]
 
-                // Kết nối tới NAS — dùng local non-null val để tránh NPE từ !!
-                val conn = try {
-                    (URL(nasUrl).openConnection() as java.net.HttpURLConnection).also { nasConnection = it }
+                fun connect(target: String, fastRoute: Boolean): Pair<java.net.HttpURLConnection, Int> {
+                    val connection = URL(target).openConnection() as java.net.HttpURLConnection
+                    try {
+                        connection.requestMethod = method
+                        connection.connectTimeout = if (fastRoute) 2_000 else CONNECT_TIMEOUT_MS
+                        connection.readTimeout = if (fastRoute) 4_000 else READ_TIMEOUT_MS
+                        connection.instanceFollowRedirects = !managedByPlayer
+                        connection.setRequestProperty(
+                            "Authorization", WebDavManager.AuthState(user = user, pass = pass).authHeader
+                        )
+                        listOf("range", "if-range", "if-match", "if-none-match",
+                            "if-modified-since", "if-unmodified-since").forEach { header ->
+                            clientHeaders[header]?.let { connection.setRequestProperty(header, it) }
+                        }
+                        connection.setRequestProperty("User-Agent", "NASWebDAV-Proxy/1.0")
+                        connection.setRequestProperty("Accept-Encoding", "identity")
+                        val code = connection.responseCode
+                        if (fastRoute && (code !in 200..299 && code != 304 && code != 416 ||
+                                clientHeaders.containsKey("range") && code == 200 && !clientHeaders.containsKey("if-range"))
+                        ) {
+                            throw java.io.IOException("Media endpoint returned $code")
+                        }
+                        if (fastRoute) connection.readTimeout = READ_TIMEOUT_MS
+                        return connection to code
+                    } catch (e: Exception) {
+                        connection.disconnect()
+                        throw e
+                    }
+                }
+
+                val started = android.os.SystemClock.elapsedRealtime()
+                val candidate = preferred.get()
+                val (conn, nasResponseCode) = try {
+                    if (candidate == null) {
+                        connect(nasUrl, fastRoute = false)
+                    } else {
+                        try {
+                            connect(candidate, fastRoute = true)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: java.io.IOException) {
+                            preferred.compareAndSet(candidate, null)
+                            Log.d(TAG, "Media route unavailable, using WebDAV")
+                            connect(nasUrl, fastRoute = false)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "Cannot open NAS connection: ${e.message}")
-                    sendErrorResponse(output, 502, "Lỗi proxy video: ${e.message}")
+                    Log.w(TAG, "NAS video request failed: ${e.javaClass.simpleName}")
+                    sendErrorResponse(output, 502, "NAS connection failed")
                     return
                 }
-                conn.apply {
-                    requestMethod = method
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-
-                    // Xác thực với NAS
-                    setRequestProperty(
-                        "Authorization",
-                        WebDavManager.AuthState(user = user, pass = pass).authHeader
-                    )
-
-                    // Chuyển tiếp Range header từ VLC để hỗ trợ seek
-                    clientHeaders["range"]?.let { setRequestProperty("Range", it) }
-                    // CC-004 P1-7: chuyen tiep Dieu kien tien trinh de VLC/ExoPlayer
-                    // resume dung (If-Range/If-Match/If-None-Match/If-Modified-Since).
-                    // Thieu: seek sau pause dai bi 200 full thay vi 206 -> lag/OOM.
-                    clientHeaders["if-range"]?.let { setRequestProperty("If-Range", it) }
-                    clientHeaders["if-match"]?.let { setRequestProperty("If-Match", it) }
-                    clientHeaders["if-none-match"]?.let { setRequestProperty("If-None-Match", it) }
-                    clientHeaders["if-modified-since"]?.let { setRequestProperty("If-Modified-Since", it) }
-                    clientHeaders["if-unmodified-since"]?.let { setRequestProperty("If-Unmodified-Since", it) }
-
-                    // Headers chuẩn
-                    setRequestProperty("User-Agent", "NASWebDAV-Proxy/1.0")
-                    setRequestProperty("Accept", "*/*")
-                    setRequestProperty("Connection", "keep-alive")
-                }
-
-                val nasResponseCode = try {
-                    conn.responseCode
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                    Log.e(TAG, "Cannot connect to NAS: ${e.message}")
-                    sendErrorResponse(output, 502, "Lỗi proxy video: ${e.message}")
-                    return
+                nasConnection = conn
+                if (managedByPlayer) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                    val route = if (candidate != null && preferred.get() == candidate) "media" else "WebDAV"
+                    Log.d(TAG, "$route $method HTTP $nasResponseCode headers in ${elapsed}ms")
                 }
 
                 // Build HTTP response header cho VLC
@@ -266,5 +302,6 @@ class LocalVideoProxy(private val user: String, private val pass: String) {
     /** Dừng proxy thủ công (tùy chọn — proxy tự đóng sau timeout) */
     fun stop() {
         runCatching { serverSocket?.close() }
+        clients.forEach { runCatching { it.close() } }
     }
 }

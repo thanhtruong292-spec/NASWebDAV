@@ -260,3 +260,10 @@ Pytest với hai binary Windows mới đạt 356 ca, bỏ qua 6 ca phụ thuộc
 
 - Nút tròn **+** ở góc dưới bên phải màn Tệp, phía trên thanh điều hướng. Chạm để bung menu lên, chọn **Tải lên** hoặc **Tạo thư mục** để mở hộp thoại tương ứng. Khi chọn nhiều tệp, nút **+** được ẩn.
 - Đã cài APK trên Galaxy, đo nút 44 × 44 px và cách thanh điều hướng 10 px. Cả hai mục mở đúng hộp thoại khi chạm. Chromium ở 320 px đã kiểm tra giao diện sáng/tối, bàn phím, Escape, Back và giảm chuyển động.
+
+## 08/12/2026 — Tìm nhiều từ và whitelist máy tính
+
+- Dùng API quản trị LAN whitelist để thêm IP Ethernet `192.168.100.77` cùng MAC của máy. Rule quản lý bởi NAS chỉ cho các cổng ứng dụng 5050, 5051 và 8822. Sau khi khởi động lại dịch vụ API, whitelist và rule vẫn có mặt. Máy tính nhận HTTP 200 qua LAN.
+- Áp riêng bản vá tìm kiếm lên mã đang chạy trên NAS qua Tailscale. Python 3.5.3 biên dịch bản chờ thành công, dịch vụ trở lại active và MD5 khớp bản chờ `4434937eb01dfc2b25bfeabb54744b51`. Bản sao trước cập nhật ở `/opt/nas_api_server.py.before-search-20261208131452-3c7da063`. Không có tiến trình ffmpeg trước lúc khởi động lại.
+- API NAS tìm đúng tệp thật từ truy vấn sáu từ, trả một kết quả trong 0,534 giây ở lượt kiểm tra này.
+- Galaxy cài APK debug mới và cũng tìm đúng tệp bằng truy vấn sáu từ. Thử một MP4, thời gian phát tăng từ 2,07 lên 3,21 giây trong lúc bật rồi thoát toàn màn. Android xác nhận cửa sổ PiP của NASWebDAV và ghi nhận AudioTrack tiếp tục phát khoảng 22 giây. Chưa có phép đo độ mượt dài hạn hay mẫu tệp cụ thể người dùng báo lỗi.

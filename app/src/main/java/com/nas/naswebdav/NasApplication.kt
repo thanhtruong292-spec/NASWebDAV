@@ -544,19 +544,9 @@ fun String.toFastMediaUrl(): String {
 
     if (parsedPath.isBlank()) return this
 
-    // FIX-SEARCH-PLAYBACK: encode theo segment, giu '/'. Ban cu encode ca
-    // path (URLEncoder.encode) bien '/' thanh '%2F' — Flask van decode duoc
-    // nhung de trat khi so sanh prefix/rewrite Tailscale-LAN, va de vo khi
-    // path co san '%2F'/'%20'. Tach segment roi encode tung doan nhu
-    // encodeWebDavSegment de khop backend quote(rel, safe="/").
-    val encodedPath = parsedPath.split("/").joinToString("/") { segment ->
-        if (segment.isEmpty()) "" else runCatching {
-            java.net.URLEncoder.encode(
-                runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment),
-                "UTF-8"
-            ).replace("+", "%20")
-        }.getOrDefault(segment)
-    }
+    // Uri.path has already decoded the path. Form decoding it again turns a
+    // literal '+' into a space and changes filenames containing percent signs.
+    val encodedPath = android.net.Uri.encode(parsedPath, "/")
     return "$apiBase/api/media?path=$encodedPath"
 }
 
@@ -882,7 +872,7 @@ object SmartNetworkManager {
                         if (!cacheUpdated) continue
 
                         SecurePrefsHelper.rememberVerifiedUrl(context, bestResult)
-                        android.util.Log.i(TAG, "✅ Chọn mạng tốt nhất: $bestResult")
+                        android.util.Log.i(TAG, "Chọn mạng tốt nhất: $bestResult")
                         result = bestResult
                         continue
                     }
@@ -897,7 +887,7 @@ object SmartNetworkManager {
                     if (!cacheUpdated) continue
                     // Tất cả URL không phản hồi: worker dùng fallback; UI sẽ nhận rỗng.
                     val fallback = urlList.firstOrNull { com.nas.naswebdav.isTailscaleUrl(it) } ?: urlList.first()
-                    android.util.Log.w(TAG, "⚠️ Không ping được URL NAS nào! Fallback: $fallback")
+                    android.util.Log.w(TAG, "Không ping được URL NAS nào! Fallback: $fallback")
                     result = if (allowFallback) fallback else ""
                 }
                 result ?: ""

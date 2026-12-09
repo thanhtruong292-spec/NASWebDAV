@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Trình phát video</title>
+<style>/* PLAYER_CSS */</style>
+</head>
+<body>
+<div id="gesture" aria-hidden="true"></div>
+<header aria-label="Cửa sổ video">
+  <div id="handle" title="Kéo để di chuyển cửa sổ"><span class="grip"></span><span id="title"></span></div>
+</header>
+<div id="loading" role="status" aria-label="Đang tải video"><span></span></div>
+<div id="error" role="status" hidden>
+  <p>Không phát được video</p>
+  <button data-action="toggle">Thử lại</button>
+</div>
+<div id="feedback" role="status" hidden></div>
+<section id="controls" aria-label="Điều khiển phát">
+  <div class="timeline">
+    <span id="elapsed">0:00</span>
+    <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Vị trí phát" disabled>
+    <span id="duration">0:00</span>
+  </div>
+  <div class="transport">
+    <button id="close" class="icon" data-action="close" title="Đóng video" aria-label="Đóng video"><svg data-ph="x"></svg></button>
+    <button id="mute" class="icon" data-action="mute" aria-label="Tắt tiếng" aria-pressed="false" title="Tắt tiếng"><svg data-ph="speaker-high"></svg></button>
+    <button id="size" class="icon" data-action="size" aria-label="Thu nhỏ trong app" title="Thu nhỏ trong app"><svg data-ph="arrows-out"></svg></button>
+    <button id="pip" class="icon" data-action="pip" aria-label="PiP tùy chỉnh" title="PiP tùy chỉnh"><svg data-ph="picture-in-picture"></svg></button>
+    <button id="tracks" class="icon secondary" data-action="tracks" aria-label="Âm thanh và phụ đề" title="Âm thanh và phụ đề">CC</button>
+    <button id="back" class="skip" data-action="back" aria-label="Lùi 10 giây" disabled><svg data-ph="rewind"></svg><small>10</small></button>
+    <button id="play" class="play" data-action="toggle" aria-label="Phát"><svg data-ph="play"></svg></button>
+    <button id="forward" class="skip" data-action="forward" aria-label="Tiến 10 giây" disabled><svg data-ph="fast-forward"></svg><small>10</small></button>
+    <button id="options" class="icon secondary" data-action="options" aria-label="Tùy chọn phát" title="Tùy chọn phát"><svg data-ph="dots-three"></svg></button>
+  </div>
+</section>
+<aside id="panel" aria-label="Tùy chọn phát" hidden>
+  <div class="panel-heading"><strong id="panel-title"></strong><button id="panel-close" class="icon" aria-label="Đóng tùy chọn"><svg data-ph="x"></svg></button></div>
+  <div id="panel-items"></div>
+</aside>
+<script src="../phosphor-icons.js"></script><script>/* PLAYER_JS */</script>
+</body>
+</html>

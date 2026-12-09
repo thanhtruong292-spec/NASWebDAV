@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="login-403.css" />
   <link rel="stylesheet" href="biometric-407.css" />
   <link rel="stylesheet" href="hold-confirm-003.css" />
+  <link rel="stylesheet" href="bottom-sheet-336.css" />
   <style>
     html { height: 100%; }
     body {
@@ -50,12 +51,12 @@
     .emerg-btn.cyan { border: 1px solid rgba(34, 211, 238, 0.28); color: var(--ux-cyan); background: rgba(34, 211, 238, 0.08); }
     .emerg-btn.orange { border: 1px solid rgba(251, 146, 60, 0.28); color: var(--ux-orange); background: rgba(251, 146, 60, 0.08); }
   </style>
-</head>
+<script src="phosphor-icons.js"></script></head>
 <body>
   <div class="login-wrap">
     <div class="login-hero">
       <div class="login-hero-ico" aria-hidden="true">
-        <svg class="svg-ico" style="width:28px;height:28px;" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><line x1="7" y1="7" x2="7.01" y2="7"/><line x1="7" y1="17" x2="7.01" y2="17"/></svg>
+        <svg class="svg-ico" style="width:28px;height:28px;" data-ph="hard-drives" viewBox="0 0 256 256"></svg>
       </div>
       <div>
         <div class="login-brand">NASWEB</div>
@@ -71,7 +72,7 @@
           <div class="u403-f u403-host">
             <input class="u403-in" id="ipInput" type="text" placeholder=" " autocomplete="off" required />
             <label for="ipInput">Địa chỉ IP / DDNS của NAS</label>
-            <button class="u403-eye" id="ipDropBtn" type="button" aria-label="Danh sách máy chủ" aria-controls="ipDropdown" aria-expanded="false">▾</button>
+            <button class="u403-eye" id="ipDropBtn" type="button" aria-label="Danh sách máy chủ" aria-controls="ipDropdown" aria-expanded="false"><svg data-ph="caret-down" style="width:1em;height:1em;"></svg></button>
           </div>
           <div class="ip-dropdown hidden" id="ipDropdown"></div>
           <div class="u403-f">
@@ -82,13 +83,13 @@
             <input class="u403-in" id="passInput" type="password" placeholder=" " autocomplete="current-password" required />
             <label for="passInput">Mật khẩu</label>
             <button class="u403-eye" id="togglePassBtn" type="button" aria-label="Hiện/ẩn mật khẩu" aria-pressed="false">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><g class="lid"><path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/></g><g class="lash"><path d="M3 10.4c2 2.4 4.4 3.4 7 3.4s5-1 7-3.4M6 13l-1 1.6M10 14v1.8M14 13l1 1.6"/></g></svg>
+              <svg aria-hidden="true" data-ph="eye" viewBox="0 0 256 256"></svg>
             </button>
           </div>
           <p class="u403-msg" id="login403Message" aria-live="polite"></p>
           <button class="u403-go" id="connectBtn" type="submit" disabled>
             <span>Kết nối NAS</span><i aria-hidden="true"></i>
-            <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5.5 11.5l4 4L17 7.5"/></svg>
+            <svg aria-hidden="true" data-ph="check" viewBox="0 0 256 256"></svg>
           </button>
           <button class="btn-pill hidden" id="cancelLoginBtn" type="button">Dừng đăng nhập</button>
         </form>
@@ -99,20 +100,8 @@
     <div class="u407 hidden" id="bioControl">
       <button type="button" class="u407-b" id="bioBtn">
         <span class="u407-t">Đăng nhập bằng vân tay</span>
-        <svg class="u407-fp" viewBox="0 0 64 64" aria-hidden="true">
-          <defs><clipPath id="u407Clip"><rect class="cr" x="0" y="0" width="64" height="66"/></clipPath><linearGradient id="u407Gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity=".24"/></linearGradient></defs>
-          <g class="bs">
-            <path style="--i:0" pathLength="1" d="M28 37v-6a4 4 0 0 1 8 0v3.5c0 3-.6 5.8-1.8 8.3"/>
-            <path style="--i:1" pathLength="1" d="M22 46V31a10 10 0 0 1 20 0v2.5c0 5.6-1.1 10.6-3.2 15"/>
-            <path style="--i:2" pathLength="1" d="M16 41V31a16 16 0 0 1 32 0v1.5"/>
-            <path style="--i:3" pathLength="1" d="M47.8 38.5c-.4 4.6-1.5 8.8-3.2 12.6"/>
-            <path style="--i:4" pathLength="1" d="M10 36v-5a22 22 0 0 1 36.6-16.4"/>
-            <path style="--i:5" pathLength="1" d="M51.2 20.4A22 22 0 0 1 54 31v5"/>
-          </g>
-          <g class="ac" clip-path="url(#u407Clip)"></g>
-          <g class="sl"><rect fill="url(#u407Gradient)" x="4" y="-14" width="56" height="14"/><rect x="4" y="-1" width="56" height="2" rx="1"/></g>
-        </svg>
-        <svg class="u407-ck" viewBox="0 0 30 30" aria-hidden="true"><path d="M7.5 15.5l5 5L22.5 10"/></svg>
+        <svg class="u407-fp" aria-hidden="true" data-ph="fingerprint" viewBox="0 0 256 256"></svg>
+        <svg class="u407-ck" aria-hidden="true" data-ph="check" viewBox="0 0 256 256"></svg>
       </button>
       <p class="u407-feedback" id="bioStatus" role="status"></p>
     </div>
@@ -120,8 +109,8 @@
     <div class="login-remote">
       <div class="login-remote-label">Điều khiển từ xa</div>
     <div class="emerg-row">
-      <button class="emerg-btn cyan" id="wolBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg> Bật nguồn</button>
-      <button class="emerg-btn orange" id="rebootBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Khởi động lại</button>
+      <button class="emerg-btn cyan" id="wolBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" aria-hidden="true" data-ph="power" viewBox="0 0 256 256"></svg> Bật nguồn</button>
+      <button class="emerg-btn orange" id="rebootBtn" type="button"><svg class="svg-ico" style="width:15px;height:15px;" aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg> Khởi động lại</button>
     </div>
     <div id="emergMsg" class="hidden" style="text-align:center;font-size:12px;font-weight:600;"></div>
     </div>
@@ -131,9 +120,12 @@
   <!-- WoL Modal -->
   <div class="ux-modal-backdrop hidden" id="wolModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:8px;">
-        <span class="card-title">BẬT NGUỒN NAS (WAKE-ON-LAN)</span>
-        <button class="zoom-btn" id="wolCloseBtn" type="button">✕</button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="power" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">BẬT NGUỒN NAS (WAKE-ON-LAN)</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="wolCloseBtn" type="button" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div style="font-size:12px;color:var(--ux-text-2);margin-bottom:8px;">Nhập địa chỉ MAC card mạng của NAS:</div>
       <input class="ux-input" id="wolMacInput" type="text" placeholder="AA:BB:CC:DD:EE:FF" />
@@ -147,9 +139,12 @@
   <!-- Reboot Confirm Modal -->
   <div class="ux-modal-backdrop hidden" id="rebootModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:8px;">
-        <span class="card-title">KHỞI ĐỘNG LẠI NAS</span>
-        <button class="zoom-btn" id="rebootCloseBtn" type="button">✕</button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" style="color:var(--ux-orange);background:rgba(251,146,60,0.12);"><svg class="svg-ico" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">KHỞI ĐỘNG LẠI NAS</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="rebootCloseBtn" type="button" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div style="font-size:12.5px;color:var(--ux-text-2);margin-bottom:14px;">Bạn chắc chắn muốn gửi lệnh khởi động lại NAS ngay bây giờ?</div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -160,6 +155,7 @@
   </div>
 
   <script src="hold-confirm-003.js"></script>
+  <script src="bottom-sheet-336.js"></script>
   <script>
   (function () {
     var st = { historyIps: [], pings: {}, isLoading: false, showBio: false, mac: "", emergMsg: "", emergErr: false, version: "" };
@@ -183,8 +179,14 @@
     var bio = document.getElementById("bioControl");
     var bioButton = document.getElementById("bioBtn");
     var bioStatus = document.getElementById("bioStatus");
-    bio.querySelector(".ac").appendChild(bio.querySelector(".bs").cloneNode(true));
-    bioButton.style.setProperty("--fx", "-86px");
+    // The fingerprint SVG is now a single Phosphor path. Older code expected
+    // animated .ac/.bs subgroups and threw before wiring up the login controls.
+    var bioAnimation = bio.querySelector(".ac");
+    var bioStrokes = bio.querySelector(".bs");
+    if (bioAnimation && bioStrokes) {
+      bioAnimation.appendChild(bioStrokes.cloneNode(true));
+      bioButton.style.setProperty("--fx", "-86px");
+    }
 
     function updateBio(stage, text) {
       var active = stage !== "idle";
@@ -228,7 +230,7 @@
           '<span class="ping-dot ' + dotCls + '"></span>' +
           '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + ip.replace(/</g, "&lt;") + '</span>' +
           (rttTxt ? '<span style="font-size:11px;color:var(--ux-text-3);">' + rttTxt + '</span>' : '') +
-          '<button type="button" data-delip="' + ip.replace(/"/g, "&quot;") + '" style="background:transparent;border:none;color:var(--ux-text-3);font-size:14px;padding:2px 6px;cursor:pointer;">✕</button>' +
+          '<button type="button" data-delip="' + ip.replace(/"/g, "&quot;") + '" style="background:transparent;border:none;color:var(--ux-text-3);font-size:14px;padding:2px 6px;cursor:pointer;"><svg data-ph="x" style="width:1em;height:1em;"></svg></button>' +
         '</div>';
       });
       dropEl.innerHTML = html;
@@ -265,7 +267,7 @@
       dropBtn.setAttribute("aria-expanded", String(!hidden));
     });
     document.addEventListener("click", function (ev) {
-      if (!dropEl.classList.contains("hidden") && !dropEl.contains(ev.target) && ev.target !== dropBtn) {
+      if (!dropEl.classList.contains("hidden") && !dropEl.contains(ev.target) && !dropBtn.contains(ev.target)) {
         dropEl.classList.add("hidden");
         dropBtn.setAttribute("aria-expanded", "false");
       }

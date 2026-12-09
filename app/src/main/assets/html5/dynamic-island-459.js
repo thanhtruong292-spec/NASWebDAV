@@ -51,7 +51,7 @@
 
     if (arc && !arc.finished) {
       var ap = arc.total > 0 ? Math.min(99, Math.max(0, (arc.written * 100) / arc.total)) : 0;
-      var arcLbl = arc.kind === "zip" ? "🗜️ Nén ZIP" : "📦 Giải nén";
+      var arcLbl = arc.kind === "zip" ? window.phosphorSvg("archive") + " Nén ZIP" : window.phosphorSvg("archive") + " Giải nén";
       parts.push(arc.total > 0 ? (arcLbl + " " + ap.toFixed(0) + "%") : (arcLbl + "..."));
       pctSum += arc.total > 0 ? ap : 45;
       pctCount++;
@@ -60,33 +60,33 @@
     if (bak.active || bakSessions.length > 0) {
       var bp = Math.min(100, Math.max(0, Number(bak.progress || 0) * 100));
       if (bak.active) {
-        parts.push("☁️ Đồng bộ " + bp.toFixed(0) + "%");
+        parts.push(window.phosphorSvg("cloud-arrow-up") + " Đồng bộ " + bp.toFixed(0) + "%");
         pctSum += bp;
         pctCount++;
       } else {
-        parts.push("☁️ " + bakSessions.length + " máy đồng bộ");
+        parts.push(window.phosphorSvg("cloud-arrow-up") + " " + bakSessions.length + " máy đồng bộ");
       }
     }
     if (dup.active) {
       var dp = Math.min(100, Math.max(0, Number(dup.percent || 0) * 100));
-      parts.push("🦀 Quét trùng " + dp.toFixed(0) + "%");
+      parts.push(window.phosphorSvg("copy") + " Quét trùng " + dp.toFixed(0) + "%");
       pctSum += dp;
       pctCount++;
     }
     if (usb.running) {
       var up = usb.bytesTotal > 0 ? Math.min(100, (usb.bytesProcessed * 100) / usb.bytesTotal) : 0;
-      parts.push("🔌 USB " + up.toFixed(0) + "%");
+      parts.push(window.phosphorSvg("usb") + " USB " + up.toFixed(0) + "%");
       pctSum += up;
       pctCount++;
     }
     if (liveArr.length > 0) {
-      parts.push("🔴 Live " + liveArr.length + " kênh");
+      parts.push(window.phosphorSvg("video-camera") + " Live " + liveArr.length + " kênh");
       if (pctCount === 0) { pctSum = 65; pctCount = 1; }
     }
 
     var ticker = document.getElementById("u459Ticker");
     if (ticker) {
-      ticker.textContent = parts.join(" • ") || "Tác vụ nền đang chạy";
+      ticker.innerHTML = parts.join(" • ") || "Tác vụ nền đang chạy";
     }
     var ringFg = document.getElementById("u459RingFg");
     if (ringFg) {

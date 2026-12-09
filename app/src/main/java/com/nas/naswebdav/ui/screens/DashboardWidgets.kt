@@ -14,8 +14,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -94,7 +92,7 @@ fun NasInsightsSummaryCard(
     ) {
         Column(Modifier.padding(AppSpacing.SM)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AutoGraph, "Phân tích hệ thống", tint = AccentCyan, modifier = Modifier.size(18.dp))
+                Icon(PhosphorIcons.AutoGraph, "Phân tích hệ thống", tint = AccentCyan, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(AppSpacing.SM))
                 Text("PHÂN TÍCH HỆ THỐNG", color = PanelTitleCyan, fontSize = PanelTitleSize, fontWeight = FontWeight.Black, letterSpacing = PanelTitleLetterSpacing)
                 Spacer(Modifier.weight(1f))
@@ -403,7 +401,7 @@ fun SettingsMenuCardTall(
                     modifier = Modifier.graphicsLayer { scaleX = 0.7f; scaleY = 0.7f }
                 )
             } else {
-                Icon(Icons.Default.ChevronRight, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Icon(PhosphorIcons.ChevronRight, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }

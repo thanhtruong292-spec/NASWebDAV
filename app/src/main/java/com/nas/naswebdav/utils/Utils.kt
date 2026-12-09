@@ -175,7 +175,7 @@ object HashUtils {
 // MediaUtils — nhận diện loại file media
 // ─────────────────────────────────────────────────────────────────────────────
 object MediaUtils {
-    private val VIDEO_EXTENSIONS = setOf(".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".m4v", ".webm", ".3gp")
+    private val VIDEO_EXTENSIONS = setOf(".mp4", ".mkv", ".avi", ".mov", ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".m4v", ".webm", ".3gp", ".m2ts", ".mts", ".vob", ".ogv", ".asf", ".m2v", ".3g2", ".rm", ".rmvb")
     private val IMAGE_EXTENSIONS = setOf(".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".gif", ".bmp")
 
     fun isVideo(fileName: String): Boolean = VIDEO_EXTENSIONS.any { fileName.lowercase().endsWith(it) }

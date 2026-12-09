@@ -20,11 +20,12 @@
 .u047-seg .zoom-btn {
   position: relative;
   z-index: 1;
+  min-height: 26px;
   border-color: transparent;
   background: transparent;
   color: var(--ux-text-2);
   border-radius: 7px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   transition: color 0.2s var(--ux-ease), transform 0.12s var(--ux-ease);
 }
 

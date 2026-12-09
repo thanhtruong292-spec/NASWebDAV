@@ -1,0 +1,22 @@
+# Công việc LibVLC Android
+
+- [x] Kiểm tra thư viện VideoLAN ổn định và yêu cầu build.
+- [x] Chuyển các lối mở video Android sang LibVLC, giữ lối mở trình phát ngoài.
+- [x] Dùng HTTP Range qua proxy loopback cho NAS và giải mã trên Android.
+- [x] Thêm điều khiển PiP, tua, tốc độ, track âm thanh và phụ đề.
+- [x] Kiểm tra APK trên Galaxy. Hai mẫu MP4 và MKV phát và tua được. MP4 thật từ NAS qua Tailscale tiếp tục có hình và tiếng trong PiP. Kết nối trực tiếp qua LAN hết thời gian chờ.
+- [x] Đổi cụm điều khiển phát sang biểu tượng, tự ẩn và hỗ trợ chạm đúp để tua.
+- [x] Ưu tiên đường đọc media hỗ trợ Range, dự phòng qua WebDAV.
+- [x] Đo khung hình đầu của cùng MP4 qua Tailscale trên Galaxy. Bản trước 4,86 / 12,31 / 7,36 giây. Bản mới 4,17 / 3,77 / 3,26 giây. Khung hình được nhận biết qua ảnh chụp lấy mẫu, không đo ở mức bộ giải mã.
+- [x] Kiểm tra tua PiP trên Galaxy với MP4 từ NAS. LibVLC nhận tiến 5,651 → 15,651 giây và lùi 15,651 → 5,651 giây khi video vẫn ở PiP.
+- [x] Galaxy qua NAS: mở MP4 B khi A đang phát trong PiP đóng proxy A trước khi mở proxy B. Android báo một AudioTrack của app.
+- [x] APK cuối trên Galaxy: Home chuyển sang PiP, hai nút tua phát ra TimeChanged ở đúng đích đã yêu cầu. Đóng PiP đóng proxy và còn 0 AudioTrack đang phát.
+- [x] Đóng gói cùng phiên bản JavaScript dùng một trình phát cho xem trước video trùng trên Android.
+- [x] Dùng chung lớp điều khiển HTML5 cho toàn màn và cửa sổ nổi, dùng LibVLC cho hình và tiếng.
+- [x] Build, xác nhận APK chứa trọn ba tài nguyên giao diện và chạy kiểm tra Chromium với bridge mô phỏng (tua, kích thước, nút cửa sổ nổi và track).
+- [x] Thêm điều khiển lặp cả video và lặp đoạn A–B trong cửa sổ nổi; build và cài APK 1.3.227 trên Galaxy.
+- [x] Kiểm tra video NAS trên Galaxy trong cửa sổ nổi: đoạn A–B quay lại hai lần; lặp cả video chạy gần hết rồi trở về 0 và phát tiếp.
+- [x] Bỏ đường viền khỏi nút biểu tượng và khung điều khiển video; build, cài lại và xác nhận trên Galaxy.
+- [x] Chuyển các nút xuống thanh dưới; PiP dùng thanh HTML5 và bỏ RemoteAction phát/tua mặc định của Android. Build thành công và cài APK mới lên Galaxy.
+- [ ] Chụp lại bố cục cuối cùng sau khi dịch bảng lặp PiP lên 8 dp; lượt kiểm tra sau khi cài bị chặn bởi màn khóa PIN của Galaxy.
+- [ ] Kiểm tra thao tác kéo, thu nhỏ trong app và chuyển từ cửa sổ nổi sang PiP Android trên Galaxy sau khi mở khóa máy.

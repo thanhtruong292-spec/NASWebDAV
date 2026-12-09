@@ -66,6 +66,8 @@
     var f = g.files[fIdx];
     var isVid = f.isVideo || isVidFile(f.name);
     var isImg = f.isImage || isImgFile(f.name);
+    var openPreview = document.getElementById("dupPrevExternalBtn");
+    if (openPreview) openPreview.textContent = isVid ? "Phát video" : "Mở ngoài";
     var apiBase = (state && state.apiBase) ? state.apiBase.replace(/\/+$/, "") : "";
     var rel = f.relPath || "";
     if (!rel && f.path) {
@@ -89,7 +91,7 @@
 
     var typeBadge = document.getElementById("dupPrevTypeBadge");
     if (typeBadge) {
-      typeBadge.textContent = isVid ? "🎬 Video" : (isImg ? "📷 Ảnh" : "📁 Tệp");
+      typeBadge.innerHTML = window.phosphorSvg(isVid ? "video" : (isImg ? "image" : "file")) + " " + (isVid ? "Video" : (isImg ? "Ảnh" : "Tệp"));
       typeBadge.style.color = isVid ? "var(--ux-orange)" : "var(--ux-cyan)";
       typeBadge.style.background = isVid ? "rgba(251,146,60,0.15)" : "rgba(34,211,238,0.15)";
     }
@@ -110,7 +112,7 @@
       if (imgEl) { imgEl.classList.add("hidden"); }
       if (vidEl) { vidEl.pause(); vidEl.src = ""; vidEl.classList.add("hidden"); }
       if (fbEl) {
-        if (fbIcon) fbIcon.textContent = icon;
+        if (fbIcon) fbIcon.innerHTML = window.phosphorSvg(icon, 'style="width:36px;height:36px;"');
         if (fbMsg) fbMsg.textContent = msg;
         if (fbSub) fbSub.textContent = sub;
         if (fbBtn) {
@@ -141,7 +143,7 @@
 
     if (isVid) {
       if (imgEl) { imgEl.classList.add("hidden"); imgEl.src = ""; }
-      var isInlineWebVid = /\.(mp4|webm)$/i.test(f.name || "");
+      var isInlineWebVid = typeof bridge()?.playVideoInApp !== "function" && /\.(mp4|webm)$/i.test(f.name || "");
       if (isInlineWebVid && vidEl) {
         vidEl.classList.remove("hidden");
         vidEl.src = mediaUrl;
@@ -150,13 +152,13 @@
         };
         vidEl.onerror = function () {
           var ext = (f.name || "").split(".").pop().toUpperCase();
-          showFallback("🎬", "Không thể phát video " + ext + " trực tiếp", "Định dạng hoặc codec cần bộ giải mã phần cứng Native.", "▶ Phát bằng ExoPlayer / VLC");
+          showFallback("video", "Không thể phát video " + ext + " trực tiếp", "Định dạng hoặc codec cần bộ giải mã phần cứng Native.", "Phát bằng ExoPlayer / VLC");
         };
         vidEl.load();
         vidEl.play().catch(function () {});
       } else {
         var ext = (f.name || "").split(".").pop().toUpperCase();
-        showFallback("🎬", "Video " + (ext || "định dạng nâng cao"), "Định dạng " + ext + " phát mượt mà nhất qua Trình phát Native / VLC.", "▶ Phát Video ngay");
+        showFallback("video", "Video " + (ext || "định dạng nâng cao"), "Định dạng " + ext + " phát mượt mà nhất qua Trình phát Native / VLC.", "Phát video ngay");
       }
     } else if (isImg) {
       if (vidEl) { vidEl.pause(); vidEl.src = ""; vidEl.classList.add("hidden"); }
@@ -171,13 +173,13 @@
           if (thumbUrl && imgEl.src !== thumbUrl) {
             imgEl.src = thumbUrl;
           } else {
-            showFallback("📷", "Không thể nạp ảnh trong WebView", "Nhấn nút dưới để mở ảnh bằng trình xem ảnh chuyên dụng.", "🔍 Mở ảnh toàn màn hình");
+            showFallback("image", "Không thể nạp ảnh trong WebView", "Nhấn nút dưới để mở ảnh bằng trình xem ảnh chuyên dụng.", "Mở ảnh toàn màn hình");
           }
         };
         imgEl.src = mediaUrl;
       }
     } else {
-      showFallback("📁", f.name || "Tệp dữ liệu", "Kích thước: " + fmtBytes(f.size || g.size || 0), "Mở tệp ngoài");
+      showFallback("file", f.name || "Tệp dữ liệu", "Kích thước: " + fmtBytes(f.size || g.size || 0), "Mở tệp ngoài");
     }
 
     var cmpBox = document.getElementById("dupPrevGroupFiles");
@@ -281,7 +283,7 @@
         '<div style="display:flex;justify-content:space-between;align-items:center;"><span>Số bản sao thừa sẽ xóa:</span><b style="color:var(--ux-red);font-size:13.5px;">' + totVictims.toLocaleString() + ' tệp</b></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;color:var(--ux-green);"><span>Bản gốc an toàn giữ lại:</span><b style="font-size:12px;">' + totG.toLocaleString() + ' tệp gốc</b></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;color:var(--ux-cyan);"><span>Sau khi xóa còn lại:</span><b style="font-size:12px;">0 tệp trùng</b></div>' +
-        ((imgVictims > 0 || vidVictims > 0) ? ('<div style="font-size:11px;color:var(--ux-text-2);display:flex;gap:12px;border-top:1px dashed rgba(148,163,184,0.15);padding-top:4px;margin-top:2px;"><span>📷 Ảnh: <b>' + imgVictims + '</b></span><span>🎬 Video: <b>' + vidVictims + '</b></span></div>') : '') +
+        ((imgVictims > 0 || vidVictims > 0) ? ('<div style="font-size:11px;color:var(--ux-text-2);display:flex;gap:12px;border-top:1px dashed rgba(148,163,184,0.15);padding-top:4px;margin-top:2px;"><span>' + window.phosphorSvg("image") + ' Ảnh: <b>' + imgVictims + '</b></span><span>' + window.phosphorSvg("video") + ' Video: <b>' + vidVictims + '</b></span></div>') : '') +
         '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed rgba(148,163,184,0.15);padding-top:4px;margin-top:2px;"><span>Dung lượng giải phóng:</span><b style="color:var(--ux-green);font-size:13.5px;">' + fmtBytes(totalWastedBytes) + '</b></div>' +
       '</div>';
     msgEl.innerHTML = html;
@@ -500,6 +502,10 @@
   function closeTopModal(immediate) {
     var dialogs = openDialogs();
     var next = dialogs[dialogs.length - 1];
+    if (!immediate && next && next.id === "videoViewerModal" && next.classList.contains("vv-is-full")) {
+      setVideoFullscreen(false);
+      return true;
+    }
     if (!next) {
       if (window.NasFileCreateMenu && window.NasFileCreateMenu.close(!immediate)) return true;
       var logs = window.NasSystemLogNotifications;
@@ -606,7 +612,9 @@
         biometricLockModal: 1, ipApprovalModal: 1, fileDeleteDialog: 1,
         dupConfirmModal: 1, dupAutoCleanModal: 1, fileActionModal: 1, toolboxModal: 1
       };
-      if (!noBackdropDismiss[backdrop.id]) {
+      // Các Bottom Sheet #336 tự xử lý chạm nền/kéo để đóng → không gắn trùng handler.
+      var isSheet336 = !!(window.NasBottomSheet336 && window.NasBottomSheet336.isSheet(backdrop.id));
+      if (!noBackdropDismiss[backdrop.id] && !isSheet336) {
         backdrop.addEventListener("click", function (ev) {
           if (ev.target === backdrop) {
             var btn = document.getElementById(modalCloseButtons[backdrop.id]);
@@ -842,7 +850,7 @@
       var bMode = btn.getAttribute("data-fan");
       btn.classList.toggle("active", bMode === sys.fanMode);
       if (bMode === "custom") {
-        btn.textContent = isCustom ? (fanCustomExpanded ? "Tùy chỉnh ▴" : "Tùy chỉnh ▾") : "Tùy chỉnh";
+        btn.innerHTML = "Tùy chỉnh " + (isCustom ? window.phosphorSvg(fanCustomExpanded ? "caret-up" : "caret-down") : "");
       }
     });
     var onT = Math.round(Number(sys.fanOnTemp || 42));
@@ -951,7 +959,7 @@
     return /\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$/i.test(name || "");
   }
   function isVidFile(name) {
-    return /\.(mp4|mkv|avi|mov|mpg|mpeg|wmv|flv|ts|m4v|webm|3gp)$/i.test(name || "");
+    return /\.(mp4|mkv|avi|mov|mpg|mpeg|wmv|flv|ts|m4v|webm|3gp|m2ts|mts|vob|ogv|asf|m2v|3g2|rm|rmvb)$/i.test(name || "");
   }
   function isZipFile(name) {
     return /\.zip$/i.test(name || "");
@@ -1012,7 +1020,7 @@
 
   function selectionBadge(isSelected) {
     return selectMode ? '<span class="file-selection-check" aria-hidden="true"><span class="sel-check">' +
-      (isSelected ? "✓" : "") + '</span></span>' : "";
+      (isSelected ? window.phosphorSvg("check") : "") + '</span></span>' : "";
   }
 
   function updateFileSelection(container) {
@@ -1025,7 +1033,7 @@
       row.classList.toggle("selected", selected);
       row.setAttribute("aria-checked", String(selected));
       var check = row.querySelector(".sel-check");
-      if (check) check.textContent = selected ? "✓" : "";
+      if (check) check.innerHTML = selected ? window.phosphorSvg("check") : "";
     });
     syncBatchBar(itemsMap);
   }
@@ -1056,7 +1064,7 @@
       container.innerHTML =
         '<div class="u088-empty">' +
           '<div class="u088-art" aria-hidden="true">' +
-            '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
+            window.phosphorSvg("image") +
           '</div>' +
           '<div class="u088-title">Chưa có ảnh trong dòng thời gian</div>' +
           '<div class="u088-sub">Ảnh sẽ xuất hiện tại đây sau khi NAS hoàn tất lập chỉ mục.</div>' +
@@ -1228,10 +1236,10 @@
         var safeQ = rawQuery.replace(/&/g, "&amp;").replace(/</g, "&lt;");
         var actHtml = "";
         if (hasQuery) {
-          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearQuery">✕ Bỏ từ khóa “' + safeQ + '”</button>';
+          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearQuery">' + window.phosphorSvg("x") + ' Bỏ từ khóa “' + safeQ + '”</button>';
         }
         if (hasTypeFilter) {
-          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearFilter">✕ Bỏ lọc ' + filterLabel + '</button>';
+          actHtml += '<button type="button" class="u092-chip" data-empty-act="clearFilter">' + window.phosphorSvg("x") + ' Bỏ lọc ' + filterLabel + '</button>';
         }
         if (hasQuery && hasTypeFilter) {
           actHtml += '<button type="button" class="u092-chip is-secondary" data-empty-act="resetAll">Đặt lại tất cả</button>';
@@ -1242,7 +1250,7 @@
         container.innerHTML =
           '<div class="u088-empty">' +
             '<div class="u088-art is-search" aria-hidden="true">' +
-              '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8.5" y1="11" x2="13.5" y2="11"/></svg>' +
+              window.phosphorSvg("magnifying-glass") +
             '</div>' +
             '<div class="u088-title files-empty-title">Không tìm thấy tệp phù hợp</div>' +
             '<div class="u088-sub">Chạm nhanh bên dưới để nới lỏng điều kiện lọc hoặc tìm trên toàn bộ máy chủ NAS.</div>' +
@@ -1252,7 +1260,7 @@
         container.innerHTML =
           '<div class="u088-empty">' +
             '<div class="u088-art" aria-hidden="true">' +
-              '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4"/><path d="M10 13h4"/></svg>' +
+              window.phosphorSvg("folder-plus") +
             '</div>' +
             '<div class="u088-title files-empty-title">Thư mục này đang trống</div>' +
             '<div class="u088-sub">Tải tệp lên ngay hoặc kéo xuống để làm mới dữ liệu từ NAS.</div>' +
@@ -1326,10 +1334,10 @@
       var thumbUrl = !f.isDir && (isImgFile(f.name) || isVidFile(f.name))
         ? thumbnailUrl(apiBase, f.relPath, f) : "";
       var icoSvg = f.isDir
-        ? '<svg class="svg-ico" style="width:36px;height:36px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="rgba(56,189,248,0.16)" stroke="currentColor" stroke-width="1.8"/></svg>'
+        ? window.phosphorSvg("folder", 'class="svg-ico" style="width:36px;height:36px;color:var(--ux-cyan);"')
         : isVidFile(f.name)
-          ? '<svg class="svg-ico" style="width:26px;height:26px;color:var(--ux-purple);" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>'
-          : '<svg class="svg-ico" style="width:26px;height:26px;color:var(--ux-text-2);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+          ? window.phosphorSvg("video", 'class="svg-ico" style="width:26px;height:26px;color:var(--ux-purple);"')
+          : window.phosphorSvg("file-text", 'class="svg-ico" style="width:26px;height:26px;color:var(--ux-text-2);"');
       var firstRow = isList ? 1 : (fileViewMode === "grid6" ? 6 : 3);
       var thumbHtml = icoSvg + (thumbUrl ? ('<img class="u258-img" loading="' + (idx < firstRow ? 'eager' : 'lazy') + '" decoding="async" alt="" draggable="false" src="' + thumbUrl + '" onerror="this.remove()" />') : "");
       var safeName = String(f.name || "").replace(/</g, "&lt;");
@@ -1784,7 +1792,7 @@
 
       var elBgDupTime = document.getElementById("bgDupTimeTxt");
       if (elBgDupTime) {
-        elBgDupTime.textContent = ' • ⏱ ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec);
+        elBgDupTime.innerHTML = ' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec);
       }
     }
 
@@ -1797,7 +1805,7 @@
 
       var elBgBakTime = document.getElementById("bgBakTimeTxt");
       if (elBgBakTime) {
-        elBgBakTime.textContent = ' • ⏱ ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec);
+        elBgBakTime.innerHTML = ' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec);
       }
     }
 
@@ -1949,7 +1957,7 @@
         var pct = bak.total > 0 ? Math.min(100, (totalProc * 100) / bak.total) : Math.min(100, Math.max(0, (bak.progress || 0) * 100));
         if (fillEl) fillEl.style.width = pct.toFixed(1) + "%";
         var bt = getLiveBakTime();
-        if (cntEl) cntEl.innerHTML = "Tổng: " + totalProc + " / " + (bak.total || 0) + ' tệp • ⏱ Đã chạy <b id="abLiveElapsed">' + fmtDurSec(bt.elapsedSec) + '</b> • Còn lại <b id="abLiveEta">' + fmtEtaSec(bt.etaSec) + '</b>';
+        if (cntEl) cntEl.innerHTML = "Tổng: " + totalProc + " / " + (bak.total || 0) + ' tệp • ' + window.phosphorSvg("timer") + ' Đã chạy <b id="abLiveElapsed">' + fmtDurSec(bt.elapsedSec) + '</b> • Còn lại <b id="abLiveEta">' + fmtEtaSec(bt.etaSec) + '</b>';
         if (pctEl) pctEl.textContent = pct.toFixed(1) + "%";
         var totBytesEl = document.getElementById("abTotalBytesLine");
         if (totBytesEl) {
@@ -2130,7 +2138,7 @@
     var list = (state && state.docker) || [];
     if (fetching || !state || state.dockerLoading || state.dockerLoadError || !list.length) {
       var msg = fetching || !state || state.dockerLoading ? "Đang tải danh sách container…" :
-        state.dockerLoadError ? "Không tải được danh sách. Hãy bấm ↻ để thử lại." :
+        state.dockerLoadError ? "Không tải được danh sách. Hãy bấm Làm mới để thử lại." :
         "Chưa có container Docker nào đang được cấu hình trên NAS.";
       c.innerHTML = '<div class="files-center-state" style="padding:20px 14px;font-size:12.5px;">' + escHtml(msg) + '</div>';
       return;
@@ -2144,7 +2152,7 @@
           '<div class="list-sub" style="color:' + (up ? COLOR_GREEN : COLOR_YELLOW) + ';">' + escHtml(d.status || "") + '</div></div>' +
         '<div style="display:flex;gap:5px;">' +
           (up ? ('<button class="zoom-btn" data-dact="stop" data-dname="' + safeName + '" data-u003-hold="800" style="color:var(--ux-orange);">Giữ dừng</button>') : ('<button class="zoom-btn" data-dact="start" data-dname="' + safeName + '" style="color:var(--ux-green);">Bật</button>')) +
-          '<button class="zoom-btn icon-sq" data-dact="restart" data-dname="' + safeName + '" aria-label="Khởi động lại" title="Khởi động lại"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>' +
+          '<button class="zoom-btn icon-sq" data-dact="restart" data-dname="' + safeName + '" aria-label="Khởi động lại" title="Khởi động lại">' + window.phosphorSvg("arrows-counter-clockwise") + '</button>' +
         '</div></div>';
     });
     c.innerHTML = html;
@@ -2242,7 +2250,7 @@
         var dur = fmtLiveModalDur(getLiveJobDurationSec(jId, j.duration));
         aHtml += '<div class="list-item" style="padding:9px 0;align-items:center;">' +
           '<div style="flex:1;min-width:0;">' +
-            '<div class="list-title" style="font-size:12.5px;color:' + COLOR_RED + ';">● ' + escHtml(String(j.platform || "LIVE").toUpperCase()) + ' • <span class="live-modal-time" data-job-id="' + escHtml(jId) + '">' + dur + '</span></div>' +
+            '<div class="list-title" style="font-size:12.5px;color:' + COLOR_RED + ';">' + window.phosphorSvg("video-camera") + ' ' + escHtml(String(j.platform || "LIVE").toUpperCase()) + ' • <span class="live-modal-time" data-job-id="' + escHtml(jId) + '">' + dur + '</span></div>' +
             '<div class="list-sub live-modal-sub" data-job-id="' + escHtml(jId) + '">' + escHtml(j.speed || "—") + ' • ' + escHtml(j.fileSize || "0 B") + (j.outputFile ? (' • ' + escHtml(j.outputFile)) : '') + '</div>' +
           '</div>' +
           '<button class="btn-pill danger" data-lstop="' + escHtml(jId) + '" style="padding:5px 10px;font-size:11px;">Dừng</button>' +
@@ -2277,7 +2285,7 @@
           '<div class="list-title" style="font-size:12.5px;">@' + escHtml(u.username || "") + ' <span class="badge" style="color:' + (isLive ? COLOR_RED : COLOR_GREEN) + ';">' + escHtml(st || "Chờ") + '</span></div>' +
           '<div class="list-sub">' + escHtml(u.lastCheck ? ("Kiểm tra: " + u.lastCheck) : (u.lastError || "")) + '</div>' +
         '</div>' +
-        '<button class="zoom-btn" data-wdel="' + escHtml(u.username || "") + '" style="color:var(--ux-red);">✕</button>' +
+        '<button class="zoom-btn" data-wdel="' + escHtml(u.username || "") + '" style="color:var(--ux-red);">' + window.phosphorSvg("x") + '</button>' +
       '</div>';
     });
     var wCont = document.getElementById("liveWatchListContainer");
@@ -2315,7 +2323,7 @@
     card.classList.remove("hidden");
     if (window.NasDynamicIsland459) window.NasDynamicIsland459.update(s, bgTasksExpanded);
     if (cntEl) updateStatText(cntEl, count + " đang thực thi");
-    if (chev) chev.textContent = bgTasksExpanded ? "▴" : "▾";
+    if (chev) chev.innerHTML = window.phosphorSvg(bgTasksExpanded ? "caret-up" : "caret-down");
     body.classList.toggle("hidden", !bgTasksExpanded);
     if (!bgTasksExpanded) return;
 
@@ -2338,7 +2346,7 @@
     if (bgTaskSig === lastBgTasksSignature && body.children.length > 0) {
       if (dup.active) {
         var dp = Math.min(100, Math.max(0, (dup.percent || 0) * 100));
-        var dLbl = dup.resultCount > 0 ? ("✅ Tìm thấy " + dup.resultCount + " tệp trùng") : ("🟢 Đang quét Rust — Tầng " + (dup.stageNum || 1) + "/" + (dup.totalStages || 3));
+        var dLbl = dup.resultCount > 0 ? (window.phosphorSvg("check-circle") + " Tìm thấy " + dup.resultCount + " tệp trùng") : (window.phosphorSvg("bug") + " Đang quét Rust — Tầng " + (dup.stageNum || 1) + "/" + (dup.totalStages || 3));
         var elBar = document.getElementById("bgDupBar");
         var elPct = document.getElementById("bgDupPct");
         var elScanned = document.getElementById("bgDupScanned");
@@ -2350,11 +2358,11 @@
         if (elPct) elPct.textContent = dp.toFixed(1) + "%";
         if (elScanned) elScanned.textContent = (dup.scanned || 0).toLocaleString();
         if (elFound) elFound.textContent = (dup.found || 0).toLocaleString();
-        if (elLbl) elLbl.textContent = dLbl;
+        if (elLbl) elLbl.innerHTML = dLbl;
         if (elStage) elStage.textContent = String(dup.stage || "");
         if (elTime) {
           var dt = getLiveDupTime();
-          elTime.textContent = dup.running ? (' • ⏱ ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec)) : '';
+          elTime.innerHTML = dup.running ? (' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec)) : '';
         }
       }
       if (bak.active) {
@@ -2371,7 +2379,7 @@
         if (elBakSpd && curSpd > 0) elBakSpd.textContent = fmtBytes(curSpd) + "/s";
         if (elBakTime) {
           var bt = getLiveBakTime();
-          elBakTime.textContent = ' • ⏱ ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec);
+          elBakTime.innerHTML = ' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec);
         }
       }
       if (liveArr.length) {
@@ -2409,13 +2417,13 @@
     }
     if (dup.active) {
       var dp = Math.min(100, Math.max(0, (dup.percent || 0) * 100));
-      var dLbl = dup.resultCount > 0 ? ("✅ Tìm thấy " + dup.resultCount + " tệp trùng") : ("🟢 Đang quét Rust — Tầng " + (dup.stageNum || 1) + "/" + (dup.totalStages || 3));
+      var dLbl = dup.resultCount > 0 ? (window.phosphorSvg("check-circle") + " Tìm thấy " + dup.resultCount + " tệp trùng") : (window.phosphorSvg("bug") + " Đang quét Rust — Tầng " + (dup.stageNum || 1) + "/" + (dup.totalStages || 3));
       var dt = getLiveDupTime();
-      var dTimeTxt = dup.running ? (' • ⏱ ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec)) : '';
+      var dTimeTxt = dup.running ? (' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(dt.elapsedSec) + ' / còn ' + fmtEtaSec(dt.etaSec)) : '';
       html += '<div id="bgDupOpen" data-bg-open="duplicate" style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.12);cursor:pointer;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
           '<div style="flex:1;"><div class="list-title">Quét &amp; dọn trùng lặp</div><div id="bgDupLbl" class="list-sub" style="color:' + COLOR_BLUE + ';">' + dLbl + '</div></div>' +
-          (dup.running ? '<div style="display:flex;gap:4px;"><button class="zoom-btn" id="bgDupCancelBtn" data-bg-cancel="duplicate" style="color:var(--ux-red);">■</button></div>' : '') +
+          (dup.running ? '<div style="display:flex;gap:4px;"><button class="zoom-btn" id="bgDupCancelBtn" data-bg-cancel="duplicate" aria-label="Hủy quét trùng lặp" style="color:var(--ux-red);">' + window.phosphorSvg("x") + '</button></div>' : '') +
         '</div>' +
         (dup.stage ? '<div id="bgDupStage" class="list-sub" style="margin-top:3px;">' + String(dup.stage).replace(/</g, "&lt;") + '</div>' : '<div id="bgDupStage" class="list-sub hidden" style="margin-top:3px;"></div>') +
         '<div class="bar-track" style="margin:6px 0;"><div id="bgDupBar" class="bar-fill" style="width:' + dp.toFixed(1) + '%;background:var(--ux-purple);"></div></div>' +
@@ -2430,7 +2438,7 @@
       var bSpd = bak.active ? (curSpdVal > 0 ? (fmtBytes(curSpdVal) + "/s") : "Đang đối chiếu...") : (bakSessions.length + " máy trên NAS");
       var bModeLbl = backupModeLabel(curBakMode);
       var bt = getLiveBakTime();
-      var bTimeTxt = bak.active ? (' • ⏱ ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec)) : '';
+      var bTimeTxt = bak.active ? (' • ' + window.phosphorSvg("timer") + ' ' + fmtDurSec(bt.elapsedSec) + ' / còn ' + fmtEtaSec(bt.etaSec)) : '';
       html += '<div id="bgBakOpen" style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.12);cursor:pointer;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;"><div class="list-title">Đồng bộ NAS • ' + bModeLbl + '</div><span class="badge" id="bgBakSpeed" style="color:var(--ux-green);">' + bSpd + '</span></div>';
 
@@ -2453,7 +2461,7 @@
             '<div style="font-size:10.5px;color:var(--ux-text-3);margin-top:2px;">Đã tải: ' + fmtBytes(tUpB) + ' • Còn lại: ' + fmtBytes(tRemB) + ' / Tổng: ' + fmtBytes(tTotB) + (bak.freedSessionBytes > 0 ? (' • Giải phóng ' + fmtBytes(bak.freedSessionBytes)) : '') + '</div>';
         } else {
           var modeEta = curBakMode === "image" ? img.etaSeconds : vid.etaSeconds;
-          html += '<div style="font-size:10.5px;color:var(--ux-text-2);margin-top:4px;"><span id="bgBakTimeTxt">⏱ Đã chạy: ' + fmtDurSec(bt.elapsedSec) + ' • Còn lại: ' + fmtEtaSec(modeEta) + '</span></div>';
+          html += '<div style="font-size:10.5px;color:var(--ux-text-2);margin-top:4px;"><span id="bgBakTimeTxt">' + window.phosphorSvg("timer") + ' Đã chạy: ' + fmtDurSec(bt.elapsedSec) + ' • Còn lại: ' + fmtEtaSec(modeEta) + '</span></div>';
         }
       }
 
@@ -2461,7 +2469,7 @@
         html += '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed rgba(148,163,184,0.18);font-size:11px;color:var(--ux-text-2);">';
         bakSessions.forEach(function (ms) {
           var mSt = ms.slotGranted ? (ms.speedBps > 0 ? (fmtBytes(ms.speedBps) + "/s") : "Đang chạy") : ("Xếp hàng #" + (ms.queuePosition || 1));
-          html += '<div style="display:flex;justify-content:space-between;margin-top:2px;"><span>📱 ' + String(ms.deviceName || "Android").replace(/</g, "&lt;") + ' (' + backupModeLabel(ms.backupMode) + ' • ' + (ms.processed || 0) + '/' + (ms.total || 0) + ')</span><b style="color:' + (ms.slotGranted ? 'var(--ux-cyan)' : 'var(--ux-yellow)') + ';">' + mSt + '</b></div>';
+          html += '<div style="display:flex;justify-content:space-between;margin-top:2px;"><span>' + window.phosphorSvg("device-mobile") + ' ' + String(ms.deviceName || "Android").replace(/</g, "&lt;") + ' (' + backupModeLabel(ms.backupMode) + ' • ' + (ms.processed || 0) + '/' + (ms.total || 0) + ')</span><b style="color:' + (ms.slotGranted ? 'var(--ux-cyan)' : 'var(--ux-yellow)') + ';">' + mSt + '</b></div>';
         });
         html += '</div>';
       }
@@ -2472,7 +2480,7 @@
       html += '<div style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.12);">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
           '<div id="bgUsbOpen" style="flex:1;cursor:pointer;"><div class="list-title">Nhập dữ liệu USB</div><div class="list-sub" style="color:var(--ux-cyan);">' + escHtml(usb.phase === "cancelling" ? "Đang hủy..." : ("Đang chép từ " + (usb.device || "USB"))) + '</div></div>' +
-          '<button class="zoom-btn" id="bgUsbCancelBtn" style="color:var(--ux-red);">■</button>' +
+          '<button class="zoom-btn" id="bgUsbCancelBtn" aria-label="Hủy nhập USB" style="color:var(--ux-red);">' + window.phosphorSvg("x") + '</button>' +
         '</div>' +
         (usb.currentFile ? '<div class="list-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Tệp: ' + String(usb.currentFile).replace(/</g, "&lt;") + '</div>' : '') +
         '<div class="bar-track" style="margin:6px 0;"><div class="bar-fill" style="width:' + up.toFixed(1) + '%;background:var(--ux-cyan);"></div></div>' +
@@ -2481,7 +2489,7 @@
     }
     if (liveArr.length) {
       html += '<div id="bgLiveOpen" style="padding:8px 0;cursor:pointer;">' +
-        '<div class="list-title">Ghi hình Livestream <span class="badge" style="color:var(--ux-orange);margin-left:4px;">🔴 ' + liveArr.length + ' kênh</span></div>';
+        '<div class="list-title">Ghi hình Livestream <span class="badge" style="color:var(--ux-orange);margin-left:4px;">' + window.phosphorSvg("circle", 'style="width:9px;height:9px;vertical-align:0;"') + ' ' + liveArr.length + ' kênh</span></div>';
       liveArr.forEach(function (j) {
         var plat = j.platform === "tiktok" ? "TikTok" : (j.platform === "facebook" ? "Facebook" : (j.platform === "youtube" ? "YouTube" : (j.platform === "shopee" ? "Shopee" : (j.platform || "Livestream"))));
         var lbl = j.watchUsername ? (plat + " • @" + j.watchUsername) : (plat + (j.jobId ? (" • " + String(j.jobId).slice(-6)) : ""));
@@ -2546,6 +2554,16 @@
     var s = state || {};
     var html = "";
     refBtn.classList.toggle("hidden", activeSubUi === "guest" || activeSubUi === "social" || activeSubUi === "bandwidth");
+    var subIcoEl = document.getElementById("subUiIco");
+    if (subIcoEl && window.phosphorSvg && subIcoEl.getAttribute("data-kind") !== activeSubUi) {
+      var subIcons = {
+        guest: "key", social: "cloud-arrow-down", performance: "gauge", lanWhitelist: "shield",
+        bandwidth: "chart-line", nasBackup: "floppy-disk", failedUploads: "warning", usbImport: "usb",
+        sleepSchedule: "moon-stars", download: "magnet", duplicate: "copy", organizer: "magic-wand", about: "info"
+      };
+      subIcoEl.innerHTML = window.phosphorSvg(subIcons[activeSubUi] || "info", 'class="svg-ico" aria-hidden="true"');
+      subIcoEl.setAttribute("data-kind", activeSubUi || "");
+    }
 
     if (activeSubUi === "guest") {
       titleEl.textContent = "KHÁCH WEBDAV / FTP";
@@ -2622,11 +2640,11 @@
       if (wl.error || wl.status || wl.loading) html += '<div id="wlMessage" class="list-sub" role="status"></div>';
       (wl.ips || []).forEach(function (ip) {
         var safeIp = escHtml(ip);
-        html += '<div class="list-item"><div class="list-title">' + safeIp + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeIp + '" data-wlsub="0" style="color:var(--ux-red);" aria-label="Xóa IP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
+        html += '<div class="list-item"><div class="list-title">' + safeIp + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeIp + '" data-wlsub="0" style="color:var(--ux-red);" aria-label="Xóa IP">' + window.phosphorSvg("x") + '</button></div>';
       });
       (wl.subnets || []).forEach(function (sb) {
         var safeSb = escHtml(sb);
-        html += '<div class="list-item"><div class="list-title">' + safeSb + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeSb + '" data-wlsub="1" style="color:var(--ux-red);" aria-label="Xóa subnet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>';
+        html += '<div class="list-item"><div class="list-title">' + safeSb + '</div><button class="zoom-btn icon-sq" data-wldel="' + safeSb + '" data-wlsub="1" style="color:var(--ux-red);" aria-label="Xóa subnet">' + window.phosphorSvg("x") + '</button></div>';
       });
       bodyEl.innerHTML = html;
       var wlInpEl = document.getElementById("wlInp");
@@ -2673,7 +2691,7 @@
       nbItems.forEach(function (it) {
         var safeFn = escHtml(it.filename || "");
         html += '<div class="list-item"><div style="flex:1;min-width:0;"><div class="list-title" style="font-size:12px;">' + safeFn + '</div><div class="list-sub">' + escHtml(it.size || "") + ' • ' + escHtml(it.date || "") + '</div></div>' +
-          '<div style="display:flex;gap:5px;align-items:center;"><button class="zoom-btn" data-nbrest="' + safeFn + '" data-u003-hold="1000" style="color:var(--ux-cyan);">Giữ khôi phục</button><button class="zoom-btn icon-sq" data-nbdel="' + safeFn + '" style="color:var(--ux-red);" aria-label="Xóa bản sao lưu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>';
+          '<div style="display:flex;gap:5px;align-items:center;"><button class="zoom-btn" data-nbrest="' + safeFn + '" data-u003-hold="1000" style="color:var(--ux-cyan);">Giữ khôi phục</button><button class="zoom-btn icon-sq" data-nbdel="' + safeFn + '" style="color:var(--ux-red);" aria-label="Xóa bản sao lưu">' + window.phosphorSvg("x") + '</button></div></div>';
       });
       bodyEl.innerHTML = html;
       if (window.NasHoldConfirm003) window.NasHoldConfirm003.bindAll();
@@ -2811,7 +2829,7 @@
                 (isPausedT
                   ? ('<button type="button" class="zoom-btn" data-tact="resume" data-thash="' + safeHash + '" style="color:var(--ux-green);">Tiếp tục</button>')
                   : ('<button type="button" class="zoom-btn" data-tact="pause" data-thash="' + safeHash + '">Tạm dừng</button>')) +
-                '<button type="button" class="zoom-btn icon-sq" data-tact="delete" data-thash="' + safeHash + '" data-tname="' + escHtml(t.name || "Torrent") + '" style="color:var(--ux-red);" aria-label="Xóa torrent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>' +
+                '<button type="button" class="zoom-btn icon-sq" data-tact="delete" data-thash="' + safeHash + '" data-tname="' + escHtml(t.name || "Torrent") + '" style="color:var(--ux-red);" aria-label="Xóa torrent">' + window.phosphorSvg("x") + '</button>' +
               '</div>') : '') +
             '</div>' +
           '</div>';
@@ -3010,7 +3028,7 @@
           '<div id="dupModalFolder" class="list-sub' + (dup.currentFolder ? '' : ' hidden') + '" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (dup.currentFolder ? ('Thư mục: ' + String(dup.currentFolder).replace(/</g, "&lt;")) : '') + '</div>' +
           '<div id="dupModalFile" class="list-sub' + (dup.currentFile ? '' : ' hidden') + '" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + (dup.currentFile ? ('Tệp: ' + String(dup.currentFile).replace(/</g, "&lt;")) : '') + '</div>' +
           '<div class="bar-track" style="margin:6px 0;"><div id="dupModalBar" class="bar-fill" style="width:' + dp.toFixed(1) + '%;background:var(--ux-purple);"></div></div>' +
-          '<div style="font-size:11px;color:var(--ux-text-2);margin-bottom:5px;">⏱ Đã chạy: <b id="dupModalElapsed">' + fmtDurSec(dt.elapsedSec) + '</b> • Còn lại: <b id="dupModalEta">' + fmtEtaSec(dt.etaSec) + '</b></div>' +
+          '<div style="font-size:11px;color:var(--ux-text-2);margin-bottom:5px;">' + window.phosphorSvg("timer") + ' Đã chạy: <b id="dupModalElapsed">' + fmtDurSec(dt.elapsedSec) + '</b> • Còn lại: <b id="dupModalEta">' + fmtEtaSec(dt.etaSec) + '</b></div>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--ux-text-2);"><span id="dupModalCounts">Đã duyệt: ' + (dup.scanned || 0).toLocaleString() + ' • Ứng viên: ' + (dup.found || 0).toLocaleString() + '</span>' +
           '<div style="display:flex;gap:6px;"><button class="btn-pill danger" id="dupModalCancelBtn" style="padding:4px 10px;font-size:11px;">Hủy quét</button></div></div>' +
         '</div>';
@@ -3085,7 +3103,7 @@
               '<span class="dup-hero-wasted-lbl">Lãng phí</span>' +
             '</div>' +
             '<button type="button" class="btn-pill" data-dup-start style="padding:5px 10px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:4px;">' +
-              '<span>🔄</span> Quét lại' +
+              '<span>' + window.phosphorSvg("arrows-counter-clockwise") + '</span> Quét lại' +
             '</button>' +
           '</div>' +
           '<div class="dup-hero-sub" id="dupHeroSub">' +
@@ -3133,8 +3151,8 @@
         // Bộ lọc phân loại tab gọn gàng (hiển thị rõ số bản sao thừa cần dọn)
         html += '<div class="seg-tabs" id="dupFilterTabs" style="margin:4px 0 8px;">' +
           '<button type="button" class="seg-btn' + (curDupFilter === "all" ? " active" : "") + '" data-dupf="all">Tất cả (' + redundantFiles.toLocaleString() + ')</button>' +
-          '<button type="button" class="seg-btn' + (curDupFilter === "image" ? " active" : "") + '" data-dupf="image">📷 Ảnh (' + imgRedundant.toLocaleString() + ')</button>' +
-          '<button type="button" class="seg-btn' + (curDupFilter === "video" ? " active" : "") + '" data-dupf="video">🎬 Video (' + vidRedundant.toLocaleString() + ')</button>' +
+          '<button type="button" class="seg-btn' + (curDupFilter === "image" ? " active" : "") + '" data-dupf="image">' + window.phosphorSvg("image") + ' Ảnh (' + imgRedundant.toLocaleString() + ')</button>' +
+          '<button type="button" class="seg-btn' + (curDupFilter === "video" ? " active" : "") + '" data-dupf="video">' + window.phosphorSvg("video") + ' Video (' + vidRedundant.toLocaleString() + ')</button>' +
         '</div>';
 
         // Lọc danh sách nhóm hiển thị theo tab
@@ -3157,7 +3175,7 @@
         visibleGroups.forEach(function (g, gIdx) {
           var isImgG = g.type === "image" || (!g.type && isImgFile(g.files && g.files[0] && g.files[0].name));
           var isVidG = g.type === "video" || (!g.type && isVidFile(g.files && g.files[0] && g.files[0].name));
-          var badgeType = isImgG ? '<span class="badge" style="background:rgba(34,211,238,0.18);color:var(--ux-cyan);border:1px solid rgba(34,211,238,0.3);margin-right:6px;font-size:10px;font-weight:700;">📷 Ảnh</span>' : (isVidG ? '<span class="badge" style="background:rgba(251,146,60,0.18);color:var(--ux-orange);border:1px solid rgba(251,146,60,0.3);margin-right:6px;font-size:10px;font-weight:700;">🎬 Video</span>' : '<span class="badge" style="margin-right:6px;font-size:10px;">📁 Khác</span>');
+          var badgeType = isImgG ? '<span class="badge" style="background:rgba(34,211,238,0.18);color:var(--ux-cyan);border:1px solid rgba(34,211,238,0.3);margin-right:6px;font-size:10px;font-weight:700;">' + window.phosphorSvg("image") + ' Ảnh</span>' : (isVidG ? '<span class="badge" style="background:rgba(251,146,60,0.18);color:var(--ux-orange);border:1px solid rgba(251,146,60,0.3);margin-right:6px;font-size:10px;font-weight:700;">' + window.phosphorSvg("video") + ' Video</span>' : '<span class="badge" style="margin-right:6px;font-size:10px;">' + window.phosphorSvg("folder") + ' Khác</span>');
           html += '<div class="dup-group-box">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">' +
               '<div style="font-size:12px;font-weight:800;color:var(--ux-text);display:flex;align-items:center;">' + badgeType + 'Nhóm #' + (gIdx + 1) + ' • ' + g.count + ' tệp (' + fmtBytes(g.size || 0) + ' / tệp)</div>' +
@@ -3171,8 +3189,8 @@
               '<input type="checkbox" class="dup-file-chk nas-chk" data-gidx="' + gIdx + '" data-fidx="' + fIdx + '" data-isvid="' + (isFVid ? '1' : '0') + '" data-isimg="' + (isFImg ? '1' : '0') + '" data-size="' + (f.size || g.size || 0) + '" value="' + escHtml(f.path || "") + '" ' + (fIdx > 0 ? "checked" : "") + ' />' +
               '<div class="dup-preview-trigger" data-gidx="' + gIdx + '" data-fidx="' + fIdx + '" style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer;padding:3px 4px;border-radius:8px;transition:background 0.15s;">' +
                 '<div style="position:relative;width:38px;height:38px;flex-shrink:0;">' +
-                  (thumbUrl ? ('<img loading="lazy" decoding="async" src="' + thumbUrl + '" style="width:38px;height:38px;border-radius:7px;object-fit:cover;background:var(--ux-surface-elevated);box-shadow:0 2px 6px rgba(0,0,0,0.3);" onerror="this.style.display=\'none\'" />') : ('<div style="width:38px;height:38px;border-radius:7px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:16px;">' + (isFVid ? '🎬' : '📷') + '</div>')) +
-                  (isFVid ? '<span style="position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,0.8);color:#fff;font-size:8px;padding:0 3px;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,0.5);">▶</span>' : '') +
+                  (thumbUrl ? ('<img loading="lazy" decoding="async" src="' + thumbUrl + '" style="width:38px;height:38px;border-radius:7px;object-fit:cover;background:var(--ux-surface-elevated);box-shadow:0 2px 6px rgba(0,0,0,0.3);" onerror="this.style.display=\'none\'" />') : ('<div style="width:38px;height:38px;border-radius:7px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;">' + window.phosphorSvg(isFVid ? "video" : "image", 'style="width:20px;height:20px;"') + '</div>')) +
+                  (isFVid ? '<span style="position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,0.8);color:#fff;font-size:8px;padding:0 3px;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,0.5);">' + window.phosphorSvg("play", 'style="width:8px;height:8px;"') + '</span>' : '') +
                 '</div>' +
                 '<div style="flex:1;min-width:0;">' +
                   '<div style="font-size:12px;font-weight:700;color:var(--ux-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
@@ -3194,11 +3212,11 @@
         }
         html += '</div>' +
           '<div style="display:flex;gap:6px;margin:6px 0 10px;">' +
-          '<button type="button" class="btn-pill primary" id="dupAutoCleanAllBtn" style="flex:1.2;padding:8px 6px;font-size:11.5px;font-weight:800;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 14px rgba(16,185,129,0.35);border:none;">⚡ Tự động dọn tất cả (' + curFilterRedundant.toLocaleString() + ' tệp)</button>' +
+          '<button type="button" class="btn-pill primary" id="dupAutoCleanAllBtn" style="flex:1.2;padding:8px 6px;font-size:11.5px;font-weight:800;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 14px rgba(16,185,129,0.35);border:none;">' + window.phosphorSvg("lightning", 'style="width:14px;height:14px;vertical-align:-2px;margin-right:4px;"') + 'Tự động dọn tất cả (' + curFilterRedundant.toLocaleString() + ' tệp)</button>' +
           '<button type="button" class="btn-pill" id="dupSmartSelBtn" style="flex:1;padding:8px 6px;font-size:11.5px;font-weight:700;">Chọn thông minh</button>' +
           '<button type="button" class="btn-pill danger" id="dupDelSelBtn" style="flex:0.9;padding:8px 6px;font-size:11.5px;font-weight:700;">Xóa đã chọn</button>' +
         '</div>';
-        html += '<details id="dupScanSettings" class="dup-acc"><summary>Cài đặt quét &amp; lịch tự động</summary><div class="dup-acc-body">' + settingsHtml + '</div></details>';
+        html += '<details id="dupScanSettings" class="dup-acc"><summary>Cài đặt quét &amp; lịch tự động' + window.phosphorSvg("caret-down") + '</summary><div class="dup-acc-body">' + settingsHtml + '</div></details>';
       }
 
       bodyEl.innerHTML = html;
@@ -3565,11 +3583,11 @@
       if (thumbUrl) {
         thumbEl.innerHTML = '<img src="' + thumbUrl + '" style="width:100%;height:100%;object-fit:cover;pointer-events:none;" onerror="this.style.display=\'none\'" />';
       } else if (item.isDir) {
-        thumbEl.innerHTML = '<svg class="svg-ico" style="width:24px;height:24px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+        thumbEl.innerHTML = window.phosphorSvg("folder", 'class="svg-ico" style="width:24px;height:24px;color:var(--ux-cyan);"');
       } else if (isVidFile(item.name)) {
-        thumbEl.innerHTML = '<svg class="svg-ico" style="width:22px;height:22px;color:var(--ux-purple);" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>';
+        thumbEl.innerHTML = window.phosphorSvg("video", 'class="svg-ico" style="width:22px;height:22px;color:var(--ux-purple);"');
       } else {
-        thumbEl.innerHTML = '<svg class="svg-ico" style="width:22px;height:22px;color:var(--ux-text-2);" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+        thumbEl.innerHTML = window.phosphorSvg("file-text", 'class="svg-ico" style="width:22px;height:22px;color:var(--ux-text-2);"');
       }
     }
 
@@ -4042,7 +4060,9 @@
     var prevExtBtn = document.getElementById("dupPrevExternalBtn");
     if (prevExtBtn) prevExtBtn.addEventListener("click", function () {
       if (curPreviewGroup && curPreviewGroup.files && curPreviewGroup.files[curPreviewFileIdx]) {
-        callBridge("openDuplicateMedia", curPreviewGroup.files[curPreviewFileIdx].path);
+        var file = curPreviewGroup.files[curPreviewFileIdx];
+        if ((file.isVideo || isVidFile(file.name)) && playVideoInApp(file, false, 0)) return;
+        callBridge("openDuplicateMedia", file.path);
       }
     });
 
@@ -4143,7 +4163,7 @@
               customBox.removeAttribute("data-dirty");
               customBox.classList.remove("hidden");
             }
-            if (customBtn) customBtn.textContent = "Tùy chỉnh ▴";
+            if (customBtn) customBtn.innerHTML = "Tùy chỉnh " + window.phosphorSvg("caret-up");
             callBridge("setFanMode", "custom");
             showToast("Đã chuyển chế độ quạt: Tùy chỉnh (chạm lại để ẩn/hiện)");
           } else {
@@ -4154,7 +4174,7 @@
               customBox.classList.toggle("hidden", !fanCustomExpanded);
             }
             if (customBtn) {
-              customBtn.textContent = fanCustomExpanded ? "Tùy chỉnh ▴" : "Tùy chỉnh ▾";
+              customBtn.innerHTML = "Tùy chỉnh " + window.phosphorSvg(fanCustomExpanded ? "caret-up" : "caret-down");
             }
             showToast(fanCustomExpanded ? "Đã mở cài đặt ngưỡng quạt" : "Đã thu gọn cài đặt ngưỡng quạt");
           }
@@ -4183,7 +4203,7 @@
           }
           var customBtn = document.querySelector('[data-fan="custom"]');
           if (customBtn) {
-            customBtn.textContent = fanCustomExpanded ? "Tùy chỉnh ▴" : "Tùy chỉnh ▾";
+              customBtn.innerHTML = "Tùy chỉnh " + window.phosphorSvg(fanCustomExpanded ? "caret-up" : "caret-down");
           }
         }
       });
@@ -4224,7 +4244,7 @@
         }
         var customBtn = document.querySelector('[data-fan="custom"]');
         if (customBtn) {
-          customBtn.textContent = "Tùy chỉnh ▾";
+          customBtn.innerHTML = "Tùy chỉnh " + window.phosphorSvg("caret-down");
         }
         callBridge("setFanCustom", onV, offV);
         showToast("Đã lưu ngưỡng quạt: Bật ≥ " + onV + "°C • Tắt ≤ " + offV + "°C");
@@ -4241,7 +4261,7 @@
         }
         var customBtn = document.querySelector('[data-fan="custom"]');
         if (customBtn) {
-          customBtn.textContent = "Tùy chỉnh ▾";
+          customBtn.innerHTML = "Tùy chỉnh " + window.phosphorSvg("caret-down");
         }
       });
     }
@@ -4835,10 +4855,10 @@
       if (!arc.finished && Number(arc.speedBps || 0) > 0) {
         spdEl.textContent = fmtBytes(arc.speedBps) + "/s";
       } else if (arc.finished) {
-        spdEl.textContent = arc.succeeded ? "✓ Hoàn tất" : "✕ Thất bại";
+        spdEl.textContent = arc.succeeded ? "Hoàn tất" : "Thất bại";
       } else {
         var elapsedSec = arc.startedAtMs > 0 ? Math.max(0, Math.floor((Date.now() - arc.startedAtMs) / 1000)) : 0;
-        spdEl.textContent = elapsedSec > 0 ? ("⏱ " + fmtDurSec(elapsedSec)) : "Đang chạy";
+        spdEl.innerHTML = elapsedSec > 0 ? (window.phosphorSvg("timer") + " " + fmtDurSec(elapsedSec)) : "Đang chạy";
       }
     }
 
@@ -5056,6 +5076,27 @@
   var vvSpeed = 1;
   var activeTextFile = null;
 
+  function setVideoFullscreen(enabled) {
+    document.getElementById("videoViewerModal").classList.toggle("vv-is-full", enabled);
+    var button = document.getElementById("vvFullscreenBtn");
+    var label = enabled ? "Thoát toàn màn hình" : "Toàn màn hình";
+    button.setAttribute("aria-pressed", String(enabled));
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  function playVideoInApp(item, pictureInPicture, startPositionMs) {
+    var nativeBridge = bridge();
+    if (!item || !nativeBridge || typeof nativeBridge.playVideoInApp !== "function") return false;
+    var positionMs = startPositionMs == null
+      ? Math.round((document.getElementById("vvVideo")?.currentTime || 0) * 1000)
+      : startPositionMs;
+    closeVideoViewer();
+    if (document.querySelector("#dupPreviewModal:not(.hidden)")) closeDupPreview();
+    nativeBridge.playVideoInApp(item.path, positionMs, pictureInPicture);
+    return true;
+  }
+
   function renderVideoViewerSlide() {
     var item = vvVideos[vvIndex];
     if (!item) return;
@@ -5087,6 +5128,11 @@
       vid.classList.remove("hidden");
       vid.poster = thumb || "";
       vid.onerror = function () {
+        if (vvVideos[vvIndex] !== item || !vid.hasAttribute("src")) return;
+        var code = vid.error && vid.error.code;
+        if ((code === 3 || code === 4) && playVideoInApp(item, false)) return;
+        var title = document.getElementById("vvFallbackTitle");
+        if (title) title.textContent = code === 2 ? "Không đọc được luồng video từ NAS" : "Không thể phát video";
         vid.classList.add("hidden");
         if (fbBox) fbBox.classList.remove("hidden");
       };
@@ -5098,7 +5144,7 @@
   }
 
   function openVideoViewer(item, sourceList) {
-    if (!item) return;
+    if (!item || playVideoInApp(item, false, 0)) return;
     var candidates = Array.isArray(sourceList) ? sourceList.filter(function (x) {
       return x && !x.isDir && isVidFile(x.name);
     }) : [];
@@ -5114,8 +5160,10 @@
   }
 
   function closeVideoViewer() {
+    setVideoFullscreen(false);
     var vid = document.getElementById("vvVideo");
     if (vid) {
+      vid.onerror = null;
       try { vid.pause(); } catch (_) {}
       vid.removeAttribute("src");
       vid.load();
@@ -5189,11 +5237,15 @@
     var vvDl = document.getElementById("vvDownloadBtn");
     var vvSh = document.getElementById("vvShareBtn");
     var vvPip = document.getElementById("vvPipBtn");
+    var vvFullscreen = document.getElementById("vvFullscreenBtn");
     var vvExt = document.getElementById("vvExternalBtn");
     var vvFbExt = document.getElementById("vvFallbackExtBtn");
     var vvDel = document.getElementById("vvDeleteBtn");
 
-    if (vvClose) vvClose.addEventListener("click", closeVideoViewer);
+    if (vvClose) vvClose.addEventListener("click", function () {
+      if (document.getElementById("videoViewerModal").classList.contains("vv-is-full")) setVideoFullscreen(false);
+      else closeVideoViewer();
+    });
     var stepVid = function (d) {
       if (vvVideos.length <= 1) return;
       vvIndex = (vvIndex + d + vvVideos.length) % vvVideos.length;
@@ -5223,10 +5275,10 @@
       else if (cur.relPath) callBridge("createShareLink", cur.relPath);
     });
     if (vvPip) vvPip.addEventListener("click", function () {
-      var vid = document.getElementById("vvVideo");
-      if (!vid) return;
-      if (vid.requestFullscreen) vid.requestFullscreen().catch(function () {});
-      else if (vid.webkitEnterFullscreen) try { vid.webkitEnterFullscreen(); } catch (_) {}
+      if (!playVideoInApp(vvVideos[vvIndex], true)) showToast("Cửa sổ thu nhỏ chỉ có trong ứng dụng Android");
+    });
+    if (vvFullscreen) vvFullscreen.addEventListener("click", function () {
+      setVideoFullscreen(vvFullscreen.getAttribute("aria-pressed") !== "true");
     });
     var launchExternalVid = function () {
       var cur = vvVideos[vvIndex];
@@ -5235,7 +5287,9 @@
       callBridge("openVideoExternal", cur.path);
     };
     if (vvExt) vvExt.addEventListener("click", launchExternalVid);
-    if (vvFbExt) vvFbExt.addEventListener("click", launchExternalVid);
+    if (vvFbExt) vvFbExt.addEventListener("click", function () {
+      if (!playVideoInApp(vvVideos[vvIndex], false)) launchExternalVid();
+    });
     if (vvDel) vvDel.addEventListener("click", function () {
       var cur = vvVideos[vvIndex];
       if (!cur) return;

@@ -478,7 +478,7 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) : Na
                         val speedNotice = if (combinedSpeed > 0) " ($formattedSpeed/s)" else ""
                         val notifContent = "Ảnh: ${imageProcessedCount.get()}/${imageTotalCount.get()} • Video: ${videoProcessedCount.get()}/${videoTotalCount.get()}"
                         val notificationBuilder = androidx.core.app.NotificationCompat.Builder(applicationContext, "auto_backup_channel")
-                            .setSmallIcon(android.R.drawable.ic_menu_upload)
+                            .setSmallIcon(R.drawable.phosphor_thin_ic_menu_upload)
                             .setContentTitle("Đang sao lưu song song: $progressInt%$speedNotice")
                             .setContentText(safeWorkerText(notifContent, 120))
                             .setProgress(100, progressInt, false)
@@ -1332,7 +1332,7 @@ class AutoBackupWorker(appContext: Context, workerParams: WorkerParameters) : Na
             // (ongoing=false, autoCancel=true) để user biết kết quả.
             try {
                 val doneBuilder = androidx.core.app.NotificationCompat.Builder(applicationContext, "auto_backup_channel")
-                    .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                    .setSmallIcon(R.drawable.phosphor_thin_stat_sys_upload_done)
                     .setContentTitle("Sao lưu hoàn tất")
                     .setContentText("Đồng bộ đã kết thúc.")
                     .setOngoing(false)

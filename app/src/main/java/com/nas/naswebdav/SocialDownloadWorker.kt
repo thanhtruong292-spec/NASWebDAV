@@ -309,8 +309,8 @@ class SocialDownloadWorker(
         createNotificationChannel()
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(
-                if (isSuccess) android.R.drawable.stat_sys_download_done
-                else android.R.drawable.stat_notify_error
+                if (isSuccess) R.drawable.phosphor_thin_stat_sys_download_done
+                else R.drawable.phosphor_thin_stat_notify_error
             )
             .setContentTitle(title)
             .setContentText(message)

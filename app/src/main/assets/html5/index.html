@@ -37,7 +37,7 @@
   <link rel="stylesheet" href="compare-060.css" />
   <link rel="stylesheet" href="status-net-238.css" />
   <link rel="stylesheet" href="command-palette-046.css" />
-</head>
+<script src="phosphor-icons.js"></script></head>
 <body class="u438">
   <!-- TOPBAR -->
   <div class="topbar">
@@ -56,27 +56,27 @@
       <!-- Lucian UX/UI Prompt #074 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#074 -->
       <div class="u074 is-closed" id="systemLogNotifications">
         <button class="u074-bell" id="systemLogBell" type="button" aria-label="Nhật ký hệ thống" aria-haspopup="dialog" aria-controls="systemLogPanel" aria-expanded="false">
-          <span class="u074-bell-disc" aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M5.5 15V10a5.5 5.5 0 0 1 11 0v5l1.5 1.5h-14zM9 18.5a2 2 0 0 0 4 0"/></svg></span>
+          <span class="u074-bell-disc" aria-hidden="true"><svg  data-ph="bell" viewBox="0 0 256 256"></svg></span>
           <span class="u074-badge zero" id="systemLogBadge" aria-hidden="true">0</span>
         </button>
         <dialog class="u074-pan" id="systemLogPanel" aria-labelledby="systemLogTitle">
           <header class="u074-head">
             <div class="u074-heading">
-              <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5.5 15V10a5.5 5.5 0 0 1 11 0v5l1.5 1.5h-14zM9 18.5a2 2 0 0 0 4 0"/></svg>
+              <svg aria-hidden="true" data-ph="bell" viewBox="0 0 256 256"></svg>
               <div><strong id="systemLogTitle" tabindex="-1" autofocus>Nhật ký hệ thống</strong><small id="systemLogSummary">Đang tải nhật ký...</small></div>
             </div>
             <div class="u074-actions">
               <button class="u074-action" id="systemLogRefresh" type="button" aria-label="Làm mới nhật ký" title="Làm mới">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg>
               </button>
               <button class="u074-action" id="systemLogExport" type="button" aria-label="Chia sẻ crash log" title="Chia sẻ crash log">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                <svg aria-hidden="true" data-ph="share-network" viewBox="0 0 256 256"></svg>
               </button>
               <button class="u074-action is-danger" id="systemLogClear" type="button" aria-label="Xóa nhật ký hệ thống" title="Xóa nhật ký">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                <svg aria-hidden="true" data-ph="trash" viewBox="0 0 256 256"></svg>
               </button>
               <button class="u074-action" id="systemLogClose" type="button" aria-label="Đóng nhật ký" title="Đóng nhật ký">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+                <svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg>
               </button>
             </div>
           </header>
@@ -90,7 +90,7 @@
           <footer class="u074-foot">
             <span id="systemLogFoot">Chưa có nhật ký</span>
             <button class="u074-expand" id="systemLogExpand" type="button" aria-pressed="false" aria-controls="systemLogPanel">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path class="u074-maximize" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="u074-minimize" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg>
+              <svg aria-hidden="true" data-ph="arrows-out" viewBox="0 0 256 256"></svg>
               <span>Toàn màn hình</span>
             </button>
           </footer>
@@ -106,17 +106,17 @@
           <div class="u408-m" id="accountMenu" role="menu" aria-label="Tài khoản NAS" inert>
             <div class="u408-hd" role="presentation" style="--i:0"><b id="accountUser">Tài khoản NAS</b><span id="accountServer"></span></div>
             <button type="button" class="u408-it" role="menuitem" tabindex="-1" aria-describedby="accountUser accountServer" data-action="performance" style="--i:1">
-              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 13a7 7 0 1 1 14 0H2zM9 11l3-4"/></svg><span>Hiệu năng &amp; Mạng</span>
+              <svg aria-hidden="true" data-ph="gauge" viewBox="0 0 256 256"></svg><span>Hiệu năng &amp; Mạng</span>
             </button>
             <button type="button" class="u408-it" role="menuitem" tabindex="-1" data-action="appSettings" style="--i:2">
-              <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.4"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4"/></svg><span>Cài đặt Android</span>
+              <svg aria-hidden="true" data-ph="gear" viewBox="0 0 256 256"></svg><span>Cài đặt Android</span>
             </button>
             <button type="button" class="u408-it" role="menuitem" tabindex="-1" data-action="about" style="--i:3">
-              <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7"/><path d="M9 8v4M9 5.5v.1"/></svg><span>Giới thiệu phiên bản</span>
+              <svg aria-hidden="true" data-ph="info" viewBox="0 0 256 256"></svg><span>Giới thiệu phiên bản</span>
             </button>
             <div class="u408-hr" role="separator" style="--i:4"></div>
             <button type="button" class="u408-it is-out" role="menuitem" tabindex="-1" data-action="logout" style="--i:5">
-              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 3H4.5A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H7M11.5 12.5 15 9l-3.5-3.5M15 9H7.5"/></svg><span>Đăng xuất</span>
+              <svg aria-hidden="true" data-ph="arrow-square-out" viewBox="0 0 256 256"></svg><span>Đăng xuất</span>
             </button>
           </div>
         </div>
@@ -127,7 +127,7 @@
   <!-- VIEW: DASHBOARD -->
   <section id="view-dashboard">
     <div class="search-wrap">
-      <svg class="svg-ico" style="color:var(--ux-text-3);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <svg class="svg-ico" style="color:var(--ux-text-3);" data-ph="magnifying-glass" viewBox="0 0 256 256"></svg>
       <input id="searchInput" type="search" aria-label="Tìm kiếm tệp trên NAS" placeholder="Tìm kiếm tệp trên NAS..." autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
       <button class="btn-pill primary" id="searchBtn">Tìm</button>
     </div>
@@ -140,25 +140,25 @@
       </div>
       <div class="gauge-grid">
         <div class="u420 gauge" data-action="procCpu" role="button" tabindex="0">
-          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>CPU</div>
+          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" data-ph="cpu" viewBox="0 0 256 256"></svg>CPU</div>
           <div class="u426 gauge-val" id="cpuVal">--</div>
           <div class="u426 gauge-sub" id="cpuSub">--</div>
           <div class="bar-track"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
         </div>
         <div class="u420 gauge" data-action="procMem" role="button" tabindex="0">
-          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-blue);" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="14"/><line x1="10" y1="10" x2="10" y2="14"/><line x1="14" y1="10" x2="14" y2="14"/><line x1="18" y1="10" x2="18" y2="14"/></svg>RAM</div>
+          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-blue);" data-ph="cpu" viewBox="0 0 256 256"></svg>RAM</div>
           <div class="u426 gauge-val" id="ramVal">--</div>
           <div class="u426 gauge-sub" id="ramSub">--</div>
           <div class="bar-track"><div class="bar-fill" id="ramBar" style="width:0%"></div></div>
         </div>
         <div class="u420 gauge" data-action="diskProfile" role="button" tabindex="0">
-          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-orange);" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>Ổ CỨNG</div>
+          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-orange);" data-ph="hard-drives" viewBox="0 0 256 256"></svg>Ổ CỨNG</div>
           <div class="u426 gauge-val" id="diskVal">--</div>
           <div class="u426 gauge-sub" id="diskSub">--</div>
           <div class="bar-track"><div class="bar-fill" id="diskBar" style="width:0%"></div></div>
         </div>
         <div class="u420 gauge" data-action="smartDetails" role="button" tabindex="0">
-          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>S.M.A.R.T</div>
+          <div class="gauge-top"><svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" data-ph="shield-check" viewBox="0 0 256 256"></svg>S.M.A.R.T</div>
           <div class="u426 gauge-val" id="smartVal">--</div>
           <div class="u426 gauge-sub" id="smartSub">--</div>
           <div class="bar-track"><div class="bar-fill" id="smartBar" style="width:0%"></div></div>
@@ -168,7 +168,7 @@
       <div class="fan-row">
         <div>
           <div style="font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;">
-            <svg class="svg-ico" id="fanSvgIco" style="width:14px;height:14px;color:var(--ux-cyan);" viewBox="0 0 24 24"><path d="M12 12c0-3 2.5-5 5-5 2 0 3.5 1.5 3.5 3.5 0 2.5-2.5 3.5-5 3.5"/><path d="M12 12c3 0 5 2.5 5 5 0 2-1.5 3.5-3.5 3.5-2.5 0-3.5-2.5-3.5-5"/><path d="M12 12c0 3-2.5 5-5 5-2 0-3.5-1.5-3.5-3.5 0-2.5 2.5-3.5 5-3.5"/><path d="M12 12c-3 0-5-2.5-5-5 0-2 1.5-3.5 3.5-3.5 2.5 0 3.5 2.5 3.5 5"/></svg>
+            <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-cyan);" id="fanSvgIco" data-ph="fan" viewBox="0 0 256 256"></svg>
             Quạt tản nhiệt
           </div>
           <div style="font-size:11px;color:var(--ux-text-2);" class="u426" id="fanStatusText">--</div>
@@ -204,7 +204,7 @@
         <span class="card-title">TÁC VỤ NỀN</span>
         <div style="display:flex;align-items:center;gap:6px;">
           <span class="u426 badge" id="bgTasksCount" style="color:var(--ux-green);">0 đang chạy</span>
-          <span id="bgTasksChevron" style="color:var(--ux-text-2);font-size:12px;">▾</span>
+          <span id="bgTasksChevron" style="color:var(--ux-text-2);font-size:12px;"><svg data-ph="caret-down" style="width:1em;height:1em;"></svg></span>
         </div>
       </div>
       <div id="bgTasksBody"></div>
@@ -243,25 +243,25 @@
     <!-- Quick Access Grid & Toolbox Button (CHUYỂN XUỐNG DƯỚI HỆ THỐNG & GIÁM SÁT) -->
     <div class="qa-grid">
       <div class="u420 qa-item" data-action="files" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" data-ph="folder" viewBox="0 0 256 256"></svg></div>
         <div class="qa-lbl">Tệp</div>
       </div>
       <div class="u420 qa-item" data-action="photos" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" data-ph="images" viewBox="0 0 256 256"></svg></div>
         <div class="qa-lbl">Ảnh mới</div>
       </div>
       <div class="u420 qa-item" data-action="videos" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" data-ph="video" viewBox="0 0 256 256"></svg></div>
         <div class="qa-lbl">Video mới</div>
       </div>
       <div class="u420 qa-item" data-action="trash" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="trash" viewBox="0 0 256 256"></svg></div>
         <div class="qa-lbl">Thùng rác</div>
       </div>
     </div>
 
     <button class="u420 wide-btn" data-action="toolbox">
-      <svg class="svg-ico" style="color:var(--ux-cyan);" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <svg class="svg-ico" style="color:var(--ux-cyan);" data-ph="gear" viewBox="0 0 256 256"></svg>
       <span>Công cụ &amp; Cài đặt</span>
     </button>
 
@@ -272,7 +272,7 @@
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
           <span class="badge" id="storageFreshBadge" style="white-space:nowrap;">Đang tải...</span>
           <button class="btn-icon" id="refreshStorageBtn" title="Làm mới">
-            <svg class="svg-ico" style="width:14px;height:14px;" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <svg class="svg-ico" style="width:14px;height:14px;" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg>
           </button>
         </div>
       </div>
@@ -305,52 +305,52 @@
   <section id="view-apps" class="hidden">
     <div class="app-grid">
       <div class="u420 app-tile" data-action="organizer" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" data-ph="magic-wand" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Phân loại Tệp AI</div>
         <div class="app-tile-sub">Sắp xếp ảnh/video thông minh</div>
       </div>
       <div class="u420 app-tile" data-action="social" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-pink);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-pink);"><svg class="svg-ico" data-ph="cloud-arrow-down" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Tải Video MXH</div>
         <div class="app-tile-sub">TikTok, Douyin, YouTube, FB</div>
       </div>
       <div class="u420 app-tile" data-action="livestream" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="video-camera" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Ghi Live TikTok</div>
         <div class="app-tile-sub">Ghi hình trực tuyến</div>
       </div>
       <div class="u420 app-tile" data-action="backup" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" data-ph="floppy-disk" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Đồng bộ File</div>
         <div class="app-tile-sub">Auto Backup lên NAS</div>
       </div>
       <div class="u420 app-tile" data-action="duplicate" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" data-ph="copy" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Quét Trùng Lặp</div>
         <div class="app-tile-sub">Tìm &amp; dọn ảnh/video trùng</div>
       </div>
       <div class="u420 app-tile" data-action="usbImport" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2v14"/><polyline points="8 6 12 2 16 6"/><rect x="6" y="16" width="12" height="5" rx="2"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" data-ph="usb" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Nhập từ USB</div>
         <div class="app-tile-sub">Chép dữ liệu USB vào NAS</div>
       </div>
       <div class="u420 app-tile" data-action="guest" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-yellow);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-yellow);"><svg class="svg-ico" data-ph="key" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Khách WebDAV</div>
         <div class="app-tile-sub">Cấp quyền truy cập tạm thời</div>
       </div>
       <div class="u420 app-tile" data-action="screenRecord" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="video-camera" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Quay màn hình</div>
         <div class="app-tile-sub">Lưu trực tiếp lên NAS</div>
       </div>
       <div class="u420 app-tile" data-action="files" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" data-ph="folder" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Quản lý Tệp</div>
         <div class="app-tile-sub">Duyệt tệp, xem ảnh &amp; phát video</div>
       </div>
       <div class="u420 app-tile" data-action="toolbox" role="button" tabindex="0">
-        <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
+        <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" data-ph="gear" viewBox="0 0 256 256"></svg></div>
         <div class="app-tile-title">Hộp công cụ NAS</div>
         <div class="app-tile-sub">Samba, Docker, Lịch ngủ, Log</div>
       </div>
@@ -364,7 +364,7 @@
       <div class="card-header">
         <span class="card-title">TRẠNG THÁI DỊCH VỤ &amp; UPTIME</span>
       </div>
-      <div class="u238-banner"><span>● Đang kiểm tra dịch vụ...</span></div>
+      <div class="u238-banner"><span><svg data-ph="info" style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;"></svg>Đang kiểm tra dịch vụ...</span></div>
       <div class="u238-list"></div>
       <div class="u238-tip">Chạm vào vạch bất kỳ để xem chi tiết từng mốc</div>
       <div id="u198SystemHost"></div>
@@ -393,49 +393,49 @@
           <div class="list-title">Auto Backup &amp; Đồng bộ</div>
           <div class="list-sub" id="backupStatusSub">Đồng bộ tự động ảnh &amp; video lên NAS</div>
         </div>
-        <span class="badge">Mở ▸</span>
+        <span class="badge">Mở <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="diskProfile" role="button" tabindex="0">
         <div>
           <div class="list-title">Hồ sơ Ổ đĩa &amp; S.M.A.R.T</div>
           <div class="u426 list-sub" id="sysSmartLine">--</div>
         </div>
-        <span class="badge">Chi tiết ▸</span>
+        <span class="badge">Chi tiết <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="performance" role="button" tabindex="0">
         <div>
           <div class="list-title">OMV &amp; Tài nguyên Hệ thống</div>
           <div class="list-sub" id="sysOmvLine">--</div>
         </div>
-        <span class="badge">Xem ▸</span>
+        <span class="badge">Xem <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="smb" role="button" tabindex="0">
         <div>
           <div class="list-title">Chia sẻ Samba (SMB)</div>
           <div class="list-sub">Quản lý chia sẻ mạng nội bộ</div>
         </div>
-        <span class="badge">Mở ▸</span>
+        <span class="badge">Mở <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="docker" role="button" tabindex="0">
         <div>
           <div class="list-title">Docker &amp; Container</div>
           <div class="list-sub">Trạng thái container trên NAS</div>
         </div>
-        <span class="badge">Xem ▸</span>
+        <span class="badge">Xem <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="logs" role="button" tabindex="0">
         <div>
           <div class="list-title">Nhật ký Hệ thống NAS</div>
           <div class="list-sub">Log sự kiện, cảnh báo &amp; lỗi</div>
         </div>
-        <span class="badge">Xem ▸</span>
+        <span class="badge">Xem <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="toolbox" role="button" tabindex="0">
         <div>
           <div class="list-title">Hộp công cụ NAS đầy đủ</div>
           <div class="list-sub">Lịch ngủ, Băng thông, Sao lưu cấu hình, USB</div>
         </div>
-        <span class="badge">Mở ▸</span>
+        <span class="badge">Mở <svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
     </div>
 
@@ -484,19 +484,19 @@
     <div class="card">
       <div class="list-item" data-action="performance" role="button" tabindex="0">
         <div><div class="list-title">Hiệu năng ứng dụng</div><div class="list-sub">Độ trễ, tốc độ truyền tải</div></div>
-        <span class="badge">▸</span>
+        <span class="badge"><svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="appSettings" role="button" tabindex="0">
         <div><div class="list-title">Cài đặt ứng dụng Android</div><div class="list-sub">Quyền lưu trữ, pin, thông báo</div></div>
-        <span class="badge">▸</span>
+        <span class="badge"><svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="about" role="button" tabindex="0">
         <div><div class="list-title">Giới thiệu phiên bản</div><div class="list-sub" id="moreVersion">--</div></div>
-        <span class="badge">▸</span>
+        <span class="badge"><svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
       <div class="list-item" data-action="logout" role="button" tabindex="0">
         <div><div class="list-title" style="color:var(--ux-red);">Đăng xuất</div><div class="list-sub">Xóa phiên hiện tại và quay lại màn hình đăng nhập</div></div>
-        <span class="badge" style="color:var(--ux-red);">▸</span>
+        <span class="badge" style="color:var(--ux-red);"><svg data-ph="caret-right" style="width:1em;height:1em;"></svg></span>
       </div>
     </div>
   </section>
@@ -514,7 +514,7 @@
         </div>
         <span class="files-count-badge" id="filesCountBadge">…</span>
         <button type="button" class="files-act-btn is-icon" id="filesHeaderToggle" aria-controls="filesHeaderTools" aria-expanded="true" aria-label="Thu gọn phần đầu" title="Thu gọn phần đầu">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+          <svg class="svg-ico" aria-hidden="true" data-ph="caret-up" viewBox="0 0 256 256"></svg>
         </button>
       </div>
       <div id="trashBanner" class="trash-banner hidden">
@@ -526,7 +526,7 @@
       </div>
       <div id="filesHeaderTools">
         <div class="search-wrap" style="margin-bottom:7px;">
-          <svg class="svg-ico" style="color:var(--ux-text-3);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg class="svg-ico" style="color:var(--ux-text-3);" data-ph="magnifying-glass" viewBox="0 0 256 256"></svg>
           <input id="fileSearchInput" type="search" aria-label="Lọc hoặc tìm tệp" placeholder="Lọc nhanh hoặc Enter tìm toàn NAS..." autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
         </div>
         <div class="files-filter-bar">
@@ -539,10 +539,10 @@
           </div>
           <div class="files-act-right" id="filesActionsBar">
             <button type="button" class="files-act-btn is-icon" id="fileSelectBtn" title="Chọn nhiều tệp" aria-label="Chọn nhiều tệp" aria-pressed="false">
-              <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <svg class="svg-ico" aria-hidden="true" data-ph="selection-all" viewBox="0 0 256 256"></svg>
             </button>
             <button type="button" class="files-act-btn is-icon" id="fileViewToggleBtn" title="Đổi chế độ hiển thị" aria-label="Đổi chế độ hiển thị">
-              <svg class="svg-ico" id="fileViewToggleIco" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <svg class="svg-ico" id="fileViewToggleIco" aria-hidden="true" data-ph="squares-four" viewBox="0 0 256 256"></svg>
               <span class="sr-only" id="fileViewToggleText">Lưới lớn</span>
             </button>
           </div>
@@ -559,22 +559,22 @@
       <button type="button" class="u178-btn u178-all" id="batchSelectAllBtn" aria-label="Chọn tất cả" aria-pressed="false" title="Chọn các mục đang hiển thị">Tất cả</button>
       <div class="u178-actions">
         <button type="button" class="u178-btn primary hidden" id="batchRestoreBtn" aria-label="Khôi phục" title="Khôi phục">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          <svg class="svg-ico" aria-hidden="true" data-ph="clock-counter-clockwise" viewBox="0 0 256 256"></svg>
           <span>Khôi phục</span>
         </button>
         <button type="button" class="u178-btn" id="batchShareBtn" aria-label="Chia sẻ" title="Chia sẻ">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <svg class="svg-ico" aria-hidden="true" data-ph="share-network" viewBox="0 0 256 256"></svg>
           <span>Chia sẻ</span>
         </button>
         <button type="button" class="u178-btn primary" id="batchDownloadBtn" aria-label="Tải về" title="Tải về">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <svg class="svg-ico" aria-hidden="true" data-ph="download-simple" viewBox="0 0 256 256"></svg>
           <span>Tải về</span>
         </button>
         <button type="button" class="u178-btn danger" id="batchDeleteBtn" aria-label="Xóa" title="Xóa">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+          <svg class="svg-ico" aria-hidden="true" data-ph="trash" viewBox="0 0 256 256"></svg>
           <span>Xóa</span>
         </button>
-        <button type="button" class="u178-btn u178-close" id="batchCancelBtn" aria-label="Hủy chọn nhiều" title="Hủy chọn"><svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button type="button" class="u178-btn u178-close" id="batchCancelBtn" aria-label="Hủy chọn nhiều" title="Hủy chọn"><svg class="svg-ico" aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
     </div>
     <div id="filesContainer"></div>
@@ -589,15 +589,15 @@
     <div class="u475" id="fileCreatePopover">
       <div class="u475-sh">
         <button type="button" class="u475-tg" aria-label="Tạo mới" title="Tạo mới" aria-haspopup="menu" aria-controls="fileCreateMenu" aria-expanded="false">
-          <span class="u475-pi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+          <span class="u475-pi" aria-hidden="true"><svg  data-ph="plus" viewBox="0 0 256 256"></svg></span>
         </button>
         <div class="u475-mn" id="fileCreateMenu" role="menu" aria-label="Tạo mới" inert>
           <span class="u475-hl" aria-hidden="true"></span>
           <button type="button" class="u475-it" role="menuitem" id="fileUploadBtn" tabindex="-1" style="--u475-i:0">
-            <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></i>Tải lên
+            <i aria-hidden="true"><svg  data-ph="cloud-arrow-up" viewBox="0 0 256 256"></svg></i>Tải lên
           </button>
           <button type="button" class="u475-it" role="menuitem" id="fileNewFolderBtn" tabindex="-1" style="--u475-i:1">
-            <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5Z"/></svg></i>Tạo thư mục
+            <i aria-hidden="true"><svg  data-ph="folder-plus" viewBox="0 0 256 256"></svg></i>Tạo thư mục
           </button>
         </div>
       </div>
@@ -606,7 +606,7 @@
 
   <!-- FILE ACTION MENU MODAL -->
   <div class="ux-modal-backdrop hidden" id="fileActionModal">
-    <div class="ux-modal" style="max-width:440px;">
+    <div class="ux-modal">
       <!-- Header -->
       <div class="card-header" style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.14);">
         <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
@@ -617,32 +617,32 @@
             <div id="modalFileMeta" style="font-size:11.5px;color:var(--ux-text-2);margin-top:2px;">--</div>
           </div>
         </div>
-        <button class="zoom-btn icon-sq" id="modalCancelBtn" aria-label="Đóng" title="Đóng" style="margin-left:8px;"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button class="zoom-btn icon-sq" id="modalCancelBtn" aria-label="Đóng" title="Đóng" style="margin-left:8px;"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
 
       <!-- Quick Action 4 Buttons -->
       <div class="f-act-grid">
         <button class="f-act-btn" id="modalOpenBtn">
           <div class="f-act-ico" style="background:rgba(56,189,248,0.15);color:var(--ux-cyan);">
-            <svg class="svg-ico" viewBox="0 0 24 24" style="width:20px;height:20px;"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <svg class="svg-ico" style="width:20px;height:20px;" data-ph="file" viewBox="0 0 256 256"></svg>
           </div>
           <span class="f-act-lbl" id="modalOpenLbl">Mở tệp</span>
         </button>
         <button class="f-act-btn" id="modalDownloadBtn">
           <div class="f-act-ico" style="background:rgba(52,211,153,0.15);color:var(--ux-emerald);">
-            <svg class="svg-ico" viewBox="0 0 24 24" style="width:20px;height:20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <svg class="svg-ico" style="width:20px;height:20px;" data-ph="download-simple" viewBox="0 0 256 256"></svg>
           </div>
           <span class="f-act-lbl">Tải về</span>
         </button>
         <button class="f-act-btn" id="modalShareBtn">
           <div class="f-act-ico" style="background:rgba(167,139,250,0.15);color:var(--ux-purple);">
-            <svg class="svg-ico" viewBox="0 0 24 24" style="width:20px;height:20px;"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <svg class="svg-ico" style="width:20px;height:20px;" data-ph="share-network" viewBox="0 0 256 256"></svg>
           </div>
           <span class="f-act-lbl">Chia sẻ</span>
         </button>
         <button class="f-act-btn danger" id="modalDeleteBtn">
           <div class="f-act-ico" style="background:rgba(244,63,94,0.15);color:var(--ux-rose);">
-            <svg class="svg-ico" viewBox="0 0 24 24" style="width:20px;height:20px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            <svg class="svg-ico" style="width:20px;height:20px;" data-ph="trash" viewBox="0 0 256 256"></svg>
           </div>
           <span class="f-act-lbl">Xóa</span>
         </button>
@@ -653,49 +653,49 @@
         <!-- Khôi phục từ Thùng rác (chỉ hiện trong .trash) -->
         <div class="file-action-item hidden" id="fActRestoreRow">
           <div class="file-action-icon" style="color:var(--ux-emerald);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            <svg class="svg-ico" data-ph="clock-counter-clockwise" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Khôi phục về vị trí gốc</div>
             <div class="file-action-sub">Đưa mục này ra khỏi Thùng rác trở lại thư mục ban đầu</div>
           </div>
-          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          <svg class="svg-ico file-action-arr" data-ph="caret-right" viewBox="0 0 256 256"></svg>
         </div>
 
         <!-- Giải nén ZIP tại NAS (chỉ hiện với file .zip) -->
         <div class="file-action-item hidden" id="fActUnzipRow">
           <div class="file-action-icon" style="color:var(--ux-purple);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M12 12v7"/><polyline points="9 16 12 19 15 16"/></svg>
+            <svg class="svg-ico" data-ph="archive" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Giải nén tại NAS</div>
             <div class="file-action-sub">Giải nén trực tiếp sang thư mục cùng tên trên NAS</div>
           </div>
-          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          <svg class="svg-ico file-action-arr" data-ph="caret-right" viewBox="0 0 256 256"></svg>
         </div>
 
         <!-- Nén thư mục thành ZIP tại NAS (chỉ hiện với thư mục) -->
         <div class="file-action-item hidden" id="fActZipRow">
           <div class="file-action-icon" style="color:var(--ux-purple);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+            <svg class="svg-ico" data-ph="archive" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Nén ZIP tại NAS</div>
             <div class="file-action-sub">Tạo tệp nén .zip nhanh bằng máy chủ NAS</div>
           </div>
-          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          <svg class="svg-ico file-action-arr" data-ph="caret-right" viewBox="0 0 256 256"></svg>
         </div>
 
         <!-- Đổi tên -->
         <div class="file-action-item" id="fActRenameToggle">
           <div class="file-action-icon" style="color:var(--ux-amber);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+            <svg class="svg-ico" data-ph="pencil-simple" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Đổi tên tệp</div>
             <div class="file-action-sub">Thay đổi tên hiển thị trên máy chủ NAS</div>
           </div>
-          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          <svg class="svg-ico file-action-arr" data-ph="caret-right" viewBox="0 0 256 256"></svg>
         </div>
 
         <!-- Inline Rename Input Box -->
@@ -711,7 +711,7 @@
         <!-- Chọn tệp này (Kích hoạt chế độ chọn nhiều) -->
         <div class="file-action-item" id="fActSelectRow">
           <div class="file-action-icon" style="color:var(--ux-cyan);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <svg class="svg-ico" data-ph="selection-all" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Chọn tệp này</div>
@@ -722,15 +722,15 @@
         <!-- Sao chép liên kết -->
         <div class="file-action-item" id="fActCopyLinkRow">
           <div class="file-action-icon" style="color:var(--ux-purple);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <svg class="svg-ico" data-ph="link" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Sao chép liên kết WebDAV</div>
             <div class="file-action-sub">Lưu đường dẫn trực tiếp vào bộ nhớ tạm</div>
           </div>
           <span class="u008-btn" id="fActCopyBadge" aria-hidden="true" style="pointer-events:none;min-height:28px;padding:0 8px;font-size:11px;">
-            <svg class="u008-ico-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            <svg class="u008-ico-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5 9.5-9.5"/></svg>
+            <svg class="u008-ico-copy" data-ph="copy" viewBox="0 0 256 256"></svg>
+            <svg class="u008-ico-check" data-ph="check" viewBox="0 0 256 256"></svg>
             <span class="u008-lbl">Chép</span>
           </span>
         </div>
@@ -738,13 +738,13 @@
         <!-- Thông tin chi tiết -->
         <div class="file-action-item" id="fActDetailsToggle">
           <div class="file-action-icon" style="color:var(--ux-text-2);">
-            <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <svg class="svg-ico" data-ph="info" viewBox="0 0 256 256"></svg>
           </div>
           <div class="file-action-text">
             <div class="file-action-title">Thông tin chi tiết</div>
             <div class="file-action-sub" id="fActDetailsSummary">Xem đường dẫn đầy đủ, dung lượng và thời gian</div>
           </div>
-          <svg class="svg-ico file-action-arr" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          <svg class="svg-ico file-action-arr" data-ph="caret-right" viewBox="0 0 256 256"></svg>
         </div>
 
         <!-- Inline Details Container -->
@@ -761,13 +761,16 @@
   <!-- SYSTEM PROCESSES MODAL (CPU / RAM) -->
   <div class="ux-modal-backdrop hidden" id="processModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" id="procModalTitle">TIẾN TRÌNH CPU / RAM</span>
-        <div style="display:flex;gap:6px;align-items:center;">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="cpu" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" id="procModalTitle">TIẾN TRÌNH CPU / RAM</span>
+        </div>
+        <div class="u336-hd-actions">
           <button class="zoom-btn" id="procSortCpuBtn">CPU</button>
           <button class="zoom-btn" id="procSortMemBtn">RAM</button>
-          <button class="zoom-btn icon-sq" id="procRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="zoom-btn icon-sq" id="procCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          <button class="zoom-btn icon-sq" id="procRefreshBtn" aria-label="Làm mới"><svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></button>
+          <button class="zoom-btn icon-sq" id="procCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
       <div id="procListContainer"></div>
@@ -777,15 +780,18 @@
   <!-- S.M.A.R.T MODAL -->
   <div class="ux-modal-backdrop hidden" id="smartModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;flex-wrap:nowrap;">
-        <span class="card-title" style="white-space:nowrap;">S.M.A.R.T</span>
-        <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="shield-check" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">S.M.A.R.T</span>
+        </div>
+        <div class="u336-hd-actions">
           <div class="u047-seg" role="tablist" aria-label="Chế độ xem S.M.A.R.T">
             <button type="button" class="zoom-btn active" id="smartTabSummaryBtn">Tổng quan</button>
             <button type="button" class="zoom-btn" id="smartTabRawBtn">Kỹ thuật</button>
           </div>
-          <button class="zoom-btn icon-sq" id="smartRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="zoom-btn icon-sq" id="smartCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          <button class="zoom-btn icon-sq" id="smartRefreshBtn" aria-label="Làm mới"><svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></button>
+          <button class="zoom-btn icon-sq" id="smartCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
       <div id="smartCleanSummary"></div>
@@ -795,17 +801,15 @@
 
   <!-- TOOLBOX MODAL (DẠNG THẺ CARD GRID HIỆN ĐẠI) -->
   <div class="ux-modal-backdrop hidden" id="toolboxModal">
-    <div class="ux-modal" style="max-width:520px;">
-      <div class="card-header" style="margin-bottom:12px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="qa-ico-box" style="width:28px;height:28px;color:var(--ux-cyan);background:rgba(34,211,238,0.12);">
-            <svg class="svg-ico" style="width:16px;height:16px;" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-          </div>
+    <div class="ux-modal">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="gear" viewBox="0 0 256 256"></svg></div>
           <span class="card-title">HỘP CÔNG CỤ NAS</span>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;">
+        <div class="u336-hd-actions">
           <button type="button" class="zoom-btn" data-open-palette style="color:var(--ux-cyan);" title="Tìm nhanh công cụ (Ctrl+K)">⌘ Tìm nhanh</button>
-          <button class="zoom-btn icon-sq" id="toolboxCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          <button class="zoom-btn icon-sq" id="toolboxCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
 
@@ -813,7 +817,7 @@
       <div style="background:rgba(9,14,28,0.72);border:1px solid rgba(148,163,184,0.15);border-radius:var(--ux-radius-inner);padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);">
         <div style="display:flex;align-items:center;gap:10px;">
           <div class="qa-ico-box" style="color:var(--ux-cyan);background:rgba(34,211,238,0.12);width:34px;height:34px;">
-            <svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.41-2.3.41-4.02 0-3.1-1.63-5.23-4.2-5.78"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.9.57-3"/><path d="M14 13.12c0 2.38 0 4.38.74 6.88"/><path d="M19 12a7 7 0 0 0-1.5-4.33"/><path d="M9.88 5.4a6 6 0 0 1 4.24 0"/><path d="M12 6a4 4 0 0 1 3.5 2"/></svg>
+            <svg class="svg-ico" data-ph="info" viewBox="0 0 256 256"></svg>
           </div>
           <div>
             <div style="font-size:13px;font-weight:700;color:var(--ux-text);">Khóa vân tay / Sinh trắc học</div>
@@ -826,97 +830,97 @@
       <!-- Grid các thẻ công cụ 2 cột -->
       <div class="app-grid" style="gap:8px;">
         <div class="u420 app-tile" data-tbact="backup" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" data-ph="floppy-disk" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Auto Backup</div>
           <div class="app-tile-sub">Sao lưu ảnh/video lên NAS</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="duplicate" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" data-ph="copy" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Dọn Trùng Lặp</div>
           <div class="app-tile-sub">Động cơ Rust 3 tầng</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="livestream" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="video-camera" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Ghi Livestream</div>
           <div class="app-tile-sub">TikTok, FB, YouTube</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="usbImport" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 2v14"/><polyline points="8 6 12 2 16 6"/><rect x="6" y="16" width="12" height="5" rx="2"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" data-ph="usb" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Nhập từ USB</div>
           <div class="app-tile-sub">Chép trực tiếp vào NAS</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="smb" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" data-ph="share-network" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Chia sẻ Samba</div>
           <div class="app-tile-sub">Mạng Windows / Mac</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="docker" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" data-ph="shipping-container" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Docker Container</div>
           <div class="app-tile-sub">Start / Stop container</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="logs" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" data-ph="file-text" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Nhật Ký NAS</div>
           <div class="app-tile-sub">Log cảnh báo &amp; lỗi</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="nasBackup" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-yellow);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-yellow);"><svg class="svg-ico" data-ph="floppy-disk" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Sao Lưu Cấu Hình</div>
           <div class="app-tile-sub">Backup hệ thống NAS</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="sleepSchedule" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-pink);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-pink);"><svg class="svg-ico" data-ph="moon-stars" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Lịch Ngủ Tiết Kiệm</div>
           <div class="app-tile-sub">Tắt/ngủ NAS ban đêm</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="bandwidth" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-cyan);"><svg class="svg-ico" data-ph="chart-line" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Giới Hạn Tốc Độ</div>
           <div class="app-tile-sub">Băng thông tải lên</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="download" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-green);"><svg class="svg-ico" data-ph="magnet" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Tải qBittorrent</div>
           <div class="app-tile-sub">Tải link &amp; torrent</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="lanWhitelist" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-purple);"><svg class="svg-ico" data-ph="shield" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">LAN Whitelist</div>
           <div class="app-tile-sub">Dải IP tin cậy</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="failedUploads" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="warning" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Tệp Tải Lỗi</div>
           <div class="app-tile-sub">Xem &amp; thử lại file hỏng</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="photos" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-blue);"><svg class="svg-ico" data-ph="images" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Ảnh Mới Nhất</div>
           <div class="app-tile-sub">Xem ảnh vừa đồng bộ</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="videos" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-orange);"><svg class="svg-ico" data-ph="video" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Video Gần Đây</div>
           <div class="app-tile-sub">Xem video trên NAS</div>
         </div>
 
         <div class="u420 app-tile" data-tbact="trash" role="button" tabindex="0">
-          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></div>
+          <div class="qa-ico-box" style="color:var(--ux-red);"><svg class="svg-ico" data-ph="trash" viewBox="0 0 256 256"></svg></div>
           <div class="app-tile-title">Thùng Rác</div>
           <div class="app-tile-sub">Khôi phục hoặc dọn dẹp</div>
         </div>
@@ -927,9 +931,12 @@
   <!-- AUTO BACKUP MODAL -->
   <div class="ux-modal-backdrop hidden" id="autoBackupModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title">AUTO BACKUP &amp; ĐỒNG BỘ</span>
-        <button class="zoom-btn icon-sq" id="abCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="floppy-disk" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">AUTO BACKUP &amp; ĐỒNG BỘ</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="abCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div class="list-item">
         <div><div class="list-title">Tự động sao lưu định kỳ (12h)</div><div class="list-sub">Chạy ngầm khi sạc &amp; kết nối Wi-Fi</div></div>
@@ -948,15 +955,15 @@
         </div>
         <div class="seg-tabs" id="abModeGroup" style="margin-bottom:10px;">
           <button type="button" class="seg-btn ab-mode-btn active" data-mode="both" style="display:flex;align-items:center;justify-content:center;gap:5px;">
-            <svg class="svg-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            <svg class="svg-ico" style="width:13px;height:13px;" data-ph="images" viewBox="0 0 256 256"></svg>
             <span>Ảnh &amp; Video</span>
           </button>
           <button type="button" class="seg-btn ab-mode-btn" data-mode="image" style="display:flex;align-items:center;justify-content:center;gap:5px;">
-            <svg class="svg-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <svg class="svg-ico" style="width:13px;height:13px;" data-ph="image" viewBox="0 0 256 256"></svg>
             <span>Chỉ ảnh</span>
           </button>
           <button type="button" class="seg-btn ab-mode-btn" data-mode="video" style="display:flex;align-items:center;justify-content:center;gap:5px;">
-            <svg class="svg-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>
+            <svg class="svg-ico" style="width:13px;height:13px;" data-ph="video" viewBox="0 0 256 256"></svg>
             <span>Chỉ video</span>
           </button>
         </div>
@@ -969,14 +976,14 @@
           <div class="u080-o" style="--d:150px;--t:24deg"></div>
           <div class="u080-o" style="--d:100px;--t:-58deg"></div>
           <span class="u080-wave"></span>
-          <span class="u080-core"><svg viewBox="0 0 34 34"><path d="M9 17.5l5.5 5.5L25.5 12"/></svg></span>
+          <span class="u080-core"><svg data-ph="check" aria-hidden="true"></svg></span>
         </div>
         <div class="u080-msg" role="status"><div class="u080-t"><b></b></div><p class="u080-sub"></p></div>
       </div>
       <div class="gauge-grid" id="abStorageBox" style="margin-bottom:10px;">
         <div class="u420 gauge" style="cursor:default;">
           <div class="gauge-top">
-            <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-cyan);" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-cyan);" data-ph="battery-full" viewBox="0 0 256 256"></svg>
             <span>BỘ NHỚ MÁY</span>
           </div>
           <div class="u426 gauge-val" id="abStorageText">--</div>
@@ -985,7 +992,7 @@
         </div>
         <div class="u420 gauge" style="cursor:default;">
           <div class="gauge-top">
-            <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            <svg class="svg-ico" style="width:14px;height:14px;color:var(--ux-green);" data-ph="check" viewBox="0 0 256 256"></svg>
             <span>ĐÃ GIẢI PHÓNG</span>
           </div>
           <div class="u426 gauge-val" id="abFreedTotalLine" style="color:var(--ux-green);">0 B</div>
@@ -1005,7 +1012,7 @@
         <div id="abImageRow" style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.1);">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ux-cyan);">
             <span style="display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;">
-              <svg class="svg-ico" style="width:13px;height:13px;color:var(--ux-cyan);" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <svg class="svg-ico" style="width:13px;height:13px;color:var(--ux-cyan);" data-ph="image" viewBox="0 0 256 256"></svg>
               <span id="abImageFile" style="overflow:hidden;text-overflow:ellipsis;">Ảnh: Đang đợi...</span>
             </span>
             <span class="u426" id="abImageSpeed" style="font-variant-numeric:tabular-nums;font-weight:700;">--</span>
@@ -1022,7 +1029,7 @@
         <div id="abVideoRow" style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(148,163,184,0.1);">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ux-yellow);">
             <span style="display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;">
-              <svg class="svg-ico" style="width:13px;height:13px;color:var(--ux-yellow);" viewBox="0 0 24 24"><rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/></svg>
+              <svg class="svg-ico" style="width:13px;height:13px;color:var(--ux-yellow);" data-ph="copy" viewBox="0 0 256 256"></svg>
               <span id="abVideoFile" style="overflow:hidden;text-overflow:ellipsis;">Video: Đang đợi...</span>
             </span>
             <span class="u426" id="abVideoSpeed" style="font-variant-numeric:tabular-nums;font-weight:700;">--</span>
@@ -1077,9 +1084,12 @@
   <!-- SAMBA MODAL -->
   <div class="ux-modal-backdrop hidden" id="smbModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title">CHIA SẺ SAMBA (SMB)</span>
-        <button class="zoom-btn icon-sq" id="smbCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="share-network" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">CHIA SẺ SAMBA (SMB)</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="smbCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div class="list-item">
         <div><div class="list-title">Trạng thái dịch vụ Samba</div><div class="list-sub" id="smbSubText">Đang kiểm tra...</div></div>
@@ -1095,11 +1105,14 @@
   <!-- DOCKER MODAL -->
   <div class="ux-modal-backdrop hidden" id="dockerModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title">DOCKER &amp; CONTAINER</span>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button class="zoom-btn icon-sq" id="dockerRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="zoom-btn icon-sq" id="dockerCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="shipping-container" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">DOCKER &amp; CONTAINER</span>
+        </div>
+        <div class="u336-hd-actions">
+          <button class="zoom-btn icon-sq" id="dockerRefreshBtn" aria-label="Làm mới"><svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></button>
+          <button class="zoom-btn icon-sq" id="dockerCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
       <div id="dockerListContainer"></div>
@@ -1109,15 +1122,18 @@
   <!-- LIVESTREAM RECORD MODAL -->
   <div class="ux-modal-backdrop hidden" id="livestreamModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;flex-wrap:nowrap;">
-        <span class="card-title" style="white-space:nowrap;">LIVESTREAM</span>
-        <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" style="color:var(--ux-red);background:rgba(239,83,80,0.12);"><svg class="svg-ico" data-ph="video-camera" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title">LIVESTREAM</span>
+        </div>
+        <div class="u336-hd-actions">
           <div class="u047-seg" role="tablist" aria-label="Chế độ Livestream">
             <button type="button" class="zoom-btn active" id="liveTabRecordBtn">Ghi link</button>
             <button type="button" class="zoom-btn" id="liveTabWatchBtn">Theo dõi</button>
           </div>
-          <button class="zoom-btn icon-sq" id="liveRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="zoom-btn icon-sq" id="liveCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          <button class="zoom-btn icon-sq" id="liveRefreshBtn" aria-label="Làm mới"><svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></button>
+          <button class="zoom-btn icon-sq" id="liveCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
 
@@ -1165,11 +1181,14 @@
   <!-- UNIFIED SUB-UI MODAL (Guest, Social, Perf, Whitelist, Bandwidth, NasBackup, FailedUploads, USB) -->
   <div class="ux-modal-backdrop hidden" id="subUiModal">
     <div class="ux-modal">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" id="subUiTitle">--</span>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button class="zoom-btn icon-sq" id="subUiRefreshBtn" aria-label="Làm mới"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-          <button class="zoom-btn icon-sq" id="subUiCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" id="subUiIco"><svg class="svg-ico" data-ph="info" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" id="subUiTitle">--</span>
+        </div>
+        <div class="u336-hd-actions">
+          <button class="zoom-btn icon-sq" id="subUiRefreshBtn" aria-label="Làm mới"><svg aria-hidden="true" data-ph="arrows-counter-clockwise" viewBox="0 0 256 256"></svg></button>
+          <button class="zoom-btn icon-sq" id="subUiCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
       <div id="subUiBody"></div>
@@ -1177,8 +1196,8 @@
   </div>
 
   <!-- DUPLICATE MEDIA PREVIEW MODAL (LIGHTBOX) -->
-  <div class="ux-modal-backdrop hidden" id="dupPreviewModal" style="z-index:9999;">
-    <div class="ux-modal" style="padding:12px;">
+  <div class="ux-modal-backdrop hidden" id="dupPreviewModal" data-u336-detent="full" style="z-index:9999;">
+    <div class="ux-modal">
       <div class="card-header" style="margin-bottom:8px;align-items:flex-start;">
         <div style="flex:1;min-width:0;padding-right:8px;">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
@@ -1188,7 +1207,7 @@
           <div class="card-title" id="dupPrevTitle" style="font-size:13px;word-break:break-all;line-height:1.3;">--</div>
           <div class="list-sub" id="dupPrevFolder" style="font-size:10.5px;margin-top:2px;">--</div>
         </div>
-        <button class="zoom-btn icon-sq" id="dupPrevCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button class="zoom-btn icon-sq" id="dupPrevCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div id="dupPrevMediaBox" style="width:100%;aspect-ratio:4/3;max-height:520px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, #0f172a 0%, #090e1a 100%);border:1px solid rgba(148,163,184,0.15);border-radius:var(--ux-radius-inner);overflow:hidden;position:relative;margin-bottom:10px;">
         <div id="dupPrevLoading" style="position:absolute;z-index:4;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--ux-text-2);font-size:12px;">
@@ -1201,10 +1220,10 @@
         <div id="dupPrevFallback" class="hidden" style="position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,0.92);text-align:center;">
           <div id="dupPrevFallbackThumb" style="position:absolute;top:0;left:0;right:0;bottom:0;background-size:cover;background-position:center;filter:blur(6px) brightness(0.4);opacity:0.6;z-index:1;"></div>
           <div style="position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:90%;">
-            <div id="dupPrevFallbackIcon" style="font-size:36px;line-height:1;">🎬</div>
+            <div id="dupPrevFallbackIcon" style="font-size:36px;line-height:1;"><svg data-ph="video" style="width:1em;height:1em;"></svg></div>
             <div id="dupPrevFallbackMsg" style="font-size:12.5px;font-weight:700;color:var(--ux-text);line-height:1.4;">Video định dạng nâng cao</div>
             <div id="dupPrevFallbackSub" style="font-size:11px;color:var(--ux-text-2);max-width:260px;">Trình phát Native hỗ trợ đầy đủ tăng tốc phần cứng & âm thanh đa kênh.</div>
-            <button type="button" class="btn-pill primary" id="dupPrevFallbackActionBtn" style="font-size:12px;padding:7px 16px;margin-top:4px;box-shadow:0 0 16px rgba(56,189,248,0.4);">▶ Xem ngay</button>
+            <button type="button" class="btn-pill primary" id="dupPrevFallbackActionBtn" style="font-size:12px;padding:7px 16px;margin-top:4px;box-shadow:0 0 16px rgba(56,189,248,0.4);"><svg data-ph="play" style="width:1em;height:1em;vertical-align:-0.12em;"></svg> Xem ngay</button>
           </div>
         </div>
       </div>
@@ -1229,16 +1248,19 @@
 
   <!-- CONFIRM DUPLICATE DELETE MODAL -->
   <div class="ux-modal-backdrop hidden" id="dupConfirmModal" style="z-index:9998;">
-    <div class="ux-modal" style="max-width:380px;">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" style="color:var(--ux-red);">XÁC NHẬN XÓA TỆP TRÙNG LẶP</span>
-        <button class="zoom-btn icon-sq" id="dupConfirmCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <div class="ux-modal">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" style="color:var(--ux-red);background:rgba(239,83,80,0.12);"><svg class="svg-ico" data-ph="trash" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" style="color:var(--ux-red);">XÁC NHẬN XÓA TỆP TRÙNG LẶP</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="dupConfirmCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div id="dupConfirmMsg" style="font-size:12.5px;line-height:1.5;color:var(--ux-text);margin-bottom:10px;">
         --
       </div>
       <div style="font-size:11px;color:var(--ux-green);background:rgba(102,187,106,0.12);padding:8px 10px;border-radius:6px;margin-bottom:12px;border:1px solid rgba(102,187,106,0.25);">
-        ✓ Đảm bảo an toàn: Mỗi nhóm trùng lặp sẽ luôn giữ lại 1 bản gốc nguyên vẹn trên NAS.
+        <svg data-ph="check" style="width:1em;height:1em;"></svg> Đảm bảo an toàn: Mỗi nhóm trùng lặp sẽ luôn giữ lại 1 bản gốc nguyên vẹn trên NAS.
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button class="btn-pill" id="dupConfirmCancelBtn">Hủy</button>
@@ -1249,18 +1271,19 @@
 
   <!-- AUTO-CLEAN ALL DUPLICATES CONFIRM MODAL -->
   <div class="ux-modal-backdrop hidden" id="dupAutoCleanModal" style="z-index:9998;">
-    <div class="ux-modal" style="max-width:390px;border-color:rgba(16,185,129,0.35);">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" style="color:var(--ux-green);display:flex;align-items:center;gap:6px;">
-          <span>⚡</span> TỰ ĐỘNG DỌN DẸP TOÀN BỘ
-        </span>
-        <button class="zoom-btn icon-sq" id="dupAutoCleanCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <div class="ux-modal">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" style="color:var(--ux-green);background:rgba(102,187,106,0.14);"><svg class="svg-ico" data-ph="lightning" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" style="color:var(--ux-green);">TỰ ĐỘNG DỌN DẸP TOÀN BỘ</span>
+        </div>
+        <button class="zoom-btn icon-sq" id="dupAutoCleanCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div id="dupAutoCleanMsg" style="font-size:12.5px;line-height:1.5;color:var(--ux-text);margin-bottom:10px;">
         --
       </div>
       <div style="background:rgba(16,185,129,0.1);padding:10px 12px;border-radius:8px;margin-bottom:12px;border:1px solid rgba(16,185,129,0.25);">
-        <div style="font-size:11.5px;font-weight:700;color:var(--ux-green);margin-bottom:4px;">🛡️ Cam kết an toàn dữ liệu:</div>
+        <div style="font-size:11.5px;font-weight:700;color:var(--ux-green);margin-bottom:4px;"><svg data-ph="shield-check" style="width:1em;height:1em;"></svg> Cam kết an toàn dữ liệu:</div>
         <div style="font-size:10.5px;color:var(--ux-text-2);line-height:1.4;">
           • Luôn giữ lại 1 bản gốc tốt nhất (chất lượng/đường dẫn chuẩn nhất) trong mỗi nhóm.<br/>
           • Kiểm tra khóa phần cứng F_SETLEASE và xác thực mã băm SHA-256 trước khi dọn.<br/>
@@ -1269,7 +1292,7 @@
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button class="btn-pill" id="dupAutoCleanCancelBtn">Hủy</button>
-        <button class="btn-pill primary" id="dupAutoCleanExecBtn" data-u003-hold="1200" style="background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 16px rgba(16,185,129,0.4);">⚡ Giữ để tự động dọn</button>
+        <button class="btn-pill primary" id="dupAutoCleanExecBtn" data-u003-hold="1200" style="background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 0 16px rgba(16,185,129,0.4);"><svg data-ph="lightning" style="width:1em;height:1em;vertical-align:-0.12em;"></svg> Giữ để tự động dọn</button>
       </div>
     </div>
   </div>
@@ -1277,12 +1300,15 @@
   <!-- Lucian UX/UI Prompt #254, #478 & #008 · Share Dialog + QR Code + Copy-to-check -->
   <div class="ux-modal-backdrop hidden" id="shareModal">
     <div class="ux-modal u254-modal" role="dialog" aria-labelledby="shareModalTitle" tabindex="-1">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" id="shareModalTitle">CHIA SẺ LIÊN KẾT &amp; MÃ QR</span>
-        <button type="button" class="zoom-btn icon-sq" id="shareCloseBtn" aria-label="Đóng hộp chia sẻ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="link" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" id="shareModalTitle">CHIA SẺ LIÊN KẾT &amp; MÃ QR</span>
+        </div>
+        <button type="button" class="zoom-btn icon-sq" id="shareCloseBtn" aria-label="Đóng hộp chia sẻ"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div class="u254-file-pill">
-        <svg class="svg-ico" style="color:var(--ux-cyan);" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        <svg class="svg-ico" style="color:var(--ux-cyan);" aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg>
         <span class="u254-file-name" id="shareFileName">--</span>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
@@ -1301,8 +1327,8 @@
       <div class="u254-url-row">
         <input type="text" class="u254-url-inp" id="shareUrlInput" readonly aria-label="Liên kết chia sẻ" value="" />
         <button type="button" class="u008-btn" id="shareCopyBtn">
-          <svg class="u008-ico-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          <svg class="u008-ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5 9.5-9.5"/></svg>
+          <svg class="u008-ico-copy" aria-hidden="true" data-ph="copy" viewBox="0 0 256 256"></svg>
+          <svg class="u008-ico-check" aria-hidden="true" data-ph="check" viewBox="0 0 256 256"></svg>
           <span class="u008-lbl">Sao chép</span>
         </button>
       </div>
@@ -1316,12 +1342,7 @@
   <div class="ux-modal-backdrop u436 hidden" id="fileDeleteDialog">
     <div class="ux-modal u436-d" role="alertdialog" aria-labelledby="fileDeleteTitle" aria-describedby="fileDeleteDescription" tabindex="-1">
       <div class="u436-ic" aria-hidden="true">
-        <svg viewBox="0 0 32 32">
-          <defs><clipPath id="u436PaperClip"><rect x="-10" y="-30" width="52" height="40.5"/></clipPath></defs>
-          <g clip-path="url(#u436PaperClip)"><g class="doc"><path d="M12.5 -1.5h5l3 3v8h-8z"/><path d="M14.5 3.5h3.5M14.5 6h3.5" stroke-width="1.2"/></g></g>
-          <g class="lid"><path d="M5.5 9.5h21"/><path d="M12.5 9V7a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 19.5 7v2"/></g>
-          <g class="bd"><path d="M8 10.5l1.3 14.6a2.4 2.4 0 0 0 2.4 2.2h8.6a2.4 2.4 0 0 0 2.4-2.2L24 10.5"/><path d="M13.5 15v7.5M18.5 15v7.5"/></g>
-        </svg>
+        <svg  data-ph="info" viewBox="0 0 256 256"></svg>
       </div>
       <h3 id="fileDeleteTitle">Xóa tệp?</h3>
       <p id="fileDeleteDescription"><strong class="u436-subject" id="fileDeleteSubject"></strong><br><span id="fileDeleteWarning"></span></p>
@@ -1335,15 +1356,18 @@
 
   <div class="ux-modal-backdrop u032 hidden" id="fileUploadDialog">
     <div class="ux-modal u032-panel" role="dialog" aria-modal="false" aria-labelledby="fileUploadTitle" tabindex="-1">
-      <div class="u032-heading">
-        <h3 id="fileUploadTitle">Tải tệp lên</h3>
-        <button type="button" id="fileUploadCloseBtn" class="btn-icon" aria-label="Đóng hộp tải lên">
-          <svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="cloud-arrow-up" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" id="fileUploadTitle">TẢI TỆP LÊN</span>
+        </div>
+        <button type="button" id="fileUploadCloseBtn" class="zoom-btn icon-sq" aria-label="Đóng hộp tải lên">
+          <svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg>
         </button>
       </div>
       <button class="u032-zone" type="button">
         <svg class="u032-dash" aria-hidden="true"><rect width="100%" height="100%" rx="25"/></svg>
-        <span class="u032-orb"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M8.5 20.5H7a5 5 0 0 1-.6-10 7 7 0 0 1 13.4-1.6A5.5 5.5 0 0 1 21 20.5h-1.5M14 13v10M10.5 16.5L14 13l3.5 3.5"/></svg></span>
+        <span class="u032-orb"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></span>
         <b><em>Chọn tệp</em> để tải lên</b>
         <small>Có thể chọn nhiều tệp</small>
       </button>
@@ -1354,7 +1378,7 @@
 
   <div class="ux-modal-backdrop u436 nas-feedback hidden" id="feedbackDialog">
     <div class="ux-modal u436-d" role="dialog" aria-modal="false" aria-labelledby="feedbackTitle" aria-describedby="feedbackMessage" tabindex="-1">
-      <div class="u436-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path /></svg></div>
+      <div class="u436-ic" aria-hidden="true"><svg  data-ph="info" viewBox="0 0 256 256"></svg></div>
       <h3 id="feedbackTitle"></h3>
       <p id="feedbackMessage"></p>
       <div class="u436-bs"><button type="button" class="u436-no" id="feedbackCloseBtn">Đóng</button></div>
@@ -1365,9 +1389,9 @@
   <div class="ux-modal-backdrop u046-backdrop hidden" id="commandPaletteModal">
     <div class="ux-modal u046-modal" role="dialog" aria-labelledby="u046Input" tabindex="-1">
       <div class="u046-search">
-        <svg class="svg-ico" style="color:var(--ux-cyan);" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <svg class="svg-ico" style="color:var(--ux-cyan);" aria-hidden="true" data-ph="magnifying-glass" viewBox="0 0 256 256"></svg>
         <input type="search" class="u046-input" id="u046Input" placeholder="Gõ tên công cụ (VD: quét trùng, lịch ngủ, samba, qr)..." aria-label="Tìm nhanh công cụ NAS" autocomplete="off" spellcheck="false" />
-        <button type="button" class="zoom-btn icon-sq" id="u046CloseBtn" aria-label="Đóng bảng lệnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button type="button" class="zoom-btn icon-sq" id="u046CloseBtn" aria-label="Đóng bảng lệnh"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div class="u046-list" id="u046List" role="listbox" aria-label="Danh sách lệnh nhanh"></div>
     </div>
@@ -1376,14 +1400,15 @@
   <!-- ARCHIVE (ZIP / UNZIP) PROGRESS MODAL · Clean Slate Glass -->
   <div class="ux-modal-backdrop hidden" id="archiveProgressModal" style="z-index:9997;">
     <div class="ux-modal arc-modal" role="dialog" aria-labelledby="arcKindBadge" tabindex="-1">
-      <div class="card-header" style="margin-bottom:12px;">
-        <div style="display:flex;align-items:center;gap:7px;">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="archive" viewBox="0 0 256 256"></svg></div>
           <span class="card-title" id="arcKindBadge">GIẢI NÉN TẠI NAS</span>
           <span class="arc-engine-pill" id="arcEnginePill">Tốc độ cao</span>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <button type="button" class="zoom-btn" id="arcMinimizeBtn" title="Thu gọn xuống đảo động">Thu gọn ▾</button>
-          <button type="button" class="zoom-btn icon-sq" id="arcCloseBtn" aria-label="Đóng tiến trình nén/giải nén"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <div class="u336-hd-actions">
+          <button type="button" class="zoom-btn" id="arcMinimizeBtn" title="Thu gọn xuống đảo động">Thu gọn <svg data-ph="caret-down" style="width:1em;height:1em;"></svg></button>
+          <button type="button" class="zoom-btn icon-sq" id="arcCloseBtn" aria-label="Đóng tiến trình nén/giải nén"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
         </div>
       </div>
 
@@ -1391,19 +1416,11 @@
         <div class="arc-orb" id="arcHeroOrb" data-state="running">
           <span class="arc-orb-ring" aria-hidden="true"></span>
           <!-- Icon Archive (running) -->
-          <svg class="arc-ico arc-ico-run" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/>
-            <rect x="2" y="4" width="20" height="4" rx="1"/>
-            <path d="M12 11v6"/><path d="M9.5 14.5 12 17l2.5-2.5"/>
-          </svg>
+          <svg class="arc-ico arc-ico-run" aria-hidden="true" data-ph="archive" viewBox="0 0 256 256"></svg>
           <!-- Icon Done -->
-          <svg class="arc-ico arc-ico-ok" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m5 12.5 4.5 4.5 9.5-9.5"/>
-          </svg>
+          <svg class="arc-ico arc-ico-ok" aria-hidden="true" data-ph="check" viewBox="0 0 256 256"></svg>
           <!-- Icon Error -->
-          <svg class="arc-ico arc-ico-err" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-          </svg>
+          <svg class="arc-ico arc-ico-err" aria-hidden="true" data-ph="warning-circle" viewBox="0 0 256 256"></svg>
         </div>
         <div class="arc-hero-meta">
           <div class="arc-filename" id="arcFileName">--</div>
@@ -1434,7 +1451,7 @@
     <div class="ux-modal pv-modal" role="dialog" aria-labelledby="pvFileName" tabindex="-1">
       <div class="pv-topbar">
         <button type="button" class="pv-icon-btn" id="pvCloseBtn" aria-label="Đóng trình xem ảnh">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          <svg class="svg-ico" data-ph="x" viewBox="0 0 256 256"></svg>
         </button>
         <div class="pv-title-wrap">
           <div class="pv-title" id="pvFileName">--</div>
@@ -1460,23 +1477,23 @@
 
       <div class="pv-dock">
         <button type="button" class="pv-dock-btn" id="pvDownloadBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <svg class="svg-ico" data-ph="download-simple" viewBox="0 0 256 256"></svg>
           <span>Tải về</span>
         </button>
         <button type="button" class="pv-dock-btn" id="pvShareBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <svg class="svg-ico" data-ph="share-network" viewBox="0 0 256 256"></svg>
           <span>Chia sẻ</span>
         </button>
         <button type="button" class="pv-dock-btn" id="pvInfoBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <svg class="svg-ico" data-ph="info" viewBox="0 0 256 256"></svg>
           <span>EXIF</span>
         </button>
         <button type="button" class="pv-dock-btn" id="pvExternalBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <svg class="svg-ico" data-ph="arrow-square-out" viewBox="0 0 256 256"></svg>
           <span>Mở ngoài</span>
         </button>
         <button type="button" class="pv-dock-btn is-danger" id="pvDeleteBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <svg class="svg-ico" data-ph="trash" viewBox="0 0 256 256"></svg>
           <span>Xóa</span>
         </button>
       </div>
@@ -1488,7 +1505,7 @@
     <div class="ux-modal ip-modal" role="alertdialog" aria-labelledby="ipApprovalTitle" tabindex="-1">
       <div class="ip-shield-wrap">
         <div class="ip-shield-orb" id="ipShieldOrb">
-          <svg class="svg-ico" style="width:26px;height:26px;" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <svg class="svg-ico" style="width:26px;height:26px;" data-ph="shield" viewBox="0 0 256 256"></svg>
         </div>
         <div class="card-title" id="ipApprovalTitle" style="color:var(--ux-orange);font-size:14px;">CẢNH BÁO BẢO MẬT KẾT NỐI</div>
         <div class="list-sub" id="ipAppCountdown">Phát hiện thiết bị mới yêu cầu truy cập NAS</div>
@@ -1512,10 +1529,13 @@
 
   <!-- CREATE NEW FOLDER MODAL · Clean Slate Glass -->
   <div class="ux-modal-backdrop hidden" id="createFolderModal" style="z-index:9996;">
-    <div class="ux-modal" style="max-width:380px;" role="dialog" aria-labelledby="cfModalTitle" tabindex="-1">
-      <div class="card-header" style="margin-bottom:10px;">
-        <span class="card-title" id="cfModalTitle">TẠO THƯ MỤC MỚI</span>
-        <button type="button" class="zoom-btn icon-sq" id="cfCloseBtn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <div class="ux-modal" role="dialog" aria-labelledby="cfModalTitle" tabindex="-1">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico" style="color:var(--ux-orange);background:rgba(251,146,60,0.12);"><svg class="svg-ico" data-ph="folder-plus" viewBox="0 0 256 256"></svg></div>
+          <span class="card-title" id="cfModalTitle">TẠO THƯ MỤC MỚI</span>
+        </div>
+        <button type="button" class="zoom-btn icon-sq" id="cfCloseBtn" aria-label="Đóng"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <div class="list-sub" id="cfLocationHint" style="margin-bottom:8px;">Tạo thư mục con tại vị trí đang mở trên NAS</div>
       <input type="text" class="ux-input" id="cfNameInput" placeholder="Nhập tên thư mục mới..." autocomplete="off" style="margin:0 0 12px;" />
@@ -1527,14 +1547,17 @@
   </div>
 
   <!-- TEXT / CODE PREVIEW MODAL · Clean Slate Glass -->
-  <div class="ux-modal-backdrop hidden" id="textViewerModal" style="z-index:9999;">
-    <div class="ux-modal" style="max-width:540px;" role="dialog" aria-labelledby="tvFileName" tabindex="-1">
-      <div class="card-header" style="margin-bottom:10px;">
-        <div style="min-width:0;flex:1;padding-right:8px;">
-          <div class="card-title" id="tvFileName" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">--</div>
-          <div class="list-sub" id="tvFileMeta">--</div>
+  <div class="ux-modal-backdrop hidden" id="textViewerModal" data-u336-detent="full" style="z-index:9999;">
+    <div class="ux-modal" role="dialog" aria-labelledby="tvFileName" tabindex="-1">
+      <div class="card-header">
+        <div class="u336-hd">
+          <div class="u336-hd-ico"><svg class="svg-ico" data-ph="file-text" viewBox="0 0 256 256"></svg></div>
+          <div style="min-width:0;flex:1;">
+            <div class="card-title" id="tvFileName">--</div>
+            <div class="list-sub" id="tvFileMeta">--</div>
+          </div>
         </div>
-        <button type="button" class="zoom-btn icon-sq" id="tvCloseBtn" aria-label="Đóng xem văn bản"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <button type="button" class="zoom-btn icon-sq" id="tvCloseBtn" aria-label="Đóng xem văn bản"><svg aria-hidden="true" data-ph="x" viewBox="0 0 256 256"></svg></button>
       </div>
       <pre class="tv-pre" id="tvContentBox">Đang tải nội dung tệp...</pre>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
@@ -1550,23 +1573,26 @@
     <div class="ux-modal pv-modal" role="dialog" aria-labelledby="vvFileName" tabindex="-1">
       <div class="pv-topbar">
         <button type="button" class="pv-icon-btn" id="vvCloseBtn" aria-label="Đóng trình phát video">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          <svg class="svg-ico" data-ph="arrow-left" viewBox="0 0 256 256"></svg>
         </button>
         <div class="pv-title-wrap">
           <div class="pv-title" id="vvFileName">--</div>
           <div class="pv-sub" id="vvFileSub">--</div>
         </div>
         <span class="pv-count-pill" id="vvCountBadge">1 / 1</span>
+        <button type="button" class="pv-icon-btn" id="vvFullscreenBtn" aria-label="Toàn màn hình" aria-pressed="false" title="Toàn màn hình">
+          <svg class="svg-ico" aria-hidden="true" data-ph="arrows-out" viewBox="0 0 256 256"></svg>
+        </button>
       </div>
 
       <div class="pv-stage" id="vvStage">
         <img id="vvBlurImg" class="pv-blur-bg" alt="" aria-hidden="true" draggable="false" />
-        <video id="vvVideo" class="vv-video" controls autoplay playsinline preload="metadata"></video>
+        <video id="vvVideo" class="vv-video" controls controlslist="nofullscreen" autoplay playsinline preload="metadata"></video>
         <div id="vvFallbackBox" class="vv-fallback hidden">
-          <div style="font-size:34px;">🎬</div>
+          <div style="font-size:34px;"><svg data-ph="video" style="width:1em;height:1em;"></svg></div>
           <div style="font-size:14px;font-weight:800;color:var(--ux-text);" id="vvFallbackTitle">Định dạng video cần bộ giải mã mở rộng</div>
-          <div style="font-size:12px;color:var(--ux-text-2);max-width:290px;">Codec âm thanh/hình ảnh của tệp này được hỗ trợ đầy đủ qua VLC hoặc trình phát chuyên dụng trên máy.</div>
-          <button type="button" class="btn-pill primary" id="vvFallbackExtBtn" style="padding:8px 18px;">▶ Phát bằng VLC / App ngoài</button>
+          <div style="font-size:12px;color:var(--ux-text-2);max-width:290px;">Mở trình phát Android để thử lại từ đường dẫn WebDAV.</div>
+          <button type="button" class="btn-pill primary" id="vvFallbackExtBtn" style="padding:8px 18px;">Mở trình phát Android</button>
         </div>
         <button type="button" class="pv-nav-btn pv-prev" id="vvPrevBtn" aria-label="Video trước">‹</button>
         <button type="button" class="pv-nav-btn pv-next" id="vvNextBtn" aria-label="Video tiếp theo">›</button>
@@ -1582,23 +1608,23 @@
 
       <div class="pv-dock">
         <button type="button" class="pv-dock-btn" id="vvDownloadBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <svg class="svg-ico" data-ph="download-simple" viewBox="0 0 256 256"></svg>
           <span>Tải về</span>
         </button>
         <button type="button" class="pv-dock-btn" id="vvShareBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <svg class="svg-ico" data-ph="share-network" viewBox="0 0 256 256"></svg>
           <span>Chia sẻ</span>
         </button>
         <button type="button" class="pv-dock-btn" id="vvPipBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="8" height="6" rx="1"/></svg>
-          <span>Toàn màn</span>
+          <svg class="svg-ico" data-ph="picture-in-picture" viewBox="0 0 256 256"></svg>
+          <span>Thu nhỏ</span>
         </button>
         <button type="button" class="pv-dock-btn" id="vvExternalBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <svg class="svg-ico" data-ph="play" viewBox="0 0 256 256"></svg>
           <span>VLC / Ngoài</span>
         </button>
         <button type="button" class="pv-dock-btn is-danger" id="vvDeleteBtn">
-          <svg class="svg-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <svg class="svg-ico" data-ph="trash" viewBox="0 0 256 256"></svg>
           <span>Xóa</span>
         </button>
       </div>
@@ -1609,7 +1635,7 @@
   <div class="ux-modal-backdrop bio-lock-backdrop hidden" id="biometricLockModal" style="z-index:10050;">
     <div class="ux-modal" style="max-width:360px;text-align:center;" role="alertdialog" aria-labelledby="bioLockTitle" tabindex="-1">
       <div class="bio-lock-orb" id="bioLockOrb" role="button" tabindex="0" aria-label="Chạm để mở khóa vân tay">
-        <svg class="svg-ico" style="width:42px;height:42px;" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8 4"/><path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/><path d="M17.29 21.02c.12-.6.41-2.3.41-4.02 0-3.1-1.63-5.23-4.2-5.78"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.9.57-3"/><path d="M14 13.12c0 2.38 0 4.38.74 6.88"/><path d="M19 12a7 7 0 0 0-1.5-4.33"/><path d="M9.88 5.4a6 6 0 0 1 4.24 0"/><path d="M12 6a4 4 0 0 1 3.5 2"/></svg>
+        <svg class="svg-ico" style="width:42px;height:42px;" data-ph="fingerprint" viewBox="0 0 256 256"></svg>
       </div>
       <div class="card-title" id="bioLockTitle" style="font-size:15px;justify-content:center;margin-bottom:6px;">KHÓA BẢO MẬT NAS</div>
       <div class="list-sub" id="bioLockSub" style="margin-bottom:14px;">Chạm biểu tượng vân tay để tiếp tục phiên làm việc an toàn</div>
@@ -1639,29 +1665,29 @@
     <span class="nas-bnav-glow" aria-hidden="true"></span>
     <button type="button" class="nas-bnav-btn active" data-nav-tab="dashboard" aria-current="page">
       <span class="nas-bnav-ico" aria-hidden="true">
-        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><path d="m3 9.5 9-7 9 7V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20z"/><polyline points="9 21.5 9 13 15 13 15 21.5"/></svg>
-        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M11.37 2.24a1 1 0 0 1 1.26 0l8 6.4A1 1 0 0 1 21 9.42V20a2 2 0 0 1-2 2h-4a1 1 0 0 1-1-1v-6h-4v6a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V9.42a1 1 0 0 1 .37-.78l8-6.4z"/></svg>
+        <svg class="svg-ico ico-off" data-ph="house" viewBox="0 0 256 256"></svg>
+        <svg class="svg-ico ico-on" data-ph="house" viewBox="0 0 256 256"></svg>
       </span>
       <span class="nas-bnav-lbl">Trang chủ</span>
     </button>
     <button type="button" class="nas-bnav-btn" data-nav-tab="apps">
       <span class="nas-bnav-ico" aria-hidden="true">
-        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
-        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></svg>
+        <svg class="svg-ico ico-off" data-ph="squares-four" viewBox="0 0 256 256"></svg>
+        <svg class="svg-ico ico-on" data-ph="squares-four" viewBox="0 0 256 256"></svg>
       </span>
       <span class="nas-bnav-lbl">Ứng dụng</span>
     </button>
     <button type="button" class="nas-bnav-btn" data-nav-tab="files">
       <span class="nas-bnav-ico" aria-hidden="true">
-        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.58a2 2 0 0 1 1.42.59L11.91 6H18.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11z"/></svg>
+        <svg class="svg-ico ico-off" data-ph="folder" viewBox="0 0 256 256"></svg>
+        <svg class="svg-ico ico-on" data-ph="folder" viewBox="0 0 256 256"></svg>
       </span>
       <span class="nas-bnav-lbl">Tệp</span>
     </button>
     <button type="button" class="nas-bnav-btn" data-nav-tab="system">
       <span class="nas-bnav-ico" aria-hidden="true">
-        <svg class="svg-ico ico-off" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
-        <svg class="svg-ico ico-on" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M4 3h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 8h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zm2 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+        <svg class="svg-ico ico-off" data-ph="hard-drives" viewBox="0 0 256 256"></svg>
+        <svg class="svg-ico ico-on" data-ph="hard-drives" viewBox="0 0 256 256"></svg>
       </span>
       <span class="nas-bnav-lbl">Hệ thống</span>
     </button>

@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.nas.naswebdav.ui.screens
 
+import com.nas.naswebdav.ui.screens.PhosphorIcons
+
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -9,6 +11,9 @@ import android.webkit.*
 import android.widget.Toast
 import com.nas.naswebdav.*
 import com.nas.naswebdav.ui.dialogs.*
+import com.nas.naswebdav.ui.components.NasBottomSheetColumn
+import com.nas.naswebdav.ui.components.NasBottomSheetHeader
+import com.nas.naswebdav.ui.components.NasModalBottomSheet
 import com.nas.naswebdav.ui.html5.rememberNasDownloadAction
 import com.nas.naswebdav.utils.FormatUtils
 import androidx.compose.animation.*
@@ -24,9 +29,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -280,72 +282,78 @@ fun ImageViewerScreen(
     if (showExifDialog && imageFiles.isNotEmpty()) {
         val currentFile = imageFiles[pagerState.currentPage.coerceIn(0, imageFiles.lastIndex)]
         val exifMap = fileBrowserVM.selectedMediaExif
-        AlertDialog(
-            onDismissRequest = { showExifDialog = false },
-            containerColor = DarkCard,
-            title = { Text("Thông tin EXIF", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(currentFile.name, color = TextSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (exifMap.isEmpty()) {
-                        Text("Không có dữ liệu EXIF hoặc đang tải từ NAS...", color = TextTertiary, fontSize = 13.sp)
-                    } else {
-                        exifMap.forEach { (k, v) ->
-                            Text("$k: $v", color = TextPrimary, fontSize = 13.sp)
-                        }
+        NasModalBottomSheet(onDismissRequest = { showExifDialog = false }) {
+            NasBottomSheetColumn {
+                NasBottomSheetHeader(
+                    title = "Thông tin EXIF",
+                    subtitle = currentFile.name,
+                    icon = PhosphorIcons.Image,
+                    iconTint = AccentCyan,
+                )
+                if (exifMap.isEmpty()) {
+                    Text("Không có dữ liệu EXIF hoặc đang tải từ NAS...", color = TextTertiary, fontSize = 13.sp)
+                } else {
+                    exifMap.forEach { (key, value) ->
+                        Text("$key: $value", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 3.dp))
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExifDialog = false }) { Text("Đóng") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showExifDialog = false }) { Text("Đóng") }
+                }
             }
-        )
+        }
     }
 
     // ============ SIMILAR IMAGES DIALOG (NAS Rust NEON Hamming) ============
     if (showSimilarDialog && imageFiles.isNotEmpty()) {
         val similar = smartToolsVM.similarImagesList
         val loading = smartToolsVM.isLoadingSimilarImages
-        AlertDialog(
-            onDismissRequest = { showSimilarDialog = false },
-            containerColor = DarkCard,
-            title = { Text("Ảnh tương đồng (NAS)", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    when {
-                        loading -> Text("Đang tìm ảnh tương đồng bằng Rust NEON trên NAS...", color = TextSecondary, fontSize = 13.sp)
-                        similar.isEmpty() -> Text("Không tìm thấy ảnh tương đồng nào.", color = TextTertiary, fontSize = 13.sp)
-                        else -> {
-                            similar.take(10).forEach { sim ->
-                                val sizeTxt = com.nas.naswebdav.utils.FormatUtils.formatBytes(sim.contentLength)
-                                Text(
-                                    text = "• ${sim.name} ($sizeTxt)",
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val idx = imageFiles.indexOfFirst { it.path == sim.path || it.name == sim.name }
-                                            showSimilarDialog = false
-                                            if (idx >= 0) {
-                                                coroutineScope.launch {
-                                                    try { pagerState.scrollToPage(idx) } catch (_: Exception) {}
-                                                }
-                                            }
-                                        }
-                                        .padding(vertical = 4.dp)
-                                )
+        NasModalBottomSheet(onDismissRequest = { showSimilarDialog = false }) {
+            NasBottomSheetColumn {
+                NasBottomSheetHeader(
+                    title = "Ảnh tương đồng (NAS)",
+                    subtitle = "Tìm theo nội dung ảnh",
+                    icon = PhosphorIcons.FindInPage,
+                    iconTint = AccentPurple,
+                )
+                when {
+                    loading -> Text("Đang tìm ảnh tương đồng bằng Rust NEON trên NAS...", color = TextSecondary, fontSize = 13.sp)
+                    similar.isEmpty() -> Text("Không tìm thấy ảnh tương đồng nào.", color = TextTertiary, fontSize = 13.sp)
+                    else -> similar.take(10).forEach { item ->
+                        val sizeText = FormatUtils.formatBytes(item.contentLength)
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable {
+                                val index = imageFiles.indexOfFirst { it.path == item.path || it.name == item.name }
+                                showSimilarDialog = false
+                                if (index >= 0) {
+                                    coroutineScope.launch {
+                                        try { pagerState.scrollToPage(index) } catch (_: Exception) {}
+                                    }
+                                }
+                            },
+                            colors = CardDefaults.cardColors(containerColor = DarkCard),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(PhosphorIcons.Image, null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(sizeText, color = TextTertiary, fontSize = 11.sp)
+                                }
+                                Icon(PhosphorIcons.ChevronRight, null, tint = TextTertiary, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSimilarDialog = false }) { Text("Đóng") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showSimilarDialog = false }) { Text("Đóng") }
+                }
             }
-        )
+        }
     }
 
     Box(
@@ -360,7 +368,7 @@ fun ImageViewerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.ImageNotSupported, null, tint = TextTertiary, modifier = Modifier.size(56.dp))
+                Icon(PhosphorIcons.ImageNotSupported, null, tint = TextTertiary, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(8.dp))
                 Text("Không có ảnh nào để hiển thị", color = TextTertiary)
                 Spacer(Modifier.height(12.dp))
@@ -419,7 +427,7 @@ fun ImageViewerScreen(
                         }
                     }) {
                         Icon(
-                            if (isSlideshowActive) Icons.Default.Stop else Icons.AutoMirrored.Filled.ArrowBack,
+                            if (isSlideshowActive) PhosphorIcons.Stop else PhosphorIcons.ArrowBack,
                             contentDescription = "Quay lại",
                             tint = TextPrimary
                         )
@@ -443,7 +451,7 @@ fun ImageViewerScreen(
                         showControls = true
                     }) {
                         Icon(
-                            if (isSlideshowActive) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
+                            if (isSlideshowActive) PhosphorIcons.PauseCircle else PhosphorIcons.PlayCircle,
                             contentDescription = "Trình chiếu",
                             tint = if (isSlideshowActive) AccentGreen else TextPrimary,
                             modifier = Modifier.size(28.dp)
@@ -457,7 +465,7 @@ fun ImageViewerScreen(
                         showExifDialog = true
                     }) {
                         Icon(
-                            Icons.Default.Info,
+                            PhosphorIcons.Info,
                             contentDescription = "Thông tin EXIF",
                             tint = TextPrimary
                         )
@@ -470,7 +478,7 @@ fun ImageViewerScreen(
                         showSimilarDialog = true
                     }) {
                         Icon(
-                            Icons.Default.PhotoLibrary,
+                            PhosphorIcons.PhotoLibrary,
                             contentDescription = "Ảnh tương đồng",
                             tint = TextPrimary
                         )
@@ -482,7 +490,7 @@ fun ImageViewerScreen(
                         shareImageUrl(context, currentFile.path, currentFile.name)
                     }) {
                         Icon(
-                            Icons.Default.Share,
+                            PhosphorIcons.Share,
                             contentDescription = "Chia sẻ",
                             tint = TextPrimary
                         )
@@ -491,7 +499,7 @@ fun ImageViewerScreen(
                     // Delete
                     IconButton(onClick = { showDeleteDialog = true }) {
                         Icon(
-                            Icons.Default.Delete,
+                            PhosphorIcons.Delete,
                             contentDescription = "Xóa",
                             tint = AccentRed,
                             modifier = Modifier.size(26.dp)
@@ -564,7 +572,7 @@ fun ImageViewerScreen(
                         )
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { downloadFiles(listOf(currentFile.path)) }) {
-                            Icon(Icons.Default.Download, contentDescription = "Tải ảnh về máy", tint = TextPrimary)
+                            Icon(PhosphorIcons.Download, contentDescription = "Tải ảnh về máy", tint = TextPrimary)
                         }
                     }
                 }
@@ -1254,7 +1262,7 @@ fun VideoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Uni
                         onClick = onBack,
                         modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                     ) {
-                        Icon(Icons.Default.ArrowBack, "Quay lại", tint = TextPrimary)
+                        Icon(PhosphorIcons.ArrowBack, "Quay lại", tint = TextPrimary)
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
@@ -1310,24 +1318,24 @@ fun VideoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Uni
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { exoPlayer.seekTo(0L) }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.SkipPrevious, "Về đầu", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.SkipPrevious, "Về đầu", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         IconButton(onClick = { exoPlayer.seekBack() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.Replay30, "Tua lùi", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Replay30, "Tua lùi", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                             modifier = Modifier.minimumInteractiveComponentSize().size(34.dp)
                         ) {
                             Icon(
-                                if (playerIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (playerIsPlaying) PhosphorIcons.Pause else PhosphorIcons.PlayArrow,
                                 "Phát / tạm dừng",
                                 tint = TextPrimary,
                                 modifier = Modifier.size(25.dp)
                             )
                         }
                         IconButton(onClick = { exoPlayer.seekForward() }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.Forward30, "Tua tới", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Forward30, "Tua tới", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = {
@@ -1338,7 +1346,7 @@ fun VideoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Uni
                             },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.SkipNext, "Tới cuối", tint = TextPrimary.copy(alpha = 0.65f), modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.SkipNext, "Tới cuối", tint = TextPrimary.copy(alpha = 0.65f), modifier = Modifier.size(20.dp))
                         }
                         Text(
                             text = "${FormatUtils.formatPlayerTime(playbackPositionMs)} / ${FormatUtils.formatPlayerTime(playbackDurationMs)}",
@@ -1362,7 +1370,7 @@ fun VideoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Uni
                             }
                         ) {
                             Icon(
-                                if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                if (isMuted) PhosphorIcons.VolumeOff else PhosphorIcons.VolumeUp,
                                 if (isMuted) "Đang tắt tiếng" else "Đang bật tiếng",
                                 tint = if (isMuted) AccentRed else TextPrimary,
                                 modifier = Modifier.size(20.dp)
@@ -1376,33 +1384,31 @@ fun VideoPlayerScreen(url: String, user: String, pass: String, onBack: () -> Uni
                             }
                         ) {
                             Icon(
-                                Icons.Default.Repeat,
+                                PhosphorIcons.Repeat,
                                 if (isRepeat) "Đang lặp lại" else "Không lặp lại",
                                 tint = if (isRepeat) AccentGreen else TextPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         IconButton(onClick = { activity?.let { act -> enterPipMode(act, exoPlayer) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.PictureInPictureAlt, "Popup", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.PictureInPictureAlt, "Popup", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         IconButton(
                             onClick = {
                                 exoPlayer.pause()
-                                openExternalVideoPlayer(
+                                openManagedVideoPlayer(
                                     context = context,
                                     // Pass original WebDAV URL so external-player helper can rewrite /webdav/ → /media/.
                                     url = url,
-                                    user = resolvedUser,
-                                    pass = resolvedPass,
                                     onError = { android.util.Log.e("VideoPlayer", "Không mở được trình phát ngoài") }
                                 )
                             },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.OpenInNew, "Mở bằng ứng dụng ngoài", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.OpenInNew, "Mở bằng ứng dụng ngoài", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         IconButton(onClick = { showDeleteDialog = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
-                            Icon(Icons.Default.Delete, "Xóa video", tint = AccentRed, modifier = Modifier.size(20.dp))
+                            Icon(PhosphorIcons.Delete, "Xóa video", tint = AccentRed, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -1440,7 +1446,7 @@ private fun buildPipActions(
 ): List<android.app.RemoteAction> {
     // Nút 1: Tua lùi 15s
     val rewindAction = android.app.RemoteAction(
-        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_media_rew),
+        android.graphics.drawable.Icon.createWithResource(context, com.nas.naswebdav.R.drawable.phosphor_thin_ic_media_rew),
         "Tua lùi", "Tua lùi 15 giây",
         android.app.PendingIntent.getBroadcast(
             context, 1,
@@ -1450,7 +1456,7 @@ private fun buildPipActions(
     )
 
     // Nút 2: Play/Pause (Đổi icon phù hợp trạng thái hiện tại)
-    val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+    val playPauseIcon = if (isPlaying) com.nas.naswebdav.R.drawable.phosphor_thin_ic_media_pause else com.nas.naswebdav.R.drawable.phosphor_thin_ic_media_play
     val playPauseLabel = if (isPlaying) "Tạm dừng" else "Phát"
     val playPauseAction = android.app.RemoteAction(
         android.graphics.drawable.Icon.createWithResource(context, playPauseIcon),
@@ -1464,7 +1470,7 @@ private fun buildPipActions(
 
     // Nút 3: Tua tới 15s
     val forwardAction = android.app.RemoteAction(
-        android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_media_ff),
+        android.graphics.drawable.Icon.createWithResource(context, com.nas.naswebdav.R.drawable.phosphor_thin_ic_media_ff),
         "Tua tới", "Tua tới 15 giây",
         android.app.PendingIntent.getBroadcast(
             context, 3,

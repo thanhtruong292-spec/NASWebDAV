@@ -1,74 +1,5 @@
 package com.nas.naswebdav.ui.screens
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.automirrored.filled.Help
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Help
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Launch
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NetworkWifi
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
-import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -114,88 +45,88 @@ internal object FileTypeColors {
 
 /**
  * Single source of truth for icon choices. Screens should import from
- * here rather than writing Icons.Default.Foo directly. Splitting between
+ * here rather than writing AppIcons.File directly. Splitting between
  * Filled (primary / status / active) and Outlined (file rows / secondary)
  * enforces a consistent visual hierarchy.
  */
 internal object AppIcons {
     // Navigation
-    val Home = Icons.Filled.Home
-    val Menu = Icons.Filled.Menu
-    val Dashboard = Icons.Filled.Dashboard
-    val Back = Icons.AutoMirrored.Filled.ArrowBack
-    val Close = Icons.Filled.Close
-    val More = Icons.Filled.MoreVert
-    val ExpandMore = Icons.Filled.ExpandMore
-    val ExpandLess = Icons.Filled.ExpandLess
-    val Launch = Icons.Filled.Launch
-    val OpenInNew = Icons.Filled.OpenInNew
+    val Home = PhosphorIcons.Home
+    val Menu = PhosphorIcons.Menu
+    val Dashboard = PhosphorIcons.Dashboard
+    val Back = PhosphorIcons.ArrowBack
+    val Close = PhosphorIcons.Close
+    val More = PhosphorIcons.MoreVert
+    val ExpandMore = PhosphorIcons.ExpandMore
+    val ExpandLess = PhosphorIcons.ExpandLess
+    val Launch = PhosphorIcons.Launch
+    val OpenInNew = PhosphorIcons.OpenInNew
 
     // File / folder
-    val Folder = Icons.Outlined.Folder
-    val FolderOpen = Icons.Outlined.FolderOpen
-    val File = Icons.Outlined.InsertDriveFile
-    val FileDocument = Icons.Outlined.Description
-    val FileImage = Icons.Outlined.Image
-    val FileVideo = Icons.Outlined.VideoLibrary
-    val FileArchive = Icons.Outlined.Archive
-    val FileCode = Icons.Outlined.Code
-    val FileFilled = Icons.Filled.Description
-    val ImageFilled = Icons.Filled.Image
-    val VideoFilled = Icons.Filled.VideoLibrary
+    val Folder = PhosphorIcons.Folder
+    val FolderOpen = PhosphorIcons.FolderOpen
+    val File = PhosphorIcons.InsertDriveFile
+    val FileDocument = PhosphorIcons.Description
+    val FileImage = PhosphorIcons.Image
+    val FileVideo = PhosphorIcons.VideoLibrary
+    val FileArchive = PhosphorIcons.Archive
+    val FileCode = PhosphorIcons.Code
+    val FileFilled = PhosphorIcons.Description
+    val ImageFilled = PhosphorIcons.Image
+    val VideoFilled = PhosphorIcons.VideoLibrary
 
     // Action
-    val Add = Icons.Filled.Add
-    val Edit = Icons.Filled.Edit
-    val Delete = Icons.Filled.Delete
-    val Search = Icons.Filled.Search
-    val SearchOff = Icons.Outlined.SearchOff
-    val Sort = Icons.AutoMirrored.Filled.Sort
-    val Refresh = Icons.Filled.Refresh
-    val Copy = Icons.Filled.ContentCopy
-    val Move = Icons.AutoMirrored.Filled.DriveFileMove
-    val Restore = Icons.Filled.Restore
-    val Save = Icons.Filled.Save
-    val Download = Icons.Filled.Download
-    val Upload = Icons.Filled.CloudUpload
-    val DownloadCloud = Icons.Filled.CloudDownload
-    val CreateFolder = Icons.Filled.CreateNewFolder
+    val Add = PhosphorIcons.Add
+    val Edit = PhosphorIcons.Edit
+    val Delete = PhosphorIcons.Delete
+    val Search = PhosphorIcons.Search
+    val SearchOff = PhosphorIcons.SearchOff
+    val Sort = PhosphorIcons.Sort
+    val Refresh = PhosphorIcons.Refresh
+    val Copy = PhosphorIcons.ContentCopy
+    val Move = PhosphorIcons.DriveFileMove
+    val Restore = PhosphorIcons.Restore
+    val Save = PhosphorIcons.Save
+    val Download = PhosphorIcons.Download
+    val Upload = PhosphorIcons.CloudUpload
+    val DownloadCloud = PhosphorIcons.CloudDownload
+    val CreateFolder = PhosphorIcons.CreateNewFolder
 
     // Status / feedback
-    val Success = Icons.Filled.CheckCircle
-    val Check = Icons.Filled.Check
-    val Done = Icons.Filled.Done
-    val Clear = Icons.Filled.Clear
-    val Warning = Icons.Filled.Warning
-    val Error = Icons.Filled.Error
-    val Info = Icons.Filled.Info
-    val Sync = Icons.Filled.Sync
-    val SyncDone = Icons.Filled.CloudDone
-    val CloudOff = Icons.Filled.CloudOff
-    val Cloud = Icons.Filled.Cloud
+    val Success = PhosphorIcons.CheckCircle
+    val Check = PhosphorIcons.Check
+    val Done = PhosphorIcons.Done
+    val Clear = PhosphorIcons.Clear
+    val Warning = PhosphorIcons.Warning
+    val Error = PhosphorIcons.Error
+    val Info = PhosphorIcons.Info
+    val Sync = PhosphorIcons.Sync
+    val SyncDone = PhosphorIcons.CloudDone
+    val CloudOff = PhosphorIcons.CloudOff
+    val Cloud = PhosphorIcons.Cloud
 
     // Media control
-    val Play = Icons.Filled.PlayArrow
-    val Pause = Icons.Filled.Pause
-    val Stop = Icons.Filled.Stop
+    val Play = PhosphorIcons.PlayArrow
+    val Pause = PhosphorIcons.Pause
+    val Stop = PhosphorIcons.Stop
 
     // System / device
-    val Storage = Icons.Filled.Storage
-    val Memory = Icons.Filled.Memory
-    val Network = Icons.Filled.NetworkWifi
-    val Wifi = Icons.Filled.Wifi
-    val Speed = Icons.Filled.Speed
-    val Usb = Icons.Filled.Usb
-    val Lock = Icons.Filled.Lock
-    val Fingerprint = Icons.Filled.Fingerprint
-    val History = Icons.Filled.History
-    val Settings = Icons.Filled.Settings
-    val Build = Icons.Filled.Build
-    val Help = Icons.AutoMirrored.Filled.Help
-    val Person = Icons.Filled.Person
-    val Account = Icons.Filled.AccountCircle
-    val ArrowUp = Icons.Filled.ArrowUpward
-    val ArrowDown = Icons.Filled.ArrowDownward
+    val Storage = PhosphorIcons.Storage
+    val Memory = PhosphorIcons.Memory
+    val Network = PhosphorIcons.NetworkWifi
+    val Wifi = PhosphorIcons.Wifi
+    val Speed = PhosphorIcons.Speed
+    val Usb = PhosphorIcons.Usb
+    val Lock = PhosphorIcons.Lock
+    val Fingerprint = PhosphorIcons.Fingerprint
+    val History = PhosphorIcons.History
+    val Settings = PhosphorIcons.Settings
+    val Build = PhosphorIcons.Build
+    val Help = PhosphorIcons.Help
+    val Person = PhosphorIcons.Person
+    val Account = PhosphorIcons.AccountCircle
+    val ArrowUp = PhosphorIcons.ArrowUpward
+    val ArrowDown = PhosphorIcons.ArrowDownward
 }
 
 /**

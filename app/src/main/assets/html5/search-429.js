@@ -4,8 +4,8 @@
 
   var inputIds = ["searchInput", "fileSearchInput"];
   var optionIcons = {
-    file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
-    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>'
+    file: window.phosphorSvg("file-text"),
+    search: window.phosphorSvg("magnifying-glass")
   };
   var instances = [];
 

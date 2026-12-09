@@ -196,11 +196,11 @@ fun sendDownloadLinkToQbittorrent(
             val o = try { org.json.JSONObject(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { org.json.JSONObject() }
             withContext(Dispatchers.Main) {
                 val ok = o.optString("result") == "ok"
-                onResult?.invoke(ok, if (ok) "✅ Đã gửi link cho qBittorrent." else "❌ Lỗi: ${o.optString("error", "không phản hồi")}")
+                onResult?.invoke(ok, if (ok) "Đã gửi link cho qBittorrent." else "Lỗi: ${o.optString("error", "không phản hồi")}")
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             withContext(Dispatchers.Main) {
-                onResult?.invoke(false, "❌ Lỗi mạng: ${e.message?.take(120)}")
+                onResult?.invoke(false, "Lỗi mạng: ${e.message?.take(120)}")
             }
         }
     }
@@ -249,11 +249,11 @@ fun uploadTorrentFileToNas(
             val o = try { org.json.JSONObject(text) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { org.json.JSONObject() }
             withContext(Dispatchers.Main) {
                 val ok = o.optString("result") == "ok"
-                onResult?.invoke(ok, if (ok) "✅ Đã gửi $safeName cho qBittorrent (${o.optInt("size")} bytes)" else "❌ Lỗi: ${o.optString("error", "không phản hồi")}")
+                onResult?.invoke(ok, if (ok) "Đã gửi $safeName cho qBittorrent (${o.optInt("size")} bytes)" else "Lỗi: ${o.optString("error", "không phản hồi")}")
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             withContext(Dispatchers.Main) {
-                onResult?.invoke(false, "❌ Lỗi: ${e.message?.take(120)}")
+                onResult?.invoke(false, "Lỗi: ${e.message?.take(120)}")
             }
         }
     }
