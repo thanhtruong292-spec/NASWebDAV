@@ -730,6 +730,7 @@ fun AutoBackupDialog(
 }
 
 data class LogGroup(
+    val firstLogId: Int,
     val module: String,
     val count: Int,
     val lastType: String,
@@ -751,6 +752,7 @@ fun groupConsecutiveLogs(logs: List<SystemLog>): List<LogGroup> {
         } else {
             groups.add(
                 LogGroup(
+                    firstLogId = currentLogs.first().id,
                     module = currentLogs.first().module,
                     count = currentLogs.size,
                     lastType = currentLogs.last().type,
@@ -764,6 +766,7 @@ fun groupConsecutiveLogs(logs: List<SystemLog>): List<LogGroup> {
     }
     groups.add(
         LogGroup(
+            firstLogId = currentLogs.first().id,
             module = currentLogs.first().module,
             count = currentLogs.size,
             lastType = currentLogs.last().type,
@@ -804,7 +807,7 @@ private fun canonicalSystemLogType(type: String): String = when (type.trim().upp
 }
 
 internal fun systemLogGroupKey(group: LogGroup): String =
-    "${group.module}_${canonicalSystemLogType(group.lastType)}_${group.firstTimestamp}"
+    "${group.module}_${canonicalSystemLogType(group.lastType)}_${group.firstLogId}"
 
 private fun systemLogSeverityIcon(type: String): androidx.compose.ui.graphics.vector.ImageVector =
     when (canonicalSystemLogType(type)) {
